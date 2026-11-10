@@ -7,7 +7,10 @@ from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FI
                      FieldSpec, Project, parse_curve)
 from ..reliability import compute as compute_reliability
 from .canvas import MIME
-from .qt import QtCore, QtGui, QtWidgets, Signal
+from .qt import QtCore, QtGui, QtWidgets, Signal  # noqa: F401 - imported first so matplotlib picks the same Qt binding
+
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
 
 Qt = QtCore.Qt
 
@@ -450,54 +453,50 @@ class PropertiesPanel(QtWidgets.QScrollArea):
 # ============================================================================
 # Results
 # ============================================================================
-class ReliabilityPlot(QtWidgets.QWidget):
+class ReliabilityPlot(FigureCanvasQTAgg):
+    """R(t) reliability curve, rendered with matplotlib (real ticks/gridlines; exportable as-is)."""
+
     def __init__(self):
-        super().__init__()
+        self.fig = Figure(figsize=(4.0, 2.6), tight_layout=True)
+        super().__init__(self.fig)
+        self.ax = self.fig.add_subplot(111)
         self.setMinimumHeight(150)
         self.rel = None
+        self._draw_empty()
+
+    def _draw_empty(self) -> None:
+        self.ax.clear()
+        self.ax.set_axis_off()
+        self.ax.text(0.5, 0.5, "no reliability data", ha="center", va="center", transform=self.ax.transAxes)
+        self.draw_idle()
 
     def set_result(self, rel) -> None:
         self.rel = rel
-        self.update()
-
-    def paintEvent(self, _e):
-        p = QtGui.QPainter(self)
-        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        pal = self.palette()
-        p.fillRect(self.rect(), pal.color(QtGui.QPalette.ColorRole.Base))
-        fg = pal.color(QtGui.QPalette.ColorRole.Text)
-        L, R, T, B = 52, 12, 12, 26
-        plot = QtCore.QRectF(L, T, self.width() - L - R, self.height() - T - B)
-        p.setPen(QtGui.QPen(fg, 1))
-        p.drawRect(plot)
-        rel = self.rel
         if rel is None or not rel.mtbf:
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "no reliability data")
+            self._draw_empty()
             return
-        pts = rel.curve(120)
-        tmax = pts[-1][0] or 1.0
-        rmin = min(0.0, min(r for _, r in pts))
-        rmin = 0.0
+        pts = rel.curve(200)
+        xs = [t for t, _ in pts]
+        ys = [r * 100.0 for _, r in pts]
+        tmax = xs[-1] or 1.0
 
-        def xy(t, r):
-            return QtCore.QPointF(plot.left() + plot.width() * t / tmax,
-                                  plot.bottom() - plot.height() * (r - rmin) / (1 - rmin))
-        path = QtGui.QPainterPath(xy(*pts[0]))
-        for t, r in pts[1:]:
-            path.lineTo(xy(t, r))
-        p.setPen(QtGui.QPen(QtGui.QColor("#1a73e8"), 2))
-        p.drawPath(path)
-        p.setPen(QtGui.QPen(fg, 1, Qt.PenStyle.DotLine))
+        self.ax.clear()
+        self.ax.set_axis_on()
+        self.ax.plot(xs, ys, color="#1a73e8", linewidth=1.8)
+        self.ax.set_xlabel("Time [h]", fontsize=8)
+        self.ax.set_ylabel("Reliability R(t) [%]", fontsize=8)
+        self.ax.set_xlim(0, tmax)
+        self.ax.set_ylim(0, 100)
+        self.ax.grid(True, linewidth=0.5, alpha=0.4)
+        self.ax.tick_params(labelsize=7)
         if rel.mission_h <= tmax:
-            a = xy(rel.mission_h, 0)
-            p.drawLine(QtCore.QPointF(a.x(), plot.top()), a)
-            p.drawText(QtCore.QPointF(a.x() + 4, plot.top() + 12), f"mission {rel.mission_h:g} h")
-        p.setPen(fg)
-        for frac in (0.0, 0.5, 1.0):
-            p.drawText(QtCore.QPointF(4, plot.bottom() - plot.height() * frac + 4), f"{frac:.1f}")
-        p.drawText(QtCore.QPointF(plot.left(), self.height() - 8), "0 h")
-        p.drawText(QtCore.QPointF(plot.right() - 70, self.height() - 8), f"{tmax:,.0f} h")
-        p.drawText(QtCore.QPointF(plot.left() + 6, plot.top() + 12), "R(t)")
+            self.ax.axvline(rel.mission_h, color="#4b5563", linestyle=":", linewidth=1)
+            rm = f"\nR = {rel.r_mission * 100:.2f} %" if rel.r_mission is not None else ""
+            self.ax.annotate(f"mission {rel.mission_h:g} h{rm}", xy=(rel.mission_h, 100),
+                             xytext=(4, -2), textcoords="offset points", fontsize=7, va="top")
+        self.ax.set_title(f"MTBF {rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} y)", fontsize=9)
+        self.fig.tight_layout()
+        self.draw_idle()
 
 
 def _ro(text: str, align_right: bool = True) -> QtWidgets.QTableWidgetItem:

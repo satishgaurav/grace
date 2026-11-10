@@ -37,10 +37,13 @@ uv run pytest tests                        # engine tests (no Qt needed)
   the right.
 * Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle);
   each wire shows V / I / P, plus primary/standby or share info on a redundant rail.
-* Results dock: per-block power table (with State column), reliability table + R(t) plot, issues list (click to
-  jump to the block).
+* Results dock: per-block power table (with State column), reliability table + an R(t) plot rendered with
+  matplotlib (real axis ticks/gridlines, mission-time marker, MTBF in the title).
 * Toolbar: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled sources),
   ambient temperature, mission time, Arrhenius derating on/off.
+* **Export** (File menu): results as CSV or a multi-sheet Excel workbook (Power/Connections/Reliability/Issues);
+  the canvas as PNG, vector SVG or vector PDF (same content as on screen, just redrawn losslessly instead of
+  rasterized for SVG/PDF); the reliability R(t) chart on its own as PNG/PDF/SVG.
 
 ## Model
 Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching or linear) /

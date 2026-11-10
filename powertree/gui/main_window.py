@@ -5,6 +5,8 @@ import csv
 import os
 import sys
 
+from openpyxl import Workbook
+
 from .. import __version__
 from ..analysis import analyze
 from ..example import build_example
@@ -13,7 +15,7 @@ from ..model import Project
 from ..reliability import compute
 from .canvas import CanvasView, PowerScene
 from .panels import PalettePanel, PropertiesPanel, ResultsPanel
-from .qt import QtCore, QtGui, QtWidgets
+from .qt import QtCore, QtGui, QtSvg, QtWidgets
 
 Qt = QtCore.Qt
 
@@ -98,7 +100,11 @@ class MainWindow(QtWidgets.QMainWindow):
             ("&New", self.new_project, "Ctrl+N"), ("&Open…", self.open_dialog, "Ctrl+O"),
             ("Load &example", self.load_example, None), (None, None, None),
             ("&Save", self.save, "Ctrl+S"), ("Save &as…", self.save_as, "Ctrl+Shift+S"), (None, None, None),
-            ("Export results (&CSV)…", self.export_csv, None), ("Export canvas (&PNG)…", self.export_png, None),
+            ("Export results (&CSV)…", self.export_csv, None),
+            ("Export results (&Excel)…", self.export_excel, None), (None, None, None),
+            ("Export canvas (&PNG)…", self.export_png, None), ("Export canvas (S&VG)…", self.export_svg, None),
+            ("Export canvas (PDF)…", self.export_pdf, None), (None, None, None),
+            ("Export reliability c&hart…", self.export_chart, None),
             (None, None, None), ("&Quit", self.close, "Ctrl+Q"),
         ]:
             if text is None:
@@ -370,12 +376,64 @@ class MainWindow(QtWidgets.QMainWindow):
         except OSError as ex:
             QtWidgets.QMessageBox.critical(self, "Cannot export", str(ex))
 
+    def export_excel(self):
+        if not self.last_analysis:
+            return
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export results", "results.xlsx", "Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+        a, rel = self.last_analysis, self.last_rel
+        try:
+            wb = Workbook()
+            pw = wb.active
+            pw.title = "Power"
+            pw.append(["block", "kind", "vin_V", "iin_A", "pin_W", "pout_W", "heat_W", "iq_loss_W",
+                      "efficiency", "tj_C", "status"])
+            for bid in a.order:
+                r = a.blocks[bid]
+                pw.append([r.name, r.kind, r.vin, r.iin, r.pin, r.pout, r.pdiss, r.p_iq, r.eff,
+                          r.tj if r.kind != "source" else None, r.severity])
+
+            cw = wb.create_sheet("Connections")
+            cw.append(["from", "to", "v_V", "i_A", "p_W"])
+            for e in a.edges:
+                s, d = self.project.blocks[e.conn.src], self.project.blocks[e.conn.dst]
+                cw.append([f"{s.name}.{s.out_label(e.conn.src_port)}", f"{d.name}.{d.in_label(e.conn.dst_port)}",
+                          e.v, e.i, e.p])
+
+            rw = wb.create_sheet("Reliability")
+            rw.append(["block", "included", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
+            for b in rel.blocks:
+                rw.append([b.name, b.included, b.fit if b.included else None, b.mtbf,
+                          b.tj if b.included else None, b.af if b.included else None,
+                          b.share if b.included else None, b.note])
+            rw.append(["SYSTEM", None, rel.fit, rel.mtbf, None, None, None,
+                      f"R({rel.mission_h:g}h)={rel.r_mission}"])
+
+            iw = wb.create_sheet("Issues")
+            iw.append(["severity", "message"])
+            for i in a.issues:
+                iw.append([i.severity, i.message])
+
+            for sheet in wb.worksheets:
+                for col in sheet.columns:
+                    width = max((len(str(c.value)) for c in col if c.value is not None), default=8)
+                    sheet.column_dimensions[col[0].column_letter].width = min(width + 2, 60)
+            wb.save(path)
+        except OSError as ex:
+            QtWidgets.QMessageBox.critical(self, "Cannot export", str(ex))
+
+    def _canvas_rect(self):
+        self.scene.clearSelection()
+        return self.scene.itemsBoundingRect().adjusted(-30, -30, 30, 30)
+
     def export_png(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export canvas", "power_tree.png", "PNG (*.png)")
         if not path:
             return
-        self.scene.clearSelection()
-        rect = self.scene.itemsBoundingRect().adjusted(-30, -30, 30, 30)
+        rect = self._canvas_rect()
         img = QtGui.QImage(int(rect.width() * 2), int(rect.height() * 2), QtGui.QImage.Format.Format_ARGB32)
         img.fill(QtGui.QColor("#f6f7f9"))
         p = QtGui.QPainter(img)
@@ -383,6 +441,53 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene.render(p, QtCore.QRectF(img.rect()), rect)
         p.end()
         img.save(path)
+
+    def export_svg(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export canvas", "power_tree.svg", "SVG (*.svg)")
+        if not path:
+            return
+        rect = self._canvas_rect()
+        gen = QtSvg.QSvgGenerator()
+        gen.setFileName(path)
+        gen.setSize(QtCore.QSize(max(int(rect.width()), 1), max(int(rect.height()), 1)))
+        gen.setViewBox(QtCore.QRectF(0, 0, rect.width(), rect.height()))
+        gen.setTitle(os.path.basename(self.path) if self.path else "PowerTree canvas")
+        p = QtGui.QPainter(gen)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        self.scene.render(p, QtCore.QRectF(0, 0, rect.width(), rect.height()), rect)
+        p.end()
+
+    def export_pdf(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export canvas", "power_tree.pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        rect = self._canvas_rect()
+        dpi = 150
+        writer = QtGui.QPdfWriter(path)
+        writer.setResolution(dpi)
+        mm = QtCore.QSizeF(rect.width() / dpi * 25.4, rect.height() / dpi * 25.4)
+        writer.setPageSize(QtGui.QPageSize(mm, QtGui.QPageSize.Unit.Millimeter))
+        writer.setPageMargins(QtCore.QMarginsF(0, 0, 0, 0))
+        p = QtGui.QPainter(writer)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        target = QtCore.QRectF(0, 0, p.device().width(), p.device().height())
+        self.scene.render(p, target, rect)
+        p.end()
+
+    def export_chart(self):
+        if not self.last_rel or not self.last_rel.mtbf:
+            QtWidgets.QMessageBox.information(self, "Export reliability chart",
+                                              "Run the analysis first - no reliability curve to export yet.")
+            return
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Export reliability chart", "reliability.png",
+            "PNG (*.png);;PDF (*.pdf);;SVG (*.svg)")
+        if not path:
+            return
+        try:
+            self.results.plot.fig.savefig(path, dpi=200, facecolor="white")
+        except (OSError, ValueError) as ex:
+            QtWidgets.QMessageBox.critical(self, "Cannot export", str(ex))
 
     def _about(self):
         QtWidgets.QMessageBox.about(
