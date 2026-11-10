@@ -101,9 +101,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 f.addSeparator()
             else:
                 f.addAction(self._act(text, slot, sc))
+        e = mb.addMenu("&Edit")
+        e.addAction(self._act("&Copy (Ctrl+C)", self.scene.copy_selected, None))
+        e.addAction(self._act("&Paste (Ctrl+V)", self.scene.paste, None))
+        e.addAction(self._act("Delete selected", self.scene.delete_selected, None))
         a = mb.addMenu("&Analysis")
         a.addAction(self._act("&Run now", self.run_analysis, "F5"))
-        a.addAction(self._act("Delete selected", self.scene.delete_selected, None))
         v = mb.addMenu("&View")
         v.addAction(self._act("Fit all", self.view.fit_all, "Ctrl+0"))
         v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))

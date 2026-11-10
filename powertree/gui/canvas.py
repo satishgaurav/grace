@@ -1,6 +1,7 @@
 """Graphics canvas: draggable blocks, port-to-port wires, drop target for the palette."""
 from __future__ import annotations
 
+import copy
 import math
 
 from ..library import Template, instantiate
@@ -24,6 +25,14 @@ COLORS = {
 SEV_BORDER = {"ok": "#6b7280", "warn": "#e08a00", "error": "#d92d20"}
 INK = QtGui.QColor("#1f2937")
 INK_DIM = QtGui.QColor("#4b5563")
+
+
+def _unique_name(base: str, existing: set[str]) -> str:
+    name, n = base, 1
+    while name in existing:
+        n += 1
+        name = f"{base}_{n}"
+    return name
 
 
 def _align(*flags):
@@ -263,6 +272,8 @@ class PowerScene(QtWidgets.QGraphicsScene):
         self._drag = None
         self._temp = None
         self._loading = False
+        self._clipboard: dict | None = None
+        self._paste_count = 0
         self.setSceneRect(-2000, -1500, 5000, 3500)
         self.selectionChanged.connect(self._on_selection)
 
@@ -341,6 +352,49 @@ class PowerScene(QtWidgets.QGraphicsScene):
             if it.block.id in self.project.blocks:
                 self.project.remove_block(it.block.id)
         self.sync()
+        self.modelChanged.emit()
+
+    def copy_selected(self) -> None:
+        """Snapshot the selected blocks (and wires between them) to an internal clipboard."""
+        blocks = [i.block for i in self.selectedItems() if isinstance(i, BlockItem)]
+        if not blocks:
+            return
+        ids = {b.id for b in blocks}
+        self._clipboard = {
+            "blocks": [b.to_dict() for b in blocks],
+            "connections": [c.to_dict() for c in self.project.connections if c.src in ids and c.dst in ids],
+        }
+        self._paste_count = 0
+
+    def can_paste(self) -> bool:
+        return bool(self._clipboard and self._clipboard["blocks"])
+
+    def paste(self) -> None:
+        """Add fresh copies of the clipboard blocks (new ids, unique names), offset on the canvas."""
+        if not self.can_paste():
+            return
+        self._paste_count += 1
+        off = GRID * 2 * self._paste_count
+        existing_names = {b.name for b in self.project.blocks.values()}
+        id_map: dict[str, str] = {}
+        new_ids = []
+        for bd in self._clipboard["blocks"]:
+            name = _unique_name(bd.get("name", bd["kind"]), existing_names)
+            existing_names.add(name)
+            b = self.project.add_block(bd["kind"], name, copy.deepcopy(bd.get("params", {})),
+                                       copy.deepcopy(bd.get("ports")), bd.get("x", 0.0) + off,
+                                       bd.get("y", 0.0) + off)
+            id_map[bd["id"]] = b.id
+            new_ids.append(b.id)
+        for cd in self._clipboard["connections"]:
+            try:
+                self.project.connect(id_map[cd["src"]], cd["src_port"], id_map[cd["dst"]], cd["dst_port"])
+            except (ValueError, KeyError):
+                pass  # a port vanished or the link no longer applies - skip it rather than fail the paste
+        self.sync()
+        self.clearSelection()
+        for bid in new_ids:
+            self.block_items[bid].setSelected(True)
         self.modelChanged.emit()
 
     def _on_selection(self) -> None:
@@ -446,6 +500,14 @@ class PowerScene(QtWidgets.QGraphicsScene):
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
+            e.accept()
+            return
+        if e.matches(QtGui.QKeySequence.StandardKey.Copy):
+            self.copy_selected()
+            e.accept()
+            return
+        if e.matches(QtGui.QKeySequence.StandardKey.Paste):
+            self.paste()
             e.accept()
             return
         super().keyPressEvent(e)
