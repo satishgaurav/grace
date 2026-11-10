@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -48,6 +48,14 @@ COMPONENT_FIELDS = [
     FieldSpec("datasheet_url", "Datasheet URL", "str", ""),
 ]
 
+REDUNDANCY_CHOICES = ("single", "hot_shared", "hot_standby", "cold_standby")
+
+STATE_FIELDS = [
+    FieldSpec("state", "State", "choice", "on", choices=("on", "idle", "off"),
+              tip="Off: zero current/heat, excluded from the power flow (as if disconnected). "
+                  "Idle: uses the Idle current/power value(s) below instead of the typ/max scenario."),
+]
+
 RELIABILITY_FIELDS = [
     FieldSpec("in_rel", "Include in reliability", "bool", True,
               tip="Untick for parts outside the system boundary (e.g. the external supply)."),
@@ -75,16 +83,26 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
     "regulator": [
         FieldSpec("iq", "Quiescent current Iq", "float", 50e-6, "uA", 1e-6, 0, 1e6, 3,
                   tip="Current drawn from the input rail even at zero load (always dissipated as heat)."),
+        FieldSpec("iq_idle", "Idle quiescent current Iq", "float", 0.0, "uA", 1e-6, 0, 1e6, 3,
+                  tip="Used instead of Iq when this block's State = Idle."),
         FieldSpec("vin_min", "Vin min (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
         FieldSpec("vin_max", "Vin max (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
         FieldSpec("imax", "Max total output current (0 = no check)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+        FieldSpec("vin_redundancy", "Input redundancy", "choice", "single", choices=REDUNDANCY_CHOICES,
+                  tip="How multiple sources feeding this block's VIN combine. 'single' keeps the old "
+                      "one-driver-only rule."),
     ] + THERMAL_FIELDS,
     "switch": [
         FieldSpec("vdrop", "Fixed voltage drop", "float", 0.0, "V", 1.0, 0, 100, 3,
                   tip="Diode forward drop etc."),
         FieldSpec("ron", "On resistance", "float", 0.05, "mOhm", 1e-3, 0, 1e7, 3),
         FieldSpec("iq", "Quiescent / leakage current", "float", 0.0, "uA", 1e-6, 0, 1e6, 3),
+        FieldSpec("iq_idle", "Idle quiescent / leakage current", "float", 0.0, "uA", 1e-6, 0, 1e6, 3,
+                  tip="Used instead of Iq when this block's State = Idle."),
         FieldSpec("imax", "Max current (0 = no check)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+        FieldSpec("vin_redundancy", "Input redundancy", "choice", "single", choices=REDUNDANCY_CHOICES,
+                  tip="How multiple sources feeding this block's VIN combine. 'single' keeps the old "
+                      "one-driver-only rule."),
     ] + THERMAL_FIELDS,
     "load": [
         FieldSpec("quantity", "Quantity (identical devices)", "int", 1, "", 1.0, 1, 1000, 0,
@@ -117,6 +135,11 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
                   tip="current: values are amps.  power: constant-power load, values are watts."),
         FieldSpec("typ", "Typical (A or W)", "float", 0.1, "", 1.0, 0, 1e6, 4),
         FieldSpec("max", "Maximum (A or W)", "float", 0.15, "", 1.0, 0, 1e6, 4),
+        FieldSpec("idle", "Idle (A or W)", "float", 0.0, "", 1.0, 0, 1e6, 4,
+                  tip="Used instead of Typical/Maximum when this block's State = Idle."),
+        FieldSpec("redundancy", "Multi-source mode", "choice", "single", choices=REDUNDANCY_CHOICES,
+                  tip="How multiple sources feeding this rail combine. 'single' keeps the old "
+                      "one-driver-only rule."),
     ],
     "switch": [],
 }
@@ -130,7 +153,7 @@ DEFAULT_SETTINGS = {
 
 
 def default_params(kind: str) -> dict:
-    p = {f.key: f.default for f in COMPONENT_FIELDS + BLOCK_FIELDS[kind] + RELIABILITY_FIELDS}
+    p = {f.key: f.default for f in STATE_FIELDS + COMPONENT_FIELDS + BLOCK_FIELDS[kind] + RELIABILITY_FIELDS}
     if kind == "source":
         p["in_rel"] = False
     return p
@@ -177,7 +200,7 @@ class Block:
     def get(self, key: str, default: Any = None) -> Any:
         if key in self.params:
             return self.params[key]
-        for f in COMPONENT_FIELDS + BLOCK_FIELDS[self.kind] + RELIABILITY_FIELDS:
+        for f in STATE_FIELDS + COMPONENT_FIELDS + BLOCK_FIELDS[self.kind] + RELIABILITY_FIELDS:
             if f.key == key:
                 return f.default
         return default
@@ -228,9 +251,12 @@ class Connection:
     src_port: int
     dst: str
     dst_port: int
+    priority: int = 0  # redundancy: lower wins (standby modes); ties broken by connection order
+    share: float = 1.0  # redundancy: relative weight for proportional current split (shared mode)
 
     def to_dict(self) -> dict:
-        return {"src": self.src, "src_port": self.src_port, "dst": self.dst, "dst_port": self.dst_port}
+        return {"src": self.src, "src_port": self.src_port, "dst": self.dst, "dst_port": self.dst_port,
+                "priority": self.priority, "share": self.share}
 
 
 class Project:
@@ -281,12 +307,12 @@ class Project:
                 if c.src_port == idx:
                     continue
                 if c.src_port > idx:
-                    c = Connection(c.src, c.src_port - 1, c.dst, c.dst_port)
+                    c = replace(c, src_port=c.src_port - 1)
             elif b.kind == "load" and c.dst == bid:
                 if c.dst_port == idx:
                     continue
                 if c.dst_port > idx:
-                    c = Connection(c.src, c.src_port, c.dst, c.dst_port - 1)
+                    c = replace(c, dst_port=c.dst_port - 1)
             new.append(c)
         self.connections = new
 
@@ -303,7 +329,15 @@ class Project:
             stack.extend(c.dst for c in self.connections if c.src == n)
         return False
 
-    def connect(self, src: str, src_port: int, dst: str, dst_port: int) -> Connection:
+    def port_redundancy(self, bid: str, port_idx: int) -> str:
+        """How multiple drivers into this input/VIN port should combine (see REDUNDANCY_CHOICES)."""
+        b = self.blocks[bid]
+        if b.kind == "load":
+            return str(b.ports[port_idx].get("redundancy", "single"))
+        return str(b.get("vin_redundancy", "single"))
+
+    def connect(self, src: str, src_port: int, dst: str, dst_port: int,
+                priority: int = 0, share: float = 1.0) -> Connection:
         if src not in self.blocks or dst not in self.blocks:
             raise ValueError("unknown block")
         if src == dst:
@@ -312,16 +346,27 @@ class Project:
             raise ValueError("source has no such output port")
         if not (0 <= dst_port < self.blocks[dst].n_in()):
             raise ValueError("destination has no such input port")
-        if any(c.dst == dst and c.dst_port == dst_port for c in self.connections):
-            raise ValueError("that input is already driven by another output")
+        existing = [c for c in self.connections if c.dst == dst and c.dst_port == dst_port]
+        if any(c.src == src and c.src_port == src_port for c in existing):
+            raise ValueError("that output is already connected to this input")
+        if existing and self.port_redundancy(dst, dst_port) == "single":
+            raise ValueError("that input is already driven by another output "
+                              "(set a redundancy mode on it to allow more than one)")
         if self._reaches(dst, src):
             raise ValueError("connection would create a loop")
-        c = Connection(src, src_port, dst, dst_port)
+        c = Connection(src, src_port, dst, dst_port, priority, share)
         self.connections.append(c)
         return c
 
     def disconnect(self, conn: Connection) -> None:
         self.connections.remove(conn)
+
+    def set_connection_meta(self, conn: Connection, **kw) -> Connection:
+        """Replace ``conn`` in place with an updated copy (priority/share edits from the GUI)."""
+        i = self.connections.index(conn)
+        new = replace(conn, **kw)
+        self.connections[i] = new
+        return new
 
     # -- persistence ---------------------------------------------------------
     def to_dict(self) -> dict:
@@ -337,7 +382,8 @@ class Project:
             b = Block.from_dict(bd)
             p.blocks[b.id] = b
         for cd in d.get("connections", []):
-            p.connect(cd["src"], cd["src_port"], cd["dst"], cd["dst_port"])
+            p.connect(cd["src"], cd["src_port"], cd["dst"], cd["dst_port"],
+                      int(cd.get("priority", 0)), float(cd.get("share", 1.0)))
         return p
 
     def save(self, path: str) -> None:

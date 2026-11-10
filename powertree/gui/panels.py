@@ -1,8 +1,10 @@
 """Side panels: part palette, property editor, results tables."""
 from __future__ import annotations
 
+from ..analysis import status_label
 from ..library import Template
-from ..model import BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, FieldSpec, Project, parse_curve
+from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS, Connection,
+                     FieldSpec, Project, parse_curve)
 from .canvas import MIME
 from .qt import QtCore, QtGui, QtWidgets, Signal
 
@@ -63,6 +65,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
     changed = Signal()  # a parameter changed
     portsChanged = Signal(str)  # ports edited / added / removed (block id)
     renamed = Signal(str)
+    connChanged = Signal()  # a connection's priority/share changed
 
     def __init__(self):
         super().__init__()
@@ -151,6 +154,14 @@ class PropertiesPanel(QtWidgets.QScrollArea):
                 self.renamed.emit(bid)
         name.editingFinished.connect(rename)
         f.addRow("Name", name)
+
+        for spec in STATE_FIELDS:
+            def setter(v, key=spec.key):
+                if self._building:
+                    return
+                b.params[key] = v
+                self.changed.emit()
+            f.addRow(_label(spec), self._editor(spec, b.params.get(spec.key, spec.default), setter))
         lay.addWidget(top)
 
         lay.addWidget(self._component_box(b))
@@ -161,6 +172,71 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         if PORT_FIELDS[b.kind]:
             lay.addWidget(self._ports_box(b))
         lay.addWidget(self._group("Reliability", RELIABILITY_FIELDS, b.params))
+        lay.addStretch(1)
+        self._building = False
+
+    def show_connection(self, project: Project | None, conn: Connection | None) -> None:
+        # no-op when nothing is selected: the sibling blockSelected(None) emitted alongside this
+        # already resets the panel to its placeholder, or a block selection is about to replace it
+        if project is None or conn is None:
+            return
+        self.project, self.bid = project, None
+        self._table = None
+        old = self.takeWidget()
+        if old is not None:
+            old.deleteLater()
+        host = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(host)
+        self.setWidget(host)
+        self._building = True
+
+        src, dst = project.blocks[conn.src], project.blocks[conn.dst]
+        src_label = src.out_label(conn.src_port)
+        dst_label = dst.in_label(conn.dst_port) if dst.kind == "load" else "VIN"
+        mode = project.port_redundancy(conn.dst, conn.dst_port)
+
+        box = QtWidgets.QGroupBox("Connection")
+        f = QtWidgets.QFormLayout(box)
+        f.addRow("From", QtWidgets.QLabel(f"{src.name} / {src_label}"))
+        f.addRow("To", QtWidgets.QLabel(f"{dst.name} / {dst_label}"))
+        f.addRow("Redundancy mode", QtWidgets.QLabel(mode.replace("_", " ")))
+
+        if mode == "single":
+            note = QtWidgets.QLabel("Single input - connect another source to this rail/VIN and set a "
+                                    "redundancy mode on the destination (block or port) to edit priority/share.")
+            note.setWordWrap(True)
+            f.addRow(note)
+        else:
+            conn_ref = [conn]  # rebound after each edit so later edits target the live Connection
+
+            pr = QtWidgets.QSpinBox()
+            pr.setRange(0, 99)
+            pr.setValue(conn.priority)
+            pr.setToolTip("Lower wins in hot/cold standby mode (0 = primary); ignored in hot-shared mode.")
+
+            def set_priority(v):
+                if self._building:
+                    return
+                conn_ref[0] = self.project.set_connection_meta(conn_ref[0], priority=int(v))
+                self.connChanged.emit()
+            pr.valueChanged.connect(set_priority)
+            f.addRow("Priority (standby)", pr)
+
+            sh = QtWidgets.QDoubleSpinBox()
+            sh.setRange(0.0, 1000.0)
+            sh.setDecimals(3)
+            sh.setValue(conn.share)
+            sh.setToolTip("Relative weight for current sharing in hot-shared mode (equal by default).")
+
+            def set_share(v):
+                if self._building:
+                    return
+                conn_ref[0] = self.project.set_connection_meta(conn_ref[0], share=float(v))
+                self.connChanged.emit()
+            sh.valueChanged.connect(set_share)
+            f.addRow("Share (shared)", sh)
+
+        lay.addWidget(box)
         lay.addStretch(1)
         self._building = False
 
@@ -445,7 +521,7 @@ class ResultsPanel(QtWidgets.QTabWidget):
                      f"{r.p_iq * 1e3:.3f}" if r.kind in ("regulator", "switch") else "–",
                      "–" if r.eff is None else f"{r.eff * 100:.1f} %",
                      f"{r.tj:.1f}" if heat_active and r.tj is not None else "–",
-                     {"ok": "OK", "warn": "Warning", "error": "ERROR"}[r.severity]]
+                     status_label(r)]
             for c, text in enumerate(cells):
                 it = _ro(text, align_right=c >= 2)
                 if c == len(cells) - 1 and r.severity != "ok":

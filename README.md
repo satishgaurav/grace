@@ -12,11 +12,18 @@ uv run pytest tests                        # engine tests (no Qt needed)
 
 ## Using the GUI
 * Drag parts from **Parts** onto the canvas (or double-click). Drag from a round port to another port to wire
-  (output -> input; an input accepts one driver, loops are refused). Select + Delete removes.
-* Select a block to edit it on the right (Iq, efficiency or efficiency curve, dropout, loads' typ/max current or
-  power, theta_JA, MTBF/FIT, Ea, k-of-n redundancy ...). Results update live.
-* Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar; each wire shows V / I / P.
-* Results dock: per-block power table, reliability table + R(t) plot, issues list (click to jump to the block).
+  (output -> input). Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
+  Closed side panels can be brought back from the View menu.
+* Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
+  (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
+  MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
+  mode. Results update live.
+* Select a wire feeding a redundant port to edit its priority (standby modes) or share weight (shared mode) on
+  the right.
+* Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle);
+  each wire shows V / I / P, plus primary/standby or share info on a redundant rail.
+* Results dock: per-block power table (with State column), reliability table + R(t) plot, issues list (click to
+  jump to the block).
 * Toolbar: typical/maximum load scenario, ambient temperature, mission time, Arrhenius derating on/off.
 
 ## Model
@@ -37,11 +44,37 @@ stage above and a source to the stage below.
 Currents are solved by alternating voltage (downstream) and current (upstream) passes to convergence, so series
 drops, constant-power loads and efficiency curves are handled. Energy balance is tested: total heat == source power.
 
+### Block state: On / Idle / Off
+Every block has a **State**. Off removes it from the power flow entirely (zero current/heat, as if
+disconnected - any rail it was driving shows as unpowered downstream). Idle uses a separate Idle current/power
+value (loads) or Idle quiescent current (regulators/switches) instead of the typ/max scenario value, for modelling
+sleep/power-gated parts without deleting them.
+
+### Redundant sources
+A regulator/switch's VIN or a load's rail normally accepts exactly one driver. Setting its **redundancy mode**
+away from `single` allows 2+ sources to feed it, combined per connection `priority`/`share` (edit these by
+selecting the wire):
+* **cold standby** / **hot standby** - exactly one live source (lowest `priority`) supplies all the current;
+  the rest carry none. Reliability differs between the two: hot standby's backup is treated as continuously
+  energized/stressed for the whole mission (active-parallel, "at least one survives" - same math as shared);
+  cold standby's backup is assumed unstressed until switched in, so it gets the standby-redundancy
+  (hypoexponential/Erlang) formula instead, which gives it a longer MTBF for the same parts.
+* **hot shared** - all live sources share the current proportionally to `share` (equal `share` = even split);
+  reliability uses the same active-parallel formula as hot standby.
+
+A source group's MTBF contribution to the headline system figure is computed from its exact `R(t)`
+(numerically integrated); the per-block table shows each member's FIT/share for reference, but that per-row
+number is an approximation (see Limits).
+
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
 * Reliability is a series parts-count prediction: any failure takes the system down (no dependency-aware
   failure propagation or repair). Constant failure rate.
+* Source-group math assumes perfect, instantaneous switchover (no sensing/switching failures) and identical
+  voltage across a shared rail's live branches (mismatches are flagged as a warning, not resolved electrically).
+  A member's displayed per-row FIT/share is its own un-pooled rate, apportioned from the group's exact combined
+  rate - a display approximation; the headline system MTBF/R(t) use the exact group formula.
 * **Library values are placeholders.** Replace with datasheet / FIDES / Telcordia / MIL-HDBK-217 data.
   Add your own parts via `~/.powertree/library.json` (list of {key, category, label, kind, name, params, ports}).
 * The GUI was written for PySide6 >= 6.5 (PyQt6 also imports through `gui/qt.py`) and has not yet been run.

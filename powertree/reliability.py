@@ -9,8 +9,13 @@ Model
 * Parts are in series (any failure = system failure) - the usual parts-count
   prediction.  A part may be a k-of-n redundant group, and loads may have a
   ``quantity`` of identical devices (series copies of that group).
-* System MTBF is 1/sum(lambda) when everything is in series; with redundancy it
-  is the numerical integral of R(t).
+* Multiple sources feeding one rail (see ``Project.port_redundancy``) form a
+  *source group*: hot-standby/hot-shared sources are both exposed to failure
+  for the whole mission (active-parallel, "at least one survives"); a cold
+  standby's backup is assumed unstressed until switched in, so it gets the
+  distinct standby-redundancy (hypoexponential/Erlang) formula instead.
+* System MTBF is 1/sum(lambda) when everything is in series; with redundancy
+  (k-of-n or a source group) it is the numerical integral of R(t).
 """
 from __future__ import annotations
 
@@ -40,6 +45,7 @@ class BlockReliability:
     k: int = 1
     lam_eq: float = 0.0  # equivalent constant rate of the whole block (per hour)
     share: float = 0.0  # fraction of system failure rate
+    in_group: bool = False  # part of a cross-block source redundancy group (see SourceGroup)
 
     @property
     def fit(self) -> float:
@@ -54,6 +60,63 @@ class BlockReliability:
         return self.n > 1 and self.k < self.n
 
 
+def _nudge_ties(lams: list[float]) -> list[float]:
+    """Perturb repeated rates by a tiny deterministic amount to dodge 0/0 in the hypoexponential formula."""
+    seen: dict[float, int] = {}
+    out = []
+    for lam in lams:
+        key = round(lam, 12)
+        n = seen.get(key, 0)
+        seen[key] = n + 1
+        out.append(lam * (1.0 + 1e-6 * n))
+    return out
+
+
+def hypoexp_survival(lams: list[float], t: float) -> float:
+    """Survival function of a sum of independent Exp(lam_i) - i.e. cold standby with perfect switching."""
+    if not lams:
+        return 1.0
+    if len(lams) == 1 or all(abs(lam - lams[0]) <= 1e-12 * max(lams[0], 1.0) for lam in lams):
+        lam, n = lams[0], len(lams)
+        return math.exp(-lam * t) * sum((lam * t) ** i / math.factorial(i) for i in range(n))
+    adj = _nudge_ties(lams)
+    total = 0.0
+    for i, li in enumerate(adj):
+        term = math.exp(-li * t)
+        for j, lj in enumerate(adj):
+            if j != i:
+                term *= lj / (lj - li)
+        total += term
+    return total
+
+
+@dataclass
+class SourceGroup:
+    """Multiple sources feeding one rail/VIN (see ``Project.port_redundancy``)."""
+    mode: str  # hot_shared | hot_standby | cold_standby
+    members: list[BlockReliability]
+    rail: str = ""
+
+    def reliability_at(self, t: float) -> float:
+        lams = [m.lam_eq for m in self.members]
+        if self.mode == "cold_standby":
+            return hypoexp_survival(lams, t)
+        return 1.0 - math.prod(1.0 - math.exp(-lam * t) for lam in lams)  # hot: active-parallel, >=1 survives
+
+    def tail_rate(self) -> float:
+        lams = [m.lam_eq for m in self.members]
+        return min(lams) if lams else 0.0
+
+    def lam_eq_at(self, t: float) -> float:
+        """Mission-equivalent constant rate, for the FIT/share summary only (R(t) above is exact)."""
+        r = self.reliability_at(t)
+        if r <= 0.0 or t <= 0.0:
+            return float("inf")
+        if r >= 1.0:
+            return 0.0
+        return -math.log(r) / t
+
+
 @dataclass
 class ReliabilityResult:
     blocks: list[BlockReliability]
@@ -63,6 +126,7 @@ class ReliabilityResult:
     r_mission: float | None
     notes: list[str] = field(default_factory=list)
     _redundant: list[BlockReliability] = field(default_factory=list, repr=False)
+    _groups: list[SourceGroup] = field(default_factory=list, repr=False)
     _lam_series: float = 0.0
 
     @property
@@ -73,6 +137,8 @@ class ReliabilityResult:
         r = math.exp(-self._lam_series * t)
         for b in self._redundant:
             r *= block_reliability_at(b, t)
+        for g in self._groups:
+            r *= g.reliability_at(t)
         return r
 
     def curve(self, n: int = 200, t_max: float | None = None) -> list[tuple[float, float]]:
@@ -151,24 +217,59 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> Reliabi
         if row.redundant:
             row.note = f"{k}-of-{n} redundant"
 
-    series_rows = [r for r in rows if r.included and not r.redundant]
-    red_rows = [r for r in rows if r.included and r.redundant]
-    lam_series = sum(r.lam_eq for r in series_rows)
-    lam_total = lam_series + sum(r.lam_eq for r in red_rows)
-    for r in rows:
-        if r.included and lam_total > 0:
-            r.share = r.lam_eq / lam_total
+    # -- source redundancy groups: 2+ connections into one rail/VIN with a non-"single" mode
+    by_id = {r.block_id: r for r in rows}
+    groups: list[SourceGroup] = []
+    seen_ports: set[tuple[str, int]] = set()
+    for c in project.connections:
+        key = (c.dst, c.dst_port)
+        if key in seen_ports:
+            continue
+        seen_ports.add(key)
+        conns = [cc for cc in project.connections if cc.dst == c.dst and cc.dst_port == c.dst_port]
+        if len(conns) < 2:
+            continue
+        mode = project.port_redundancy(c.dst, c.dst_port)
+        if mode == "single":
+            continue
+        members = [by_id[cc.src] for cc in conns if by_id[cc.src].included]
+        if len(members) < 2:
+            continue  # not enough parts with reliability data to form a real group
+        rail = project.blocks[c.dst].name
+        groups.append(SourceGroup(mode, members, rail))
+        for m in members:
+            m.in_group = True
+            m.note = f"{mode.replace('_', ' ')} source for {rail}"
 
-    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, red_rows, lam_series)
-    if not (series_rows or red_rows):
+    series_rows = [r for r in rows if r.included and not r.redundant and not r.in_group]
+    red_rows = [r for r in rows if r.included and r.redundant and not r.in_group]
+    lam_series = sum(r.lam_eq for r in series_rows)
+    lam_redundant = sum(r.lam_eq for r in red_rows)
+    group_lam = {id(g): g.lam_eq_at(mission) for g in groups}
+    lam_groups = sum(group_lam.values())
+    lam_total = lam_series + lam_redundant + lam_groups
+
+    for r in series_rows + red_rows:
+        if lam_total > 0:
+            r.share = r.lam_eq / lam_total
+    for g in groups:
+        gl = group_lam[id(g)]
+        wsum = sum(m.lam_eq for m in g.members) or 1.0
+        for m in g.members:
+            m.share = (gl * (m.lam_eq / wsum)) / lam_total if lam_total > 0 else 0.0
+
+    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, red_rows, groups, lam_series)
+    if not (series_rows or red_rows or groups):
         notes.append("no components with reliability data")
         return res
 
-    if not red_rows:
+    if not red_rows and not groups:
         res.mtbf = 1.0 / lam_series
     else:
-        # tail decay rate of k-of-n group is k*lambda; integrate far enough out
-        tail = lam_series + sum(r.quantity * r.k * r.lam_unit for r in red_rows)
+        # tail decay rate of a k-of-n group is k*lambda, of a source group its slowest member; integrate
+        # far enough out to capture effectively all of the remaining probability mass
+        tail = (lam_series + sum(r.quantity * r.k * r.lam_unit for r in red_rows)
+                + sum(g.tail_rate() for g in groups))
         t_max, steps = 60.0 / tail, 20000
         h, acc, prev = t_max / steps, 0.0, 1.0
         for i in range(1, steps + 1):

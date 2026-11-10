@@ -53,10 +53,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene.modelChanged.connect(self._model_changed)
         self.scene.moved.connect(self._mark_dirty)
         self.scene.blockSelected.connect(self._block_selected)
+        self.scene.wireSelected.connect(self._wire_selected)
         self.scene.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
         self.props.changed.connect(self._model_changed)
         self.props.portsChanged.connect(self._ports_changed)
         self.props.renamed.connect(self._renamed)
+        self.props.connChanged.connect(self._conn_changed)
         self.palette_panel.addRequested.connect(self._add_at_center)
         self.results.blockActivated.connect(self.scene.select_block)
 
@@ -275,8 +277,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene.refresh_block(bid)
         self._model_changed()
 
+    def _conn_changed(self):
+        self.scene.sync()  # the edited connection is a new object (frozen dataclass) - rebuild its wire item
+        self._model_changed()
+
     def _block_selected(self, bid):
         self.props.show_block(self.project, bid)
+
+    def _wire_selected(self, conn):
+        self.props.show_connection(self.project, conn)
 
     def _add_at_center(self, key: str):
         t = self.lib.get(key)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .analysis import analyze
+from .analysis import analyze, status_label
 from .model import Project
 from .reliability import compute
 
@@ -20,15 +20,15 @@ def report(project: Project) -> str:
     out = []
     out.append(f"Scenario: {project.settings['scenario']}   Ambient: {project.settings['ambient_c']:g} C")
     out.append("")
-    out.append(f"{'Block':<14}{'Kind':<10}{'Vin[V]':>8}{'Iin[A]':>9}{'Pin[W]':>9}{'Pass[W]':>9}"
+    out.append(f"{'Block':<14}{'Kind':<10}{'State':<8}{'Vin[V]':>8}{'Iin[A]':>9}{'Pin[W]':>9}{'Pass[W]':>9}"
                f"{'Heat[W]':>9}{'Iq[mW]':>8}{'Eff':>7}{'Tj[C]':>7}")
     for bid in a.order:
         r = a.blocks[bid]
         vin = "-" if r.vin is None else f"{r.vin:.3f}"
         eff = "-" if r.eff is None else f"{r.eff * 100:.1f}%"
         tj = "-" if r.kind == "source" or r.tj is None else f"{r.tj:.1f}"
-        out.append(f"{r.name:<14}{r.kind:<10}{vin:>8}{r.iin:>9.4f}{r.pin:>9.4f}{r.pout:>9.4f}"
-                   f"{r.pdiss:>9.4f}{r.p_iq * 1e3:>8.3f}{eff:>7}{tj:>7}")
+        out.append(f"{r.name:<14}{r.kind:<10}{status_label(r):<8}{vin:>8}{r.iin:>9.4f}{r.pin:>9.4f}"
+                   f"{r.pout:>9.4f}{r.pdiss:>9.4f}{r.p_iq * 1e3:>8.3f}{eff:>7}{tj:>7}")
     out.append("")
     eff = "n/a" if s.eff is None else f"{s.eff * 100:.1f}%"
     out.append(f"Source power {s.p_source:.4f} W | load power {s.p_load:.4f} W | "

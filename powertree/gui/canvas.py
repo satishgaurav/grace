@@ -106,6 +106,7 @@ class BlockItem(QtWidgets.QGraphicsItem):
     # results ---------------------------------------------------------------
     def set_result(self, res, ambient: float) -> None:
         self.result, self.ambient = res, ambient
+        self.setOpacity({"off": 0.35, "idle": 0.75}.get(self.block.get("state", "on"), 1.0))
         self.update()
 
     def _heat_ratio(self):
@@ -229,14 +230,21 @@ class WireItem(QtWidgets.QGraphicsPathItem):
         mid = path.pointAtPercent(0.5)
         self.label.setPos(mid.x() - self.label.boundingRect().width() / 2, mid.y() - 17)
 
-    def set_result(self, e) -> None:
+    def set_result(self, e, project: Project | None = None) -> None:
         if e is None or e.v is None:
             self._powered, self._width = False, 1.5
             self.label.setText("")
         else:
             self._powered = True
             self._width = 1.6 + min(4.0, e.i * 1.2)
-            self.label.setText(f"{e.v:.3g} V · {e.i:.3g} A · {e.p:.3g} W")
+            text = f"{e.v:.3g} V · {e.i:.3g} A · {e.p:.3g} W"
+            if project is not None:
+                mode = project.port_redundancy(self.conn.dst, self.conn.dst_port)
+                if mode in ("hot_standby", "cold_standby"):
+                    text += "  ·  primary (active)" if e.i > 0 else f"  ·  standby (p{self.conn.priority})"
+                elif mode == "hot_shared":
+                    text += f"  ·  share {self.conn.share:g}"
+            self.label.setText(text)
         self.update_path()
         self.update()
 
@@ -262,6 +270,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
     modelChanged = Signal()  # structure or parameters changed -> re-analyse
     moved = Signal()  # block moved -> document is dirty
     blockSelected = Signal(object)  # block id or None
+    wireSelected = Signal(object)  # Connection or None
     message = Signal(str)
 
     def __init__(self, project: Project, lib: dict[str, Template]):
@@ -331,7 +340,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
         for bid, it in self.block_items.items():
             it.set_result(analysis.blocks.get(bid) if analysis else None, amb)
         for w in self.wires:
-            w.set_result(emap.get(w.conn))
+            w.set_result(emap.get(w.conn), self.project)
 
     # -- editing ---------------------------------------------------------------
     def add_from_template(self, t: Template, pos) -> None:
@@ -401,10 +410,13 @@ class PowerScene(QtWidgets.QGraphicsScene):
         if self._loading:
             return
         try:
-            blocks = [i for i in self.selectedItems() if isinstance(i, BlockItem)]
+            sel = self.selectedItems()
         except RuntimeError:  # items already deleted
             return
-        self.blockSelected.emit(blocks[0].block.id if len(blocks) == 1 else None)
+        blocks = [i for i in sel if isinstance(i, BlockItem)]
+        wires = [i for i in sel if isinstance(i, WireItem)]
+        self.blockSelected.emit(blocks[0].block.id if len(blocks) == 1 and not wires else None)
+        self.wireSelected.emit(wires[0].conn if len(wires) == 1 and not blocks else None)
 
     def select_block(self, bid: str) -> None:
         it = self.block_items.get(bid)

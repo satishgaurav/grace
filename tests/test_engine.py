@@ -6,9 +6,9 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from powertree.analysis import analyze  # noqa: E402
+from powertree.analysis import analyze, status_label  # noqa: E402
 from powertree.model import Project  # noqa: E402
-from powertree.reliability import arrhenius_af, compute, k_of_n_reliability  # noqa: E402
+from powertree.reliability import arrhenius_af, compute, hypoexp_survival, k_of_n_reliability  # noqa: E402
 
 
 def chain(vin=12.0, vout=3.3, eta=0.9, iq=0.0, load_a=1.0, mode="switching", dropout=0.0):
@@ -192,6 +192,114 @@ def test_redundancy_two_of_three_and_1of2():
     # 1-of-2 identical exponential units: MTBF = 1.5 / lambda
     assert rel.mtbf == pytest.approx(1500.0, rel=1e-3)
     assert rel.reliability(0.0) == pytest.approx(1.0)
+
+
+# ------------------------------------------------------ block state
+def test_load_off_draws_nothing_idle_uses_idle_field():
+    p, s, r, l = chain(load_a=1.0)
+    l.ports[0]["idle"] = 0.1
+
+    l.params["state"] = "off"
+    a = analyze(p)
+    assert a.blocks[l.id].iin == 0.0 and a.blocks[l.id].pin == 0.0
+    assert status_label(a.blocks[l.id]) == "OFF"
+    assert not any(i.block_id == l.id for i in a.issues)  # no stray warnings
+
+    l.params["state"] = "idle"
+    a = analyze(p)
+    assert a.blocks[l.id].iin == pytest.approx(0.1)
+    assert status_label(a.blocks[l.id]) == "Idle"
+
+    l.params["state"] = "on"
+    a = analyze(p)
+    assert a.blocks[l.id].iin == pytest.approx(1.0)
+
+
+def test_regulator_off_skips_its_own_checks_and_blocks_downstream():
+    p, s, r, l = chain(load_a=1.0)
+    r.params.update(state="off", vin_min=100.0)  # would normally fail "Vin below minimum"
+    a = analyze(p)
+    br = a.blocks[r.id]
+    assert br.pdiss == 0.0 and br.p_iq == 0.0 and status_label(br) == "OFF"
+    assert not any("below minimum" in i.message for i in a.issues)
+    assert a.blocks[l.id].inputs[0].v is None  # downstream sees the rail as unpowered
+
+
+def test_regulator_idle_uses_idle_iq():
+    p, s, r, l = chain(iq=1e-3)
+    r.params.update(state="idle", iq_idle=1e-5)
+    a = analyze(p)
+    assert a.blocks[r.id].p_iq == pytest.approx(12.0 * 1e-5)
+
+
+# ------------------------------------------------------ redundant sources
+def two_sources_into(mode, fit_a=100.0, fit_b=100.0):
+    p = Project()
+    a = p.add_block("source", "A", ports=[{"name": "12V", "v": 12.0, "imax": 5.0}])
+    b = p.add_block("source", "B", ports=[{"name": "12V", "v": 12.0, "imax": 5.0}])
+    for blk, fit in ((a, fit_a), (b, fit_b)):
+        blk.params.update(rel_unit="FIT", rel_value=fit, ea=0.0, in_rel=True)
+    reg = p.add_block("regulator", "REG", {"iq": 0})
+    reg.params["vin_redundancy"] = mode
+    p.connect(a.id, 0, reg.id, 0, priority=0)
+    p.connect(b.id, 0, reg.id, 0, priority=1)
+    ld = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": 3.3, "tol": 50, "typ": 0.01, "max": 0.01}])
+    p.connect(reg.id, 0, ld.id, 0)
+    return p, a, b, reg, ld
+
+
+def test_connect_rejects_second_driver_unless_redundant():
+    p, s, r, l = chain()
+    s2 = p.add_block("source", "S2", ports=[{"name": "V", "v": 12}])
+    with pytest.raises(ValueError):
+        p.connect(s2.id, 0, r.id, 0)  # 'single' mode (default): rejected
+    r.params["vin_redundancy"] = "hot_shared"
+    p.connect(s2.id, 0, r.id, 0)  # now allowed
+    assert len([c for c in p.connections if c.dst == r.id]) == 2
+
+
+def test_cold_standby_failover():
+    p, a, b, reg, ld = two_sources_into("cold_standby")
+    res = analyze(p)
+    assert res.blocks[a.id].outputs[0].i > 0 and res.blocks[b.id].outputs[0].i == 0
+
+    a.params["state"] = "off"
+    res = analyze(p)
+    assert res.blocks[a.id].outputs[0].i == 0
+    assert res.blocks[b.id].outputs[0].i > 0
+    assert res.blocks[reg.id].vin == pytest.approx(12.0)
+
+
+def test_hot_shared_equal_and_proportional_split():
+    p, a, b, reg, ld = two_sources_into("hot_shared")
+    res = analyze(p)
+    ia, ib = res.blocks[a.id].outputs[0].i, res.blocks[b.id].outputs[0].i
+    assert ia == pytest.approx(ib)
+
+    for c in p.connections:
+        if c.src == b.id:
+            p.set_connection_meta(c, share=2.0)
+    res = analyze(p)
+    ia, ib = res.blocks[a.id].outputs[0].i, res.blocks[b.id].outputs[0].i
+    assert ib == pytest.approx(2 * ia)
+
+
+def test_source_group_reliability_formulas():
+    lam = 100e-9  # FIT=100, per hour
+    t = 10_000.0
+
+    p, a, b, reg, ld = two_sources_into("cold_standby")
+    rel = compute(p)
+    assert rel.reliability(t) == pytest.approx(hypoexp_survival([lam, lam], t))
+    assert rel.mtbf == pytest.approx(2.0 / lam, rel=1e-6)  # Erlang(2, lam) MTBF
+    members = [row for row in rel.blocks if row.in_group]
+    assert len(members) == 2 and sum(row.share for row in rel.blocks) == pytest.approx(1.0)
+
+    p, a, b, reg, ld = two_sources_into("hot_standby")
+    rel = compute(p)
+    expected = 1 - (1 - math.exp(-lam * t)) ** 2
+    assert rel.reliability(t) == pytest.approx(expected)
+    assert rel.mtbf == pytest.approx(1.5 / lam, rel=1e-6)  # 1-of-2 active-parallel MTBF
 
 
 def test_remove_port_reindexes_connections():

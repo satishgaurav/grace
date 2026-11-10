@@ -54,6 +54,19 @@ class BlockResult:
     inputs: list[PortResult] = field(default_factory=list)
     outputs: list[PortResult] = field(default_factory=list)
     severity: str = "ok"  # ok | warn | error
+    state: str = "on"  # on | idle | off
+
+
+_SEV_LABEL = {"ok": "OK", "warn": "Warning", "error": "ERROR"}
+
+
+def status_label(r: BlockResult) -> str:
+    if r.state == "off":
+        return "OFF"
+    base = _SEV_LABEL[r.severity]
+    if r.state == "idle":
+        return "Idle" if r.severity == "ok" else f"Idle – {base}"
+    return base
 
 
 @dataclass
@@ -151,21 +164,57 @@ def analyze(project: Project) -> AnalysisResult:
     order = topo_order(project)
     blocks = project.blocks
 
-    inc: dict[tuple[str, int], Connection] = {(c.dst, c.dst_port): c for c in project.connections}
+    inc: dict[tuple[str, int], list[Connection]] = defaultdict(list)
     outc: dict[tuple[str, int], list[Connection]] = defaultdict(list)
     for c in project.connections:
+        inc[(c.dst, c.dst_port)].append(c)
         outc[(c.src, c.src_port)].append(c)
 
     v_out: dict[tuple[str, int], float | None] = {}
     i_out: dict[tuple[str, int], float] = defaultdict(float)
     i_in: dict[tuple[str, int], float] = defaultdict(float)
+    i_in_per_conn: dict[Connection, float] = {}
+
+    def _live(conns: list[Connection]) -> list[Connection]:
+        return [c for c in conns if v_out.get((c.src, c.src_port)) is not None]
 
     def v_in(bid: str, p: int) -> float | None:
-        c = inc.get((bid, p))
-        return v_out.get((c.src, c.src_port)) if c else None
+        """Rail voltage at input/VIN port ``p``, resolving multiple drivers per its redundancy mode."""
+        conns = inc.get((bid, p))
+        if not conns:
+            return None
+        if len(conns) == 1:
+            return v_out.get((conns[0].src, conns[0].src_port))
+        live = _live(conns)
+        if not live:
+            return None
+        if project.port_redundancy(bid, p) != "hot_shared":
+            live = sorted(live, key=lambda c: c.priority)
+        return v_out.get((live[0].src, live[0].src_port))
 
-    def load_current(port: dict, qty: int, v: float | None) -> float:
-        val = float(port["max"] if scenario == "max" else port["typ"]) * qty
+    def split_current(bid: str, p: int, total: float) -> dict[Connection, float]:
+        """How much of a port's total demanded current flows on each of its incoming connections."""
+        conns = inc.get((bid, p), [])
+        if len(conns) <= 1:
+            return {c: total for c in conns}
+        live = _live(conns)
+        if not live:
+            return {c: 0.0 for c in conns}
+        if project.port_redundancy(bid, p) != "hot_shared":
+            chosen = min(live, key=lambda c: c.priority)
+            return {c: (total if c is chosen else 0.0) for c in conns}
+        weights = {c: max(c.share, 0.0) for c in live}
+        wsum = sum(weights.values()) or float(len(live))
+        out = {c: 0.0 for c in conns}
+        for c in live:
+            out[c] = total * (weights[c] or 1.0) / wsum
+        return out
+
+    def load_current(port: dict, qty: int, v: float | None, state: str) -> float:
+        if state == "idle":
+            val = float(port.get("idle", 0.0)) * qty
+        else:
+            val = float(port["max"] if scenario == "max" else port["typ"]) * qty
         if port.get("model") == "power":
             return val / max(v if v is not None else float(port["vnom"]), V_FLOOR)
         return val
@@ -173,13 +222,16 @@ def analyze(project: Project) -> AnalysisResult:
     def forward() -> None:
         for bid in order:
             b = blocks[bid]
+            state = b.get("state", "on")
             if b.kind == "source":
+                off = state == "off"
                 for j, p in enumerate(b.ports):
-                    v_out[(bid, j)] = float(p["v"])
+                    v_out[(bid, j)] = None if off else float(p["v"])
             elif b.kind == "regulator":
                 vin = v_in(bid, 0)
+                off = state == "off"
                 for j, p in enumerate(b.ports):
-                    if vin is None:
+                    if off or vin is None:
                         v_out[(bid, j)] = None
                     elif p["mode"] == "linear":
                         v_out[(bid, j)] = _linear_vout(p, vin)
@@ -187,7 +239,7 @@ def analyze(project: Project) -> AnalysisResult:
                         v_out[(bid, j)] = float(p["vout"])
             elif b.kind == "switch":
                 vin = v_in(bid, 0)
-                if vin is None:
+                if state == "off" or vin is None:
                     v_out[(bid, 0)] = None
                 else:
                     drop = float(b.get("vdrop")) + i_out[(bid, 0)] * float(b.get("ron"))
@@ -195,22 +247,24 @@ def analyze(project: Project) -> AnalysisResult:
 
     def backward() -> float:
         delta = 0.0
+        i_in_per_conn.clear()
         for bid in reversed(order):
             b = blocks[bid]
+            state = b.get("state", "on")
             for j in range(b.n_out()):
-                i_out[(bid, j)] = sum(i_in[(c.dst, c.dst_port)] for c in outc[(bid, j)])
+                i_out[(bid, j)] = sum(i_in_per_conn.get(c, 0.0) for c in outc[(bid, j)])
             new: dict[int, float] = {}
             if b.kind == "load":
                 qty = int(b.get("quantity", 1))
                 for k, p in enumerate(b.ports):
                     v = v_in(bid, k)
-                    new[k] = load_current(p, qty, v) if v is not None else 0.0
+                    new[k] = 0.0 if state == "off" or v is None else load_current(p, qty, v, state)
             elif b.kind == "regulator":
                 vin = v_in(bid, 0)
-                if vin is None or vin <= 0:
+                if state == "off" or vin is None or vin <= 0:
                     new[0] = 0.0
                 else:
-                    tot = float(b.get("iq"))
+                    tot = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
                     for j, p in enumerate(b.ports):
                         io = i_out[(bid, j)]
                         if p["mode"] == "linear":
@@ -220,10 +274,16 @@ def analyze(project: Project) -> AnalysisResult:
                             tot += vo * io / (eta_at(p, io) * vin)
                     new[0] = tot
             elif b.kind == "switch":
-                new[0] = i_out[(bid, 0)] + float(b.get("iq")) if v_in(bid, 0) is not None else 0.0
+                if state == "off" or v_in(bid, 0) is None:
+                    new[0] = 0.0
+                else:
+                    iq = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
+                    new[0] = i_out[(bid, 0)] + iq
             for k, val in new.items():
                 delta = max(delta, abs(val - i_in[(bid, k)]))
                 i_in[(bid, k)] = val
+                for c, frac in split_current(bid, k, val).items():
+                    i_in_per_conn[c] = frac
         return delta
 
     it, converged = 0, False
@@ -247,7 +307,8 @@ def analyze(project: Project) -> AnalysisResult:
 
     for bid in order:
         b = blocks[bid]
-        r = BlockResult(bid, b.name, b.kind)
+        state = b.get("state", "on")
+        r = BlockResult(bid, b.name, b.kind, state=state)
         results[bid] = r
 
         if b.kind == "source":
@@ -269,10 +330,12 @@ def analyze(project: Project) -> AnalysisResult:
             qty = int(b.get("quantity", 1))
             for k, p in enumerate(b.ports):
                 v = v_in(bid, k)
-                connected = inc.get((bid, k)) is not None
+                connected = bool(inc.get((bid, k)))
                 i = i_in[(bid, k)]
                 r.inputs.append(PortResult(p["name"], v, i, (v or 0.0) * i))
-                if not connected:
+                if state == "off":
+                    pass  # intentionally gated off - no wiring/power warnings
+                elif not connected:
                     add("warn", bid, f"{b.name}/{p['name']}: input not connected (load ignored)")
                 elif v is None:
                     add("warn", bid, f"{b.name}/{p['name']}: rail is not powered")
@@ -289,11 +352,11 @@ def analyze(project: Project) -> AnalysisResult:
         else:
             vin = v_in(bid, 0)
             r.vin = vin
-            r.powered = vin is not None
+            r.powered = vin is not None and state != "off"
             r.iin = i_in[(bid, 0)]
             r.pin = (vin or 0.0) * r.iin
             r.inputs.append(PortResult("VIN", vin, r.iin, r.pin))
-            if inc.get((bid, 0)) is None:
+            if state != "off" and not inc.get((bid, 0)):
                 add("warn", bid, f"{b.name}: input not connected")
             for j in range(b.n_out()):
                 v = v_out.get((bid, j))
@@ -303,11 +366,12 @@ def analyze(project: Project) -> AnalysisResult:
             r.pdiss = max(r.pin - r.pout, 0.0) if r.powered else 0.0
             if r.pin > 0:
                 r.eff = r.pout / r.pin
-            r.p_iq = (vin or 0.0) * float(b.get("iq")) if r.powered else 0.0
+            eff_iq = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
+            r.p_iq = (vin or 0.0) * eff_iq if r.powered else 0.0
             summary.p_conv_loss += r.pdiss
             summary.p_iq += r.p_iq
 
-            if b.kind == "regulator" and vin is not None:
+            if b.kind == "regulator" and vin is not None and state != "off":
                 lo, hi = float(b.get("vin_min")), float(b.get("vin_max"))
                 if lo > 0 and vin < lo:
                     add("error", bid, f"{b.name}: Vin {vin:.3f} V below minimum {lo:g} V")
@@ -322,7 +386,7 @@ def analyze(project: Project) -> AnalysisResult:
                     im = float(p.get("imax", 0))
                     if im > 0 and i_out[(bid, j)] > im:
                         add("error", bid, f"{b.name}/{p['name']}: {i_out[(bid, j)]:.3g} A exceeds port limit {im:g} A")
-            if b.kind in ("regulator", "switch"):
+            if b.kind in ("regulator", "switch") and state != "off":
                 im = float(b.get("imax"))
                 tot = sum(i_out[(bid, j)] for j in range(b.n_out()))
                 if im > 0 and tot > im:
@@ -345,8 +409,19 @@ def analyze(project: Project) -> AnalysisResult:
     edges = []
     for c in project.connections:
         v = v_out.get((c.src, c.src_port))
-        i = i_in[(c.dst, c.dst_port)]
+        i = i_in_per_conn.get(c, 0.0)
         edges.append(EdgeResult(c, v, i, (v or 0.0) * i))
+
+    for (bid, p), conns in inc.items():
+        if len(conns) < 2 or project.port_redundancy(bid, p) != "hot_shared":
+            continue
+        vs = {round(v_out.get((c.src, c.src_port)) or 0.0, 6) for c in conns
+              if v_out.get((c.src, c.src_port)) is not None}
+        if len(vs) > 1:
+            issues.append(Issue("warn", bid,
+                                 f"{blocks[bid].name}: sources sharing this rail disagree in voltage "
+                                 f"({', '.join(f'{v:g} V' for v in sorted(vs))})"))
+
     if not converged:
         issues.append(Issue("warn", None, f"solver did not converge in {MAX_ITER} iterations"))
     return AnalysisResult(results, edges, issues, summary, order, it, converged)
