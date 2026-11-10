@@ -42,6 +42,12 @@ class FieldSpec:
     tip: str = ""
 
 
+COMPONENT_FIELDS = [
+    FieldSpec("manufacturer", "Manufacturer", "str", ""),
+    FieldSpec("mpn", "Part number", "str", ""),
+    FieldSpec("datasheet_url", "Datasheet URL", "str", ""),
+]
+
 RELIABILITY_FIELDS = [
     FieldSpec("in_rel", "Include in reliability", "bool", True,
               tip="Untick for parts outside the system boundary (e.g. the external supply)."),
@@ -124,7 +130,7 @@ DEFAULT_SETTINGS = {
 
 
 def default_params(kind: str) -> dict:
-    p = {f.key: f.default for f in BLOCK_FIELDS[kind] + RELIABILITY_FIELDS}
+    p = {f.key: f.default for f in COMPONENT_FIELDS + BLOCK_FIELDS[kind] + RELIABILITY_FIELDS}
     if kind == "source":
         p["in_rel"] = False
     return p
@@ -171,7 +177,7 @@ class Block:
     def get(self, key: str, default: Any = None) -> Any:
         if key in self.params:
             return self.params[key]
-        for f in BLOCK_FIELDS[self.kind] + RELIABILITY_FIELDS:
+        for f in COMPONENT_FIELDS + BLOCK_FIELDS[self.kind] + RELIABILITY_FIELDS:
             if f.key == key:
                 return f.default
         return default

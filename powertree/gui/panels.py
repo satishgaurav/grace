@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..library import Template
-from ..model import BLOCK_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, FieldSpec, Project, parse_curve
+from ..model import BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, FieldSpec, Project, parse_curve
 from .canvas import MIME
 from .qt import QtCore, QtGui, QtWidgets, Signal
 
@@ -153,6 +153,8 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         f.addRow("Name", name)
         lay.addWidget(top)
 
+        lay.addWidget(self._component_box(b))
+
         specs = BLOCK_FIELDS[b.kind]
         if specs:
             lay.addWidget(self._group("Electrical / thermal", specs, b.params))
@@ -161,6 +163,33 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         lay.addWidget(self._group("Reliability", RELIABILITY_FIELDS, b.params))
         lay.addStretch(1)
         self._building = False
+
+    def _component_box(self, b) -> QtWidgets.QGroupBox:
+        box = QtWidgets.QGroupBox("Component")
+        form = QtWidgets.QFormLayout(box)
+        for spec in COMPONENT_FIELDS:
+            def setter(v, key=spec.key):
+                if self._building:
+                    return
+                b.params[key] = v
+                self.changed.emit()
+            editor = self._editor(spec, b.params.get(spec.key, spec.default), setter)
+            if spec.key == "datasheet_url":
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(editor)
+                open_btn = QtWidgets.QPushButton("Open")
+                open_btn.setToolTip("Open the datasheet URL in your browser.")
+
+                def open_url(url_edit=editor):
+                    url = url_edit.text().strip()
+                    if url:
+                        QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+                open_btn.clicked.connect(open_url)
+                row.addWidget(open_btn)
+                form.addRow(_label(spec), row)
+            else:
+                form.addRow(_label(spec), editor)
+        return box
 
     def _ports_box(self, b) -> QtWidgets.QGroupBox:
         title = {"source": "Output rails", "regulator": "Outputs", "load": "Input rails"}[b.kind]
