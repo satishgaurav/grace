@@ -12,7 +12,9 @@ uv run pytest tests                        # engine tests (no Qt needed)
 
 ## Using the GUI
 * Drag parts from **Parts** onto the canvas (or double-click). Drag from a round port to another port to wire
-  (output -> input). Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
+  (output -> input) - the drop snaps onto a nearby compatible port (highlighted green) so it doesn't need to
+  be pixel-exact, and dragging near the viewport edge auto-scrolls the canvas to follow, for wiring blocks
+  that are far apart. Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
   Closed side panels can be brought back from the View menu.
 * **Resize a block**: select it, then drag the small handle at its bottom-right corner (bigger text and ports,
   for readability or presentation - purely cosmetic, persisted per block).

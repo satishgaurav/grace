@@ -51,6 +51,9 @@ CENTER = _align(AL.AlignHCenter, AL.AlignVCenter)
 SCALE_MIN, SCALE_MAX = 0.6, 3.0
 HANDLE = 9.0  # resize-handle square, screen px (constant regardless of block scale)
 WIRE_ENDPOINT_T = (0.06, 0.94)  # path percentage of each draggable wire-endpoint handle
+SNAP_RADIUS = 26.0  # magnet radius (scene units) for completing a wire drag onto a port
+AUTOSCROLL_MARGIN = 60  # viewport px from the edge that triggers auto-scroll during a drag
+AUTOSCROLL_SPEED = 16  # px per timer tick at full margin penetration
 
 
 class BlockItem(QtWidgets.QGraphicsItem):
@@ -523,11 +526,12 @@ class PowerScene(QtWidgets.QGraphicsScene):
             e.acceptProposedAction()
 
     # -- wiring ------------------------------------------------------------------
-    def _port_at(self, pt):
-        rect = QtCore.QRectF(pt.x() - 14, pt.y() - 14, 28, 28)
+    def _port_at(self, pt, radius: float | None = None):
+        m = radius if radius is not None else 14.0
+        rect = QtCore.QRectF(pt.x() - m, pt.y() - m, 2 * m, 2 * m)
         for it in self.items(rect):
             if isinstance(it, BlockItem):
-                hit = it.hit_port(pt)
+                hit = it.hit_port(pt, radius)
                 if hit:
                     return it, hit[0], hit[1]
         return None
@@ -553,10 +557,15 @@ class PowerScene(QtWidgets.QGraphicsScene):
     def _update_temp(self, pt) -> None:
         item, side, idx, _ = self._drag
         a = item.port_pos(side, idx)
+        target = self._port_at(pt, radius=SNAP_RADIUS)
+        snapped = bool(target) and target[1] != side and target[0] is not item
+        end = target[0].port_pos(target[1], target[2]) if snapped else pt
         path = QtGui.QPainterPath(a)
         dx = 40.0 if side == "out" else -40.0
-        path.cubicTo(a.x() + dx, a.y(), pt.x() - dx, pt.y(), pt.x(), pt.y())
+        path.cubicTo(a.x() + dx, a.y(), end.x() - dx, end.y(), end.x(), end.y())
         self._temp.setPath(path)
+        self._temp.setPen(QtGui.QPen(QtGui.QColor("#1a9c4a" if snapped else "#1a73e8"), 2.4 if snapped else 2,
+                                     Qt.PenStyle.DashLine))
 
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
@@ -579,9 +588,17 @@ class PowerScene(QtWidgets.QGraphicsScene):
                 return
         super().mousePressEvent(e)
 
+    def _autoscroll_view(self):
+        """The view displaying this scene, if any - used to auto-scroll while dragging a wire."""
+        views = self.views()
+        return views[0] if views else None
+
     def mouseMoveEvent(self, e):
         if self._drag:
             self._update_temp(e.scenePos())
+            view = self._autoscroll_view()
+            if view is not None:
+                view.set_autoscroll_from_viewport_pos(view.mapFromScene(e.scenePos()))
             e.accept()
             return
         super().mouseMoveEvent(e)
@@ -593,7 +610,10 @@ class PowerScene(QtWidgets.QGraphicsScene):
             if self._temp is not None:
                 self.removeItem(self._temp)
                 self._temp = None
-            hit = self._port_at(e.scenePos())
+            view = self._autoscroll_view()
+            if view is not None:
+                view.stop_autoscroll()
+            hit = self._port_at(e.scenePos(), radius=SNAP_RADIUS)
             if hit and hit[1] != side and hit[0] is not item:
                 # dropped back exactly where a reconnected wire already was: a no-op cancel
                 unchanged = replacing is not None and (
@@ -660,6 +680,44 @@ class CanvasView(QtWidgets.QGraphicsView):
         self.setTransformationAnchor(QtWidgets.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setAcceptDrops(True)
         self.setViewportUpdateMode(QtWidgets.QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self._autoscroll_dx = 0.0
+        self._autoscroll_dy = 0.0
+        self._autoscroll_timer = QtCore.QTimer(self)
+        self._autoscroll_timer.setInterval(16)
+        self._autoscroll_timer.timeout.connect(self._autoscroll_tick)
+
+    # -- auto-scroll while dragging a wire near the viewport edge ------------------
+    def set_autoscroll_from_viewport_pos(self, vp_pos) -> None:
+        rect = self.viewport().rect()
+        m = AUTOSCROLL_MARGIN
+
+        def axis(pos, size):
+            if pos < m:
+                return -min(1.0, (m - pos) / m)
+            if pos > size - m:
+                return min(1.0, (pos - (size - m)) / m)
+            return 0.0
+        self._autoscroll_dx = axis(vp_pos.x(), rect.width())
+        self._autoscroll_dy = axis(vp_pos.y(), rect.height())
+        if self._autoscroll_dx or self._autoscroll_dy:
+            if not self._autoscroll_timer.isActive():
+                self._autoscroll_timer.start()
+        else:
+            self._autoscroll_timer.stop()
+
+    def stop_autoscroll(self) -> None:
+        self._autoscroll_timer.stop()
+        self._autoscroll_dx = self._autoscroll_dy = 0.0
+
+    def _autoscroll_tick(self) -> None:
+        hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
+        if self._autoscroll_dx:
+            hbar.setValue(int(hbar.value() + self._autoscroll_dx * AUTOSCROLL_SPEED))
+        if self._autoscroll_dy:
+            vbar.setValue(int(vbar.value() + self._autoscroll_dy * AUTOSCROLL_SPEED))
+        scene = self.scene()
+        if getattr(scene, "_drag", None) is not None:
+            scene._update_temp(self.mapToScene(self.mapFromGlobal(QtGui.QCursor.pos())))
 
     def wheelEvent(self, e):
         if bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier):
