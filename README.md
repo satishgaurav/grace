@@ -32,7 +32,13 @@ uv run pytest tests                        # engine tests (no Qt needed)
   (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
   MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
   mode. A source can also be **controlled** (fixed Voltage) or **uncontrolled**, an unregulated bus given as a
-  Min/Typ/Max range (e.g. a 28 V bus specified 22-38 V) - see the toolbar. Results update live.
+  Min/Typ/Max range (e.g. a 28 V bus specified 22-38 V) - see the toolbar. If the project has any **system
+  states** defined (below), a "Per-state overrides" box lets this block use a different On/Idle/Off for each
+  one ("base" = no override, use the State field above). Results update live.
+* **System states** (operating modes, e.g. STANDBY/DATA_TRANSFER/IMAGING/CALIBRATION): toolbar "Manage
+  states…" creates/renames/removes them; the "System state" combo picks which one is active (or "Base" for
+  no override). Only blocks that actually differ between modes need a per-block override - everything else
+  just keeps using its normal State. `powertree-cli --system-state NAME` does the same headlessly.
 * Select a wire feeding a redundant port to edit its priority (standby modes) or share weight (shared mode) on
   the right.
 * Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle);

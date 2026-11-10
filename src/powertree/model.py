@@ -156,6 +156,7 @@ DEFAULT_SETTINGS = {
     "source_corner": "typ",  # min | typ | max - which voltage uncontrolled sources output
     "mission_h": 8760.0,
     "thermal_derating": True,
+    "active_system_state": None,  # name of the active entry in Project.system_states, or None
 }
 
 
@@ -202,6 +203,7 @@ class Block:
     x: float = 0.0
     y: float = 0.0
     scale: float = 1.0  # canvas display size, 1.0 = normal (see gui/canvas.py)
+    state_overrides: dict = field(default_factory=dict)  # system state name -> "on"/"idle"/"off"
     params: dict = field(default_factory=dict)
     ports: list = field(default_factory=list)
 
@@ -232,7 +234,8 @@ class Block:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "x": self.x, "y": self.y,
-                "scale": self.scale, "params": self.params, "ports": self.ports}
+                "scale": self.scale, "state_overrides": self.state_overrides,
+                "params": self.params, "ports": self.ports}
 
     @staticmethod
     def from_dict(d: dict) -> "Block":
@@ -250,7 +253,7 @@ class Block:
             q.update(p)
             full_ports.append(q)
         return Block(d["id"], kind, d.get("name", kind), float(d.get("x", 0)), float(d.get("y", 0)),
-                     float(d.get("scale", 1.0)), params, full_ports)
+                     float(d.get("scale", 1.0)), dict(d.get("state_overrides", {})), params, full_ports)
 
 
 @dataclass(frozen=True)
@@ -272,10 +275,12 @@ class Project:
         self.blocks: dict[str, Block] = {}
         self.connections: list[Connection] = []
         self.settings: dict = dict(DEFAULT_SETTINGS)
+        self.system_states: list[str] = []  # user-created operating modes, e.g. STANDBY, IMAGING
 
     # -- blocks ------------------------------------------------------------
     def add_block(self, kind: str, name: str | None = None, params: dict | None = None,
-                  ports: list | None = None, x: float = 0.0, y: float = 0.0, scale: float = 1.0) -> Block:
+                  ports: list | None = None, x: float = 0.0, y: float = 0.0, scale: float = 1.0,
+                  state_overrides: dict | None = None) -> Block:
         if kind not in KINDS:
             raise ValueError(f"unknown block kind '{kind}'")
         p = default_params(kind)
@@ -285,7 +290,8 @@ class Project:
             q = {f.key: f.default for f in PORT_FIELDS[kind]}
             q.update(src)
             pts.append(q)
-        b = Block(uuid.uuid4().hex[:8], kind, name or kind.title(), x, y, scale, p, pts)
+        b = Block(uuid.uuid4().hex[:8], kind, name or kind.title(), x, y, scale,
+                  dict(state_overrides or {}), p, pts)
         self.blocks[b.id] = b
         return b
 
@@ -376,9 +382,53 @@ class Project:
         self.connections[i] = new
         return new
 
+    # -- system states (operating modes) --------------------------------------
+    def block_state(self, bid: str) -> str:
+        """A block's effective On/Idle/Off for the currently active system state, falling back
+        to its base State field when that state has no override for this block (or none is
+        active)."""
+        b = self.blocks[bid]
+        active = self.settings.get("active_system_state")
+        if active and active in b.state_overrides:
+            return str(b.state_overrides[active])
+        return str(b.get("state", "on"))
+
+    def add_system_state(self, name: str) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("system state name cannot be empty")
+        if name in self.system_states:
+            raise ValueError(f"system state '{name}' already exists")
+        self.system_states.append(name)
+        return name
+
+    def rename_system_state(self, old: str, new: str) -> str:
+        new = new.strip()
+        if not new:
+            raise ValueError("system state name cannot be empty")
+        if old not in self.system_states:
+            raise ValueError(f"unknown system state '{old}'")
+        if new != old and new in self.system_states:
+            raise ValueError(f"system state '{new}' already exists")
+        self.system_states[self.system_states.index(old)] = new
+        for b in self.blocks.values():
+            if old in b.state_overrides:
+                b.state_overrides[new] = b.state_overrides.pop(old)
+        if self.settings.get("active_system_state") == old:
+            self.settings["active_system_state"] = new
+        return new
+
+    def remove_system_state(self, name: str) -> None:
+        if name in self.system_states:
+            self.system_states.remove(name)
+        for b in self.blocks.values():
+            b.state_overrides.pop(name, None)
+        if self.settings.get("active_system_state") == name:
+            self.settings["active_system_state"] = None
+
     # -- persistence ---------------------------------------------------------
     def to_dict(self) -> dict:
-        return {"version": SCHEMA_VERSION, "settings": self.settings,
+        return {"version": SCHEMA_VERSION, "settings": self.settings, "system_states": self.system_states,
                 "blocks": [b.to_dict() for b in self.blocks.values()],
                 "connections": [c.to_dict() for c in self.connections]}
 
@@ -386,6 +436,7 @@ class Project:
     def from_dict(d: dict) -> "Project":
         p = Project()
         p.settings.update(d.get("settings", {}))
+        p.system_states = list(d.get("system_states", []))
         for bd in d.get("blocks", []):
             b = Block.from_dict(bd)
             p.blocks[b.id] = b

@@ -271,6 +271,86 @@ def test_regulator_idle_uses_idle_iq():
     assert a.blocks[r.id].p_iq == pytest.approx(12.0 * 1e-5)
 
 
+# ------------------------------------------------------ system states (operating modes)
+def test_block_state_resolution_overrides_and_fallback():
+    p, s, r, l = chain(load_a=1.0)
+    assert p.block_state(l.id) == "on"  # no system states at all -> base field
+
+    p.add_system_state("STANDBY")
+    p.add_system_state("IMAGING")
+    l.state_overrides["STANDBY"] = "off"
+
+    p.settings["active_system_state"] = "STANDBY"
+    assert p.block_state(l.id) == "off"  # override wins
+
+    p.settings["active_system_state"] = "IMAGING"
+    assert p.block_state(l.id) == "on"  # no override for IMAGING -> falls back to base
+
+    p.settings["active_system_state"] = None
+    assert p.block_state(l.id) == "on"  # no active state -> base field
+
+
+def test_system_state_solver_integration():
+    p, s, r, l = chain(load_a=1.0)
+    p.add_system_state("STANDBY")
+    p.add_system_state("IMAGING")
+    l.state_overrides["STANDBY"] = "off"
+
+    p.settings["active_system_state"] = "STANDBY"
+    assert analyze(p).blocks[l.id].iin == 0.0
+
+    p.settings["active_system_state"] = "IMAGING"
+    assert analyze(p).blocks[l.id].iin == pytest.approx(1.0)
+
+
+def test_add_system_state_rejects_empty_and_duplicate():
+    p = Project()
+    p.add_system_state("STANDBY")
+    with pytest.raises(ValueError):
+        p.add_system_state("STANDBY")
+    with pytest.raises(ValueError):
+        p.add_system_state("   ")
+
+
+def test_rename_system_state_moves_overrides_and_active_pointer():
+    p, s, r, l = chain()
+    p.add_system_state("STANDBY")
+    l.state_overrides["STANDBY"] = "idle"
+    p.settings["active_system_state"] = "STANDBY"
+
+    p.rename_system_state("STANDBY", "SAFE_MODE")
+    assert p.system_states == ["SAFE_MODE"]
+    assert l.state_overrides == {"SAFE_MODE": "idle"}
+    assert p.settings["active_system_state"] == "SAFE_MODE"
+
+
+def test_remove_system_state_clears_overrides_and_active_pointer():
+    p, s, r, l = chain()
+    p.add_system_state("STANDBY")
+    l.state_overrides["STANDBY"] = "off"
+    p.settings["active_system_state"] = "STANDBY"
+
+    p.remove_system_state("STANDBY")
+    assert p.system_states == []
+    assert l.state_overrides == {}
+    assert p.settings["active_system_state"] is None
+
+
+def test_system_states_roundtrip_json(tmp_path):
+    p, s, r, l = chain()
+    p.add_system_state("A")
+    p.add_system_state("B")
+    l.state_overrides["A"] = "idle"
+    p.settings["active_system_state"] = "B"
+    f = tmp_path / "x.json"
+    p.save(str(f))
+    q = Project.load(str(f))
+    assert q.system_states == ["A", "B"]
+    assert q.settings["active_system_state"] == "B"
+    l2 = next(b for b in q.blocks.values() if b.id == l.id)
+    assert l2.state_overrides == {"A": "idle"}
+
+
 # ------------------------------------------------------ redundant sources
 def two_sources_into(mode, fit_a=100.0, fit_b=100.0):
     p = Project()

@@ -19,7 +19,9 @@ def report(project: Project) -> str:
     s = a.summary
     out = []
     out.append(f"Scenario: {project.settings['scenario']}   Source voltage corner: "
-               f"{project.settings.get('source_corner', 'typ')}   Ambient: {project.settings['ambient_c']:g} C")
+               f"{project.settings.get('source_corner', 'typ')}   System state: "
+               f"{project.settings.get('active_system_state') or 'base'}   "
+               f"Ambient: {project.settings['ambient_c']:g} C")
     out.append("")
     out.append(f"{'Block':<14}{'Kind':<10}{'State':<8}{'Vin[V]':>8}{'Iin[A]':>9}{'Pin[W]':>9}{'Pass[W]':>9}"
                f"{'Heat[W]':>9}{'Iq[mW]':>8}{'Eff':>7}{'Tj[C]':>7}")
@@ -58,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scenario", choices=("typ", "max"))
     ap.add_argument("--source-corner", choices=("min", "typ", "max"),
                     help="Which voltage an uncontrolled/unregulated source outputs (e.g. a 22-38 V bus)")
+    ap.add_argument("--system-state", help="Active system state/operating mode (e.g. IMAGING); "
+                                           "omit for each block's base State")
     ap.add_argument("--ambient", type=float)
     ns = ap.parse_args(argv)
     p = Project.load(ns.project)
@@ -65,6 +69,12 @@ def main(argv: list[str] | None = None) -> int:
         p.settings["scenario"] = ns.scenario
     if ns.source_corner:
         p.settings["source_corner"] = ns.source_corner
+    if ns.system_state:
+        if ns.system_state not in p.system_states:
+            print(f"error: unknown system state '{ns.system_state}' (defined: {', '.join(p.system_states) or 'none'})",
+                  file=sys.stderr)
+            return 2
+        p.settings["active_system_state"] = ns.system_state
     if ns.ambient is not None:
         p.settings["ambient_c"] = ns.ambient
     print(report(p))

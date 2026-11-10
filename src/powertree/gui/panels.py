@@ -168,6 +168,9 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             f.addRow(_label(spec), self._editor(spec, b.params.get(spec.key, spec.default), setter))
         lay.addWidget(top)
 
+        if project.system_states:
+            lay.addWidget(self._state_overrides_box(project, b))
+
         lay.addWidget(self._component_box(b))
 
         specs = BLOCK_FIELDS[b.kind]
@@ -308,6 +311,28 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             v.addWidget(tbl)
         lay.addWidget(box)
         lay.addStretch(1)
+
+    def _state_overrides_box(self, project: Project, b) -> QtWidgets.QGroupBox:
+        box = QtWidgets.QGroupBox("Per-state overrides")
+        f = QtWidgets.QFormLayout(box)
+        for name in project.system_states:
+            cb = QtWidgets.QComboBox()
+            cb.addItems(["base", "on", "idle", "off"])
+            cb.setCurrentText(b.state_overrides.get(name, "base"))
+            cb.setToolTip("'base' = no override - this system state uses the block's own State "
+                         "field above.")
+
+            def set_override(text, name=name):
+                if self._building:
+                    return
+                if text == "base":
+                    b.state_overrides.pop(name, None)
+                else:
+                    b.state_overrides[name] = text
+                self.changed.emit()
+            cb.currentTextChanged.connect(set_override)
+            f.addRow(name, cb)
+        return box
 
     def _component_box(self, b) -> QtWidgets.QGroupBox:
         box = QtWidgets.QGroupBox("Component")

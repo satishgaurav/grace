@@ -20,6 +20,71 @@ from .qt import QtCore, QtGui, QtSvg, QtWidgets
 Qt = QtCore.Qt
 
 
+class ManageSystemStatesDialog(QtWidgets.QDialog):
+    """Add/rename/remove the project's user-defined system states (operating modes)."""
+
+    def __init__(self, project: Project, parent=None):
+        super().__init__(parent)
+        self.project = project
+        self.setWindowTitle("Manage system states")
+        self.resize(320, 320)
+        lay = QtWidgets.QVBoxLayout(self)
+        hint = QtWidgets.QLabel("Each system state lets a block's State (On/Idle/Off) be "
+                                "overridden for that operating mode - e.g. a camera Off in "
+                                "STANDBY but On in IMAGING.")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.list = QtWidgets.QListWidget()
+        self.list.addItems(project.system_states)
+        lay.addWidget(self.list)
+        row = QtWidgets.QHBoxLayout()
+        for text, slot in [("+ Add", self._add), ("Rename…", self._rename), ("− Remove", self._remove)]:
+            btn = QtWidgets.QPushButton(text)
+            btn.clicked.connect(slot)
+            row.addWidget(btn)
+        lay.addLayout(row)
+        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
+        btns.rejected.connect(self.accept)
+        btns.accepted.connect(self.accept)
+        lay.addWidget(btns)
+
+    def _add(self):
+        name, ok = QtWidgets.QInputDialog.getText(self, "Add system state", "Name:")
+        if not ok or not name.strip():
+            return
+        try:
+            added = self.project.add_system_state(name)
+            self.list.addItem(added)
+        except ValueError as ex:
+            QtWidgets.QMessageBox.warning(self, "Cannot add", str(ex))
+
+    def _rename(self):
+        item = self.list.currentItem()
+        if item is None:
+            return
+        old = item.text()
+        new, ok = QtWidgets.QInputDialog.getText(self, "Rename system state", "New name:", text=old)
+        if not ok:
+            return
+        try:
+            item.setText(self.project.rename_system_state(old, new))
+        except ValueError as ex:
+            QtWidgets.QMessageBox.warning(self, "Cannot rename", str(ex))
+
+    def _remove(self):
+        item = self.list.currentItem()
+        if item is None:
+            return
+        name = item.text()
+        if QtWidgets.QMessageBox.question(
+                self, "Remove system state",
+                f"Remove '{name}'? This clears any per-block overrides defined for it."
+        ) != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.project.remove_system_state(name)
+        self.list.takeItem(self.list.row(item))
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, path: str | None = None):
         super().__init__()
@@ -142,6 +207,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cb_src.setToolTip("Which corner an uncontrolled/unregulated source outputs "
                                "(e.g. a 22-38 V bus). Controlled sources are unaffected.")
         tb.addWidget(self.cb_src)
+        tb.addWidget(QtWidgets.QLabel("   System state "))
+        self.cb_sys = QtWidgets.QComboBox()
+        self.cb_sys.setToolTip("Active system state (operating mode) - which block State "
+                               "overrides apply. 'Base' uses every block's own State field.")
+        tb.addWidget(self.cb_sys)
+        manage_states = QtWidgets.QPushButton("Manage states…")
+        manage_states.clicked.connect(self._manage_system_states)
+        tb.addWidget(manage_states)
         tb.addWidget(QtWidgets.QLabel("   Ambient "))
         self.sp_amb = QtWidgets.QDoubleSpinBox()
         self.sp_amb.setRange(-55, 200)
@@ -163,7 +236,7 @@ class MainWindow(QtWidgets.QMainWindow):
         run = QtWidgets.QPushButton("Analyse (F5)")
         run.clicked.connect(lambda: self.run_analysis())
         tb.addWidget(run)
-        for w in (self.cb_scn, self.cb_src):
+        for w in (self.cb_scn, self.cb_src, self.cb_sys):
             w.currentIndexChanged.connect(self._settings_changed)
         self.sp_amb.valueChanged.connect(self._settings_changed)
         self.sp_mis.valueChanged.connect(self._settings_changed)
@@ -192,11 +265,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ck_der.setChecked(bool(s.get("thermal_derating", True)))
         for w in (self.cb_scn, self.cb_src, self.sp_amb, self.sp_mis, self.ck_der):
             w.blockSignals(False)
+        self._reload_system_state_combo()
+
+    def _reload_system_state_combo(self):
+        self.cb_sys.blockSignals(True)
+        self.cb_sys.clear()
+        self.cb_sys.addItem("Base")
+        self.cb_sys.addItems(self.project.system_states)
+        active = self.project.settings.get("active_system_state")
+        idx = self.project.system_states.index(active) + 1 if active in self.project.system_states else 0
+        self.cb_sys.setCurrentIndex(idx)
+        self.cb_sys.blockSignals(False)
+
+    def _manage_system_states(self):
+        ManageSystemStatesDialog(self.project, self).exec()
+        self._reload_system_state_combo()
+        self.props.show_block(self.project, self.props.bid)
+        self._model_changed()
 
     def _settings_changed(self, *_):
         s = self.project.settings
         s["scenario"] = "max" if self.cb_scn.currentIndex() == 1 else "typ"
         s["source_corner"] = ("min", "typ", "max")[self.cb_src.currentIndex()]
+        idx = self.cb_sys.currentIndex()
+        s["active_system_state"] = self.project.system_states[idx - 1] if idx > 0 else None
         s["ambient_c"] = self.sp_amb.value()
         s["mission_h"] = self.sp_mis.value()
         s["thermal_derating"] = self.ck_der.isChecked()

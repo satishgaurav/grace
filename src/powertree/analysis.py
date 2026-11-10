@@ -271,7 +271,7 @@ def analyze(project: Project) -> AnalysisResult:
     def forward() -> None:
         for bid in order:
             b = blocks[bid]
-            state = b.get("state", "on")
+            state = project.block_state(bid)
             if b.kind == "source":
                 off = state == "off"
                 for j, p in enumerate(b.ports):
@@ -299,7 +299,7 @@ def analyze(project: Project) -> AnalysisResult:
         i_in_per_conn.clear()
         for bid in reversed(order):
             b = blocks[bid]
-            state = b.get("state", "on")
+            state = project.block_state(bid)
             for j in range(b.n_out()):
                 i_out[(bid, j)] = sum(i_in_per_conn.get(c, 0.0) for c in outc[(bid, j)])
             new: dict[int, float] = {}
@@ -356,7 +356,7 @@ def analyze(project: Project) -> AnalysisResult:
 
     for bid in order:
         b = blocks[bid]
-        state = b.get("state", "on")
+        state = project.block_state(bid)
         r = BlockResult(bid, b.name, b.kind, state=state)
         results[bid] = r
 

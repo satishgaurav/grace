@@ -165,7 +165,8 @@ class BlockItem(QtWidgets.QGraphicsItem):
     # results ---------------------------------------------------------------
     def set_result(self, res, ambient: float) -> None:
         self.result, self.ambient = res, ambient
-        self.setOpacity({"off": 0.35, "idle": 0.75}.get(self.block.get("state", "on"), 1.0))
+        state = res.state if res is not None else self.block.get("state", "on")
+        self.setOpacity({"off": 0.35, "idle": 0.75}.get(state, 1.0))
         self.update()
 
     def _heat_ratio(self):
@@ -468,7 +469,8 @@ class PowerScene(QtWidgets.QGraphicsScene):
             existing_names.add(name)
             b = self.project.add_block(bd["kind"], name, copy.deepcopy(bd.get("params", {})),
                                        copy.deepcopy(bd.get("ports")), bd.get("x", 0.0) + off,
-                                       bd.get("y", 0.0) + off)
+                                       bd.get("y", 0.0) + off, bd.get("scale", 1.0),
+                                       copy.deepcopy(bd.get("state_overrides", {})))
             id_map[bd["id"]] = b.id
             new_ids.append(b.id)
         for cd in self._clipboard["connections"]:
