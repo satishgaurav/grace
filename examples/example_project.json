@@ -1,7 +1,7 @@
 {
   "version": 1,
   "settings": {
-    "ambient_c": 25.0,
+    "ambient_c": 55.0,
     "scenario": "typ",
     "mission_h": 8760.0,
     "thermal_derating": true
@@ -11,9 +11,13 @@
       "id": "8f0fed29",
       "kind": "source",
       "name": "12V_IN",
-      "x": 0,
-      "y": 160,
+      "x": -471.57333369695635,
+      "y": -335.86658666957567,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "in_rel": false,
         "rel_unit": "MTBF (h)",
         "rel_value": null,
@@ -34,13 +38,19 @@
       "id": "36b8bfb2",
       "kind": "regulator",
       "name": "BUCK",
-      "x": 260,
-      "y": 160,
+      "x": 89.78911675939048,
+      "y": -371.9593196611032,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "iq": 0.0001,
+        "iq_idle": 0.0,
         "vin_min": 4.5,
         "vin_max": 24.0,
         "imax": 3.0,
+        "vin_redundancy": "hot_standby",
         "theta_ja": 40.0,
         "tj_max": 125.0,
         "in_rel": true,
@@ -54,7 +64,7 @@
       "ports": [
         {
           "name": "VOUT",
-          "vout": 3.6,
+          "vout": 5.0,
           "mode": "switching",
           "eta": 0.92,
           "dropout": 0.0,
@@ -67,13 +77,19 @@
       "id": "0470aa21",
       "kind": "regulator",
       "name": "PMIC",
-      "x": 540,
-      "y": 40,
+      "x": 540.0,
+      "y": 40.0,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "iq": 0.00015,
+        "iq_idle": 0.0,
         "vin_min": 2.7,
         "vin_max": 5.5,
         "imax": 5.0,
+        "vin_redundancy": "single",
         "theta_ja": 35.0,
         "tj_max": 125.0,
         "in_rel": true,
@@ -118,13 +134,19 @@
       "id": "adacb43f",
       "kind": "regulator",
       "name": "LDO",
-      "x": 540,
-      "y": 330,
+      "x": 560.5703883495147,
+      "y": 325.885922330097,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "iq": 5e-05,
+        "iq_idle": 0.0,
         "vin_min": 2.2,
         "vin_max": 6.0,
         "imax": 1.0,
+        "vin_redundancy": "hot_standby",
         "theta_ja": 60.0,
         "tj_max": 125.0,
         "in_rel": true,
@@ -151,9 +173,13 @@
       "id": "adcbae1a",
       "kind": "load",
       "name": "FPGA",
-      "x": 840,
-      "y": 20,
+      "x": 945.5946601941748,
+      "y": 139.3082524271845,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "quantity": 1,
         "theta_ja": 12.0,
         "tj_max": 100.0,
@@ -172,7 +198,9 @@
           "tol": 3,
           "model": "current",
           "typ": 2.0,
-          "max": 3.0
+          "max": 3.0,
+          "idle": 0.0,
+          "redundancy": "single"
         },
         {
           "name": "VCCAUX",
@@ -180,7 +208,9 @@
           "tol": 5,
           "model": "current",
           "typ": 0.3,
-          "max": 0.45
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
         },
         {
           "name": "VCCO",
@@ -188,7 +218,9 @@
           "tol": 5,
           "model": "current",
           "typ": 0.2,
-          "max": 0.4
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
         }
       ]
     },
@@ -196,9 +228,13 @@
       "id": "3acbb5dd",
       "kind": "load",
       "name": "NAND",
-      "x": 840,
-      "y": 260,
+      "x": 1181.4684466019412,
+      "y": -45.81310679611647,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "quantity": 1,
         "theta_ja": 45.0,
         "tj_max": 85.0,
@@ -217,7 +253,9 @@
           "tol": 5,
           "model": "current",
           "typ": 0.05,
-          "max": 0.15
+          "max": 0.15,
+          "idle": 0.0,
+          "redundancy": "single"
         },
         {
           "name": "VCCQ",
@@ -225,7 +263,9 @@
           "tol": 5,
           "model": "current",
           "typ": 0.03,
-          "max": 0.08
+          "max": 0.08,
+          "idle": 0.0,
+          "redundancy": "single"
         }
       ]
     },
@@ -233,9 +273,13 @@
       "id": "35cbbfc4",
       "kind": "load",
       "name": "MCU",
-      "x": 840,
-      "y": 430,
+      "x": 944.2233009708739,
+      "y": 390.2305825242718,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "quantity": 1,
         "theta_ja": 40.0,
         "tj_max": 105.0,
@@ -254,7 +298,9 @@
           "tol": 10,
           "model": "current",
           "typ": 0.03,
-          "max": 0.08
+          "max": 0.08,
+          "idle": 0.0,
+          "redundancy": "single"
         }
       ]
     },
@@ -262,13 +308,19 @@
       "id": "b30c559a",
       "kind": "switch",
       "name": "LOAD_SW",
-      "x": 700,
-      "y": 260,
+      "x": 841.2500000000003,
+      "y": -154.15048543689312,
       "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
         "vdrop": 0.0,
         "ron": 0.04,
         "iq": 1e-06,
+        "iq_idle": 0.0,
         "imax": 3.0,
+        "vin_redundancy": "single",
         "theta_ja": 80.0,
         "tj_max": 125.0,
         "in_rel": true,
@@ -280,6 +332,735 @@
         "rel_k": 1
       },
       "ports": []
+    },
+    {
+      "id": "e01ed0a7",
+      "kind": "load",
+      "name": "MCU_2",
+      "x": 926.6262135922332,
+      "y": 586.5655339805825,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 40.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 30.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "vnom": 3.3,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "db97b191",
+      "kind": "load",
+      "name": "Sensor",
+      "x": 2403.5827878986224,
+      "y": -40.5204992545726,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 12.0,
+        "tj_max": 100.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 150.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VDD_TX",
+          "vnom": 0.85,
+          "tol": 3,
+          "model": "current",
+          "typ": 2.0,
+          "max": 3.0,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCC_IO_3V3",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.3,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_PAN",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_MS",
+          "vnom": 2.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO5",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO6",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO7",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO8",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO9",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO10",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO11",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO12",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO13",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO14",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO15",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO16",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO17",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO18",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO19",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO20",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO21",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO22",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO23",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO24",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "d418cc62",
+      "kind": "regulator",
+      "name": "LDO_2",
+      "x": 1280,
+      "y": 180,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "ea4f843c",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX",
+      "x": 2003.519417475727,
+      "y": -188.4466019417475,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "d7deb58b",
+      "kind": "regulator",
+      "name": "SEN_3V3",
+      "x": 1559.31333406058,
+      "y": -365.23452783535134,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 18.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 3.0,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "c24a9dfb",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_2",
+      "x": 2002.3786407766988,
+      "y": -73.02184466019416,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "4b102eec",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_3",
+      "x": 2003.980582524271,
+      "y": 53.373786407767014,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "45d17dae",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_3_2",
+      "x": 2001.4684466019417,
+      "y": 170.16990291262138,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "252a68e8",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_4",
+      "x": 2005.1213592232998,
+      "y": 284.90291262135923,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "af34095b",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_2_2",
+      "x": 2003.980582524271,
+      "y": 400.32766990291265,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "7b44b0a7",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_3_3",
+      "x": 2005.5825242718438,
+      "y": 526.7233009708739,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "35c77ae3",
+      "kind": "regulator",
+      "name": "LT3033_VDD_TX_3_2_2",
+      "x": 2003.0703883495144,
+      "y": 643.5194174757282,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 38.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "b59f4175",
+      "kind": "regulator",
+      "name": "-2.7V",
+      "x": 1985.6050325442711,
+      "y": -541.6796298316423,
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 18.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "vout": 3.0,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
     }
   ],
   "connections": [
@@ -287,61 +1068,233 @@
       "src": "8f0fed29",
       "src_port": 0,
       "dst": "36b8bfb2",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "36b8bfb2",
       "src_port": 0,
       "dst": "0470aa21",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "36b8bfb2",
       "src_port": 0,
       "dst": "adacb43f",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "0470aa21",
       "src_port": 0,
       "dst": "adcbae1a",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "0470aa21",
       "src_port": 1,
       "dst": "adcbae1a",
-      "dst_port": 1
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "0470aa21",
       "src_port": 2,
       "dst": "adcbae1a",
-      "dst_port": 2
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "0470aa21",
       "src_port": 1,
       "dst": "3acbb5dd",
-      "dst_port": 1
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "adacb43f",
       "src_port": 0,
       "dst": "35cbbfc4",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "0470aa21",
       "src_port": 2,
       "dst": "b30c559a",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
     },
     {
       "src": "b30c559a",
       "src_port": 0,
       "dst": "3acbb5dd",
-      "dst_port": 0
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "adacb43f",
+      "src_port": 0,
+      "dst": "e01ed0a7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "ea4f843c",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "36b8bfb2",
+      "src_port": 0,
+      "dst": "d7deb58b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "ea4f843c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "c24a9dfb",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "c24a9dfb",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "4b102eec",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "4b102eec",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "45d17dae",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 3,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "45d17dae",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "252a68e8",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "b59f4175",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "af34095b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "7b44b0a7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d7deb58b",
+      "src_port": 0,
+      "dst": "35c77ae3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "252a68e8",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 4,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "af34095b",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 5,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "7b44b0a7",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 6,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "35c77ae3",
+      "src_port": 0,
+      "dst": "db97b191",
+      "dst_port": 7,
+      "priority": 0,
+      "share": 1.0
     }
   ]
 }

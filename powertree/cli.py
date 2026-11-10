@@ -18,7 +18,8 @@ def report(project: Project) -> str:
     rel = compute(project, a)
     s = a.summary
     out = []
-    out.append(f"Scenario: {project.settings['scenario']}   Ambient: {project.settings['ambient_c']:g} C")
+    out.append(f"Scenario: {project.settings['scenario']}   Source voltage corner: "
+               f"{project.settings.get('source_corner', 'typ')}   Ambient: {project.settings['ambient_c']:g} C")
     out.append("")
     out.append(f"{'Block':<14}{'Kind':<10}{'State':<8}{'Vin[V]':>8}{'Iin[A]':>9}{'Pin[W]':>9}{'Pass[W]':>9}"
                f"{'Heat[W]':>9}{'Iq[mW]':>8}{'Eff':>7}{'Tj[C]':>7}")
@@ -55,11 +56,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("project")
     ap.add_argument("--scenario", choices=("typ", "max"))
+    ap.add_argument("--source-corner", choices=("min", "typ", "max"),
+                    help="Which voltage an uncontrolled/unregulated source outputs (e.g. a 22-38 V bus)")
     ap.add_argument("--ambient", type=float)
     ns = ap.parse_args(argv)
     p = Project.load(ns.project)
     if ns.scenario:
         p.settings["scenario"] = ns.scenario
+    if ns.source_corner:
+        p.settings["source_corner"] = ns.source_corner
     if ns.ambient is not None:
         p.settings["ambient_c"] = ns.ambient
     print(report(p))

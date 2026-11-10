@@ -4,6 +4,3 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .DS_Store
-
-
-Test_Project.json

@@ -160,9 +160,16 @@ def _linear_vout(port: dict, vin: float | None) -> float | None:
 def analyze(project: Project) -> AnalysisResult:
     st = project.settings
     scenario = st.get("scenario", "typ")
+    corner = st.get("source_corner", "typ")
     ambient = float(st.get("ambient_c", 25.0))
     order = topo_order(project)
     blocks = project.blocks
+
+    def source_voltage(p: dict) -> float:
+        """A source port's output: fixed if controlled, else the toolbar's Min/Typ/Max corner."""
+        if p.get("regulation") == "uncontrolled":
+            return float(p.get(f"v_{corner}", p["v"]))
+        return float(p["v"])
 
     inc: dict[tuple[str, int], list[Connection]] = defaultdict(list)
     outc: dict[tuple[str, int], list[Connection]] = defaultdict(list)
@@ -226,7 +233,7 @@ def analyze(project: Project) -> AnalysisResult:
             if b.kind == "source":
                 off = state == "off"
                 for j, p in enumerate(b.ports):
-                    v_out[(bid, j)] = None if off else float(p["v"])
+                    v_out[(bid, j)] = None if off else source_voltage(p)
             elif b.kind == "regulator":
                 vin = v_in(bid, 0)
                 off = state == "off"
@@ -314,7 +321,7 @@ def analyze(project: Project) -> AnalysisResult:
         if b.kind == "source":
             for j, p in enumerate(b.ports):
                 io = i_out[(bid, j)]
-                v = float(p["v"])
+                v = v_out.get((bid, j)) or 0.0
                 r.outputs.append(PortResult(p["name"], v, io, v * io))
             r.pout = sum(o.p for o in r.outputs)
             r.pin = r.pout

@@ -14,17 +14,26 @@ uv run pytest tests                        # engine tests (no Qt needed)
 * Drag parts from **Parts** onto the canvas (or double-click). Drag from a round port to another port to wire
   (output -> input). Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
   Closed side panels can be brought back from the View menu.
+* **Resize a block**: select it, then drag the small handle at its bottom-right corner (bigger text and ports,
+  for readability or presentation - purely cosmetic, persisted per block).
+* **Reconnect a wire**: select it, then drag the small square handle near the end you want to move onto a
+  different port; dropping on empty space or an invalid target cancels and leaves the original wire untouched.
+* **Zoom to a section**: select the block(s)/wire(s) of interest, then View > Zoom to selection (Ctrl+9) to
+  frame just that area - handy for a large tree. Ctrl+0 still fits the whole canvas; Ctrl+wheel zooms at the
+  cursor.
 * Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
   (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
   MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
-  mode. Results update live.
+  mode. A source can also be **controlled** (fixed Voltage) or **uncontrolled**, an unregulated bus given as a
+  Min/Typ/Max range (e.g. a 28 V bus specified 22-38 V) - see the toolbar. Results update live.
 * Select a wire feeding a redundant port to edit its priority (standby modes) or share weight (shared mode) on
   the right.
 * Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle);
   each wire shows V / I / P, plus primary/standby or share info on a redundant rail.
 * Results dock: per-block power table (with State column), reliability table + R(t) plot, issues list (click to
   jump to the block).
-* Toolbar: typical/maximum load scenario, ambient temperature, mission time, Arrhenius derating on/off.
+* Toolbar: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled sources),
+  ambient temperature, mission time, Arrhenius derating on/off.
 
 ## Model
 Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching or linear) /
@@ -65,6 +74,14 @@ selecting the wire):
 A source group's MTBF contribution to the headline system figure is computed from its exact `R(t)`
 (numerically integrated); the per-block table shows each member's FIT/share for reference, but that per-row
 number is an approximation (see Limits).
+
+### Controlled vs. uncontrolled sources
+A source's **Regulation** is `controlled` (always outputs its Voltage, e.g. a regulated rail) or
+`uncontrolled` (an unregulated bus given as Voltage min/typ/max, e.g. a 28 V bus specified 22-38 V). An
+uncontrolled source outputs whichever corner the toolbar's **Source voltage** control (or the CLI's
+`--source-corner`) is set to; controlled sources are unaffected. Run the analysis once per corner you care
+about (same way the existing Typical/Maximum load scenario already works) to check a regulator's `Vin
+min/max` and headroom across the whole unregulated range.
 
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a

@@ -39,6 +39,9 @@ BUILTIN: list[Template] = [
              _rel(), [{"name": "5V", "v": 5.0, "imax": 3.0}]),
     Template("src_batt", "Sources", "Li-ion battery", "source", "BATT",
              _rel(), [{"name": "VBAT", "v": 3.7, "imax": 3.0}]),
+    Template("src_28v_unreg", "Sources", "28 V unregulated bus", "source", "28V_BUS",
+             _rel(), [{"name": "28V", "regulation": "uncontrolled", "v": 28.0,
+                       "v_min": 22.0, "v_typ": 28.0, "v_max": 38.0, "imax": 10.0}]),
 
     Template("buck", "Regulators", "DC-DC buck", "regulator", "BUCK",
              {"iq": 100e-6, "vin_min": 4.5, "vin_max": 24.0, "imax": 3.0, "theta_ja": 40.0,

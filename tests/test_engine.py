@@ -302,6 +302,26 @@ def test_source_group_reliability_formulas():
     assert rel.mtbf == pytest.approx(1.5 / lam, rel=1e-6)  # 1-of-2 active-parallel MTBF
 
 
+# ------------------------------------------------------ uncontrolled sources
+def test_uncontrolled_source_follows_voltage_corner():
+    p = Project()
+    s = p.add_block("source", "BUS", ports=[{"name": "28V", "regulation": "uncontrolled", "v": 28.0,
+                                             "v_min": 22.0, "v_typ": 28.0, "v_max": 38.0, "imax": 10.0}])
+    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": 28.0, "tol": 50, "typ": 1.0, "max": 1.0}])
+    p.connect(s.id, 0, l.id, 0)
+    for corner, expected in (("min", 22.0), ("typ", 28.0), ("max", 38.0)):
+        p.settings["source_corner"] = corner
+        a = analyze(p)
+        assert a.blocks[s.id].outputs[0].v == pytest.approx(expected)
+        assert a.blocks[l.id].inputs[0].v == pytest.approx(expected)
+
+
+def test_controlled_source_ignores_voltage_corner():
+    p, s, r, l = chain(vin=12.0)
+    p.settings["source_corner"] = "min"  # s is "controlled" by default - unaffected
+    assert analyze(p).blocks[s.id].outputs[0].v == pytest.approx(12.0)
+
+
 def test_remove_port_reindexes_connections():
     p = Project()
     s = p.add_block("source", "S", ports=[{"name": "V", "v": 12}])

@@ -111,6 +111,7 @@ class MainWindow(QtWidgets.QMainWindow):
         a.addAction(self._act("&Run now", self.run_analysis, "F5"))
         v = mb.addMenu("&View")
         v.addAction(self._act("Fit all", self.view.fit_all, "Ctrl+0"))
+        v.addAction(self._act("Zoom to selection", self.view.zoom_to_selection, "Ctrl+9"))
         v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))
         v.addAction(self._act("Zoom out", lambda: self.view.scale(1 / 1.2, 1 / 1.2), "Ctrl+-"))
         v.addSeparator()
@@ -127,6 +128,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cb_scn = QtWidgets.QComboBox()
         self.cb_scn.addItems(["Typical", "Maximum"])
         tb.addWidget(self.cb_scn)
+        tb.addWidget(QtWidgets.QLabel("   Source voltage "))
+        self.cb_src = QtWidgets.QComboBox()
+        self.cb_src.addItems(["Min", "Typical", "Max"])
+        self.cb_src.setToolTip("Which corner an uncontrolled/unregulated source outputs "
+                               "(e.g. a 22-38 V bus). Controlled sources are unaffected.")
+        tb.addWidget(self.cb_src)
         tb.addWidget(QtWidgets.QLabel("   Ambient "))
         self.sp_amb = QtWidgets.QDoubleSpinBox()
         self.sp_amb.setRange(-55, 200)
@@ -148,7 +155,7 @@ class MainWindow(QtWidgets.QMainWindow):
         run = QtWidgets.QPushButton("Analyse (F5)")
         run.clicked.connect(lambda: self.run_analysis())
         tb.addWidget(run)
-        for w in (self.cb_scn, ):
+        for w in (self.cb_scn, self.cb_src):
             w.currentIndexChanged.connect(self._settings_changed)
         self.sp_amb.valueChanged.connect(self._settings_changed)
         self.sp_mis.valueChanged.connect(self._settings_changed)
@@ -168,18 +175,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _load_settings_widgets(self):
         s = self.project.settings
-        for w in (self.cb_scn, self.sp_amb, self.sp_mis, self.ck_der):
+        for w in (self.cb_scn, self.cb_src, self.sp_amb, self.sp_mis, self.ck_der):
             w.blockSignals(True)
         self.cb_scn.setCurrentIndex(1 if s.get("scenario") == "max" else 0)
+        self.cb_src.setCurrentIndex({"min": 0, "typ": 1, "max": 2}.get(s.get("source_corner"), 1))
         self.sp_amb.setValue(float(s.get("ambient_c", 25.0)))
         self.sp_mis.setValue(float(s.get("mission_h", 8760.0)))
         self.ck_der.setChecked(bool(s.get("thermal_derating", True)))
-        for w in (self.cb_scn, self.sp_amb, self.sp_mis, self.ck_der):
+        for w in (self.cb_scn, self.cb_src, self.sp_amb, self.sp_mis, self.ck_der):
             w.blockSignals(False)
 
     def _settings_changed(self, *_):
         s = self.project.settings
         s["scenario"] = "max" if self.cb_scn.currentIndex() == 1 else "typ"
+        s["source_corner"] = ("min", "typ", "max")[self.cb_src.currentIndex()]
         s["ambient_c"] = self.sp_amb.value()
         s["mission_h"] = self.sp_mis.value()
         s["thermal_derating"] = self.ck_der.isChecked()

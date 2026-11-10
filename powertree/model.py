@@ -113,7 +113,13 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
 PORT_FIELDS: dict[str, list[FieldSpec]] = {
     "source": [
         FieldSpec("name", "Name", "str", "VOUT"),
-        FieldSpec("v", "Voltage", "float", 12.0, "V", 1.0, 0, 1000, 3),
+        FieldSpec("regulation", "Regulation", "choice", "controlled", choices=("controlled", "uncontrolled"),
+                  tip="Controlled: always outputs Voltage. Uncontrolled: an unregulated bus - outputs Min/Typ/Max "
+                      "depending on the toolbar's Source voltage corner (e.g. a 28 V bus specified 22-38 V)."),
+        FieldSpec("v", "Voltage", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Controlled only."),
+        FieldSpec("v_min", "Voltage min", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
+        FieldSpec("v_typ", "Voltage typ", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
+        FieldSpec("v_max", "Voltage max", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
         FieldSpec("imax", "Imax (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
     ],
     "regulator": [
@@ -147,6 +153,7 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
 DEFAULT_SETTINGS = {
     "ambient_c": 25.0,
     "scenario": "typ",  # typ | max
+    "source_corner": "typ",  # min | typ | max - which voltage uncontrolled sources output
     "mission_h": 8760.0,
     "thermal_derating": True,
 }
@@ -194,6 +201,7 @@ class Block:
     name: str
     x: float = 0.0
     y: float = 0.0
+    scale: float = 1.0  # canvas display size, 1.0 = normal (see gui/canvas.py)
     params: dict = field(default_factory=dict)
     ports: list = field(default_factory=list)
 
@@ -224,7 +232,7 @@ class Block:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "kind": self.kind, "name": self.name, "x": self.x, "y": self.y,
-                "params": self.params, "ports": self.ports}
+                "scale": self.scale, "params": self.params, "ports": self.ports}
 
     @staticmethod
     def from_dict(d: dict) -> "Block":
@@ -242,7 +250,7 @@ class Block:
             q.update(p)
             full_ports.append(q)
         return Block(d["id"], kind, d.get("name", kind), float(d.get("x", 0)), float(d.get("y", 0)),
-                     params, full_ports)
+                     float(d.get("scale", 1.0)), params, full_ports)
 
 
 @dataclass(frozen=True)
@@ -267,7 +275,7 @@ class Project:
 
     # -- blocks ------------------------------------------------------------
     def add_block(self, kind: str, name: str | None = None, params: dict | None = None,
-                  ports: list | None = None, x: float = 0.0, y: float = 0.0) -> Block:
+                  ports: list | None = None, x: float = 0.0, y: float = 0.0, scale: float = 1.0) -> Block:
         if kind not in KINDS:
             raise ValueError(f"unknown block kind '{kind}'")
         p = default_params(kind)
@@ -277,7 +285,7 @@ class Project:
             q = {f.key: f.default for f in PORT_FIELDS[kind]}
             q.update(src)
             pts.append(q)
-        b = Block(uuid.uuid4().hex[:8], kind, name or kind.title(), x, y, p, pts)
+        b = Block(uuid.uuid4().hex[:8], kind, name or kind.title(), x, y, scale, p, pts)
         self.blocks[b.id] = b
         return b
 
