@@ -36,11 +36,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.view)
 
         self.palette_panel = PalettePanel(self.templates)
-        self._dock("Parts", self.palette_panel, Qt.DockWidgetArea.LeftDockWidgetArea, 230)
+        self.dock_parts = self._dock("Parts", self.palette_panel, Qt.DockWidgetArea.LeftDockWidgetArea, 230)
         self.props = PropertiesPanel()
-        self._dock("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea, 380)
+        self.dock_props = self._dock("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea, 380)
         self.results = ResultsPanel()
-        self._dock("Results", self.results, Qt.DockWidgetArea.BottomDockWidgetArea, 300)
+        self.dock_results = self._dock("Results", self.results, Qt.DockWidgetArea.BottomDockWidgetArea, 300)
 
         self._timer = QtCore.QTimer(self)
         self._timer.setSingleShot(True)
@@ -111,6 +111,9 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addAction(self._act("Fit all", self.view.fit_all, "Ctrl+0"))
         v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))
         v.addAction(self._act("Zoom out", lambda: self.view.scale(1 / 1.2, 1 / 1.2), "Ctrl+-"))
+        v.addSeparator()
+        for d in (self.dock_parts, self.dock_props, self.dock_results):
+            v.addAction(d.toggleViewAction())
         h = mb.addMenu("&Help")
         h.addAction(self._act("About", self._about))
 
