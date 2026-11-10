@@ -1,0 +1,459 @@
+"""Side panels: part palette, property editor, results tables."""
+from __future__ import annotations
+
+from ..library import Template
+from ..model import BLOCK_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, FieldSpec, Project, parse_curve
+from .canvas import MIME
+from .qt import QtCore, QtGui, QtWidgets, Signal
+
+Qt = QtCore.Qt
+
+
+# ============================================================================
+# Palette
+# ============================================================================
+class PalettePanel(QtWidgets.QTreeWidget):
+    addRequested = Signal(str)  # double-click: add at view centre
+
+    def __init__(self, lib: list[Template]):
+        super().__init__()
+        self.setHeaderHidden(True)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DragOnly)
+        self.setToolTip("Drag a part onto the canvas (or double-click to add it).")
+        cats: dict[str, QtWidgets.QTreeWidgetItem] = {}
+        for t in lib:
+            if t.category not in cats:
+                c = QtWidgets.QTreeWidgetItem([t.category])
+                c.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                self.addTopLevelItem(c)
+                cats[t.category] = c
+            it = QtWidgets.QTreeWidgetItem([t.label])
+            it.setData(0, Qt.ItemDataRole.UserRole, t.key)
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled)
+            cats[t.category].addChild(it)
+        self.expandAll()
+        self.itemDoubleClicked.connect(self._dbl)
+
+    def _dbl(self, item, _col):
+        key = item.data(0, Qt.ItemDataRole.UserRole)
+        if key:
+            self.addRequested.emit(key)
+
+    def startDrag(self, supported_actions):
+        it = self.currentItem()
+        key = it.data(0, Qt.ItemDataRole.UserRole) if it else None
+        if not key:
+            return
+        drag = QtGui.QDrag(self)
+        md = QtCore.QMimeData()
+        md.setData(MIME, key.encode("utf-8"))
+        drag.setMimeData(md)
+        drag.exec(Qt.DropAction.CopyAction)
+
+
+# ============================================================================
+# Properties
+# ============================================================================
+def _label(spec: FieldSpec) -> str:
+    return f"{spec.label} [{spec.unit}]" if spec.unit else spec.label
+
+
+class PropertiesPanel(QtWidgets.QScrollArea):
+    changed = Signal()  # a parameter changed
+    portsChanged = Signal(str)  # ports edited / added / removed (block id)
+    renamed = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.project: Project | None = None
+        self.bid: str | None = None
+        self._building = False
+        self._table = None
+        self.show_block(None, None)
+
+    # -- helpers -----------------------------------------------------------------
+    def _editor(self, spec: FieldSpec, value, setter):
+        if spec.type == "bool":
+            w = QtWidgets.QCheckBox()
+            w.setChecked(bool(value))
+            w.toggled.connect(lambda c: setter(bool(c)))
+        elif spec.type == "choice":
+            w = QtWidgets.QComboBox()
+            w.addItems(list(spec.choices))
+            w.setCurrentText(str(value))
+            w.currentTextChanged.connect(setter)
+        elif spec.type == "str":
+            w = QtWidgets.QLineEdit(str(value))
+            w.editingFinished.connect(lambda: setter(w.text()))
+        elif spec.type == "int":
+            w = QtWidgets.QSpinBox()
+            w.setRange(int(spec.lo), int(min(spec.hi, 2 ** 31 - 1)))
+            w.setValue(int(value))
+            w.setKeyboardTracking(False)
+            w.valueChanged.connect(lambda v: setter(int(v)))
+        else:
+            w = QtWidgets.QDoubleSpinBox()
+            w.setDecimals(spec.decimals)
+            w.setRange(spec.lo / spec.scale, spec.hi / spec.scale)
+            w.setValue(float(value) / spec.scale)
+            w.setKeyboardTracking(False)
+            w.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+            w.valueChanged.connect(lambda v: setter(round(float(v) * spec.scale, 12)))
+        if spec.tip:
+            w.setToolTip(spec.tip)
+        return w
+
+    def _group(self, title: str, specs, store: dict) -> QtWidgets.QGroupBox:
+        box = QtWidgets.QGroupBox(title)
+        form = QtWidgets.QFormLayout(box)
+        for spec in specs:
+            def setter(v, key=spec.key):
+                if self._building:
+                    return
+                store[key] = v
+                self.changed.emit()
+            form.addRow(_label(spec), self._editor(spec, store.get(spec.key, spec.default), setter))
+        return box
+
+    # -- build ---------------------------------------------------------------------
+    def show_block(self, project: Project | None, bid: str | None) -> None:
+        self.project, self.bid = project, bid
+        self._table = None
+        old = self.takeWidget()  # deleteLater: this may run inside a signal of a widget being replaced
+        if old is not None:
+            old.deleteLater()
+        host = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(host)
+        self.setWidget(host)
+        if project is None or bid is None or bid not in project.blocks:
+            msg = QtWidgets.QLabel("Select a block to edit its parameters.\n\n"
+                                   "• Drag parts from the palette onto the canvas\n"
+                                   "• Drag from a round port to another port to wire them\n"
+                                   "• Select + Delete removes blocks / wires")
+            msg.setWordWrap(True)
+            msg.setAlignment(Qt.AlignmentFlag.AlignTop)
+            lay.addWidget(msg)
+            lay.addStretch(1)
+            return
+        b = project.blocks[bid]
+        self._building = True
+
+        top = QtWidgets.QGroupBox(f"{b.kind.title()}")
+        f = QtWidgets.QFormLayout(top)
+        name = QtWidgets.QLineEdit(b.name)
+
+        def rename():
+            n = name.text().strip()
+            if n and n != b.name:
+                b.name = n
+                self.renamed.emit(bid)
+        name.editingFinished.connect(rename)
+        f.addRow("Name", name)
+        lay.addWidget(top)
+
+        specs = BLOCK_FIELDS[b.kind]
+        if specs:
+            lay.addWidget(self._group("Electrical / thermal", specs, b.params))
+        if PORT_FIELDS[b.kind]:
+            lay.addWidget(self._ports_box(b))
+        lay.addWidget(self._group("Reliability", RELIABILITY_FIELDS, b.params))
+        lay.addStretch(1)
+        self._building = False
+
+    def _ports_box(self, b) -> QtWidgets.QGroupBox:
+        title = {"source": "Output rails", "regulator": "Outputs", "load": "Input rails"}[b.kind]
+        box = QtWidgets.QGroupBox(title)
+        v = QtWidgets.QVBoxLayout(box)
+        specs = PORT_FIELDS[b.kind]
+        tbl = QtWidgets.QTableWidget(len(b.ports), len(specs))
+        self._table = tbl
+        tbl.setHorizontalHeaderLabels([_label(s) for s in specs])
+        tbl.verticalHeader().setVisible(False)
+        tbl.setMinimumHeight(130)
+        tbl.horizontalHeader().setStretchLastSection(True)
+        for r, port in enumerate(b.ports):
+            for c, spec in enumerate(specs):
+                self._cell(tbl, r, c, spec, port)
+        tbl.resizeColumnsToContents()
+        tbl.itemChanged.connect(lambda item: self._cell_edited(b, specs, item))
+        v.addWidget(tbl)
+
+        row = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton("+ Add")
+        rem = QtWidgets.QPushButton("− Remove selected")
+        add.clicked.connect(lambda: self._add_port(b))
+        rem.clicked.connect(lambda: self._remove_port(b))
+        row.addWidget(add)
+        row.addWidget(rem)
+        v.addLayout(row)
+        return box
+
+    @staticmethod
+    def _fmt(spec: FieldSpec, value) -> str:
+        if spec.type == "str":
+            return str(value)
+        if spec.type == "int":
+            return str(int(value))
+        return f"{float(value) / spec.scale:.6g}"
+
+    def _cell(self, tbl, r, c, spec, port) -> None:
+        if spec.type == "choice":
+            cb = QtWidgets.QComboBox()
+            cb.addItems(list(spec.choices))
+            cb.setCurrentText(str(port.get(spec.key, spec.default)))
+
+            def picked(text, port=port, key=spec.key):
+                if self._building:
+                    return
+                port[key] = text
+                self.portsChanged.emit(self.bid)
+            cb.currentTextChanged.connect(picked)
+            tbl.setCellWidget(r, c, cb)
+        else:
+            it = QtWidgets.QTableWidgetItem(self._fmt(spec, port.get(spec.key, spec.default)))
+            if spec.tip:
+                it.setToolTip(spec.tip)
+            tbl.setItem(r, c, it)
+
+    def _cell_edited(self, b, specs, item) -> None:
+        if self._building:
+            return
+        r, c = item.row(), item.column()
+        spec, port = specs[c], b.ports[r]
+        text = item.text().strip()
+        try:
+            if spec.type == "str":
+                if spec.key == "eta_curve" and text:
+                    parse_curve(text)
+                val = text
+            elif spec.type == "int":
+                val = int(text)
+            else:
+                val = float(text) * spec.scale
+                if not (spec.lo - 1e-12 <= val <= spec.hi):
+                    raise ValueError("out of range")
+        except ValueError:
+            self._building = True
+            item.setText(self._fmt(spec, port.get(spec.key, spec.default)))
+            self._building = False
+            QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), f"Invalid value for '{spec.label}'")
+            return
+        port[spec.key] = round(val, 12) if isinstance(val, float) else val
+        self.portsChanged.emit(self.bid)
+
+    def _add_port(self, b) -> None:
+        specs = PORT_FIELDS[b.kind]
+        new = dict(b.ports[-1]) if b.ports else {s.key: s.default for s in specs}
+        base = str(new.get("name", "P")).rstrip("0123456789") or "P"
+        names = {str(p.get("name")) for p in b.ports}
+        n = len(b.ports) + 1
+        while f"{base}{n}" in names:
+            n += 1
+        new["name"] = f"{base}{n}"
+        b.ports.append(new)
+        self.project.set_ports(b.id, b.ports)
+        self.portsChanged.emit(b.id)
+        self.show_block(self.project, b.id)
+
+    def _remove_port(self, b) -> None:
+        if self._table is None:
+            return
+        rows = sorted({i.row() for i in self._table.selectedIndexes()}, reverse=True)
+        if not rows:
+            rows = [self._table.currentRow()] if self._table.currentRow() >= 0 else []
+        removed = False
+        for r in rows:
+            try:
+                self.project.remove_port(b.id, r)
+                removed = True
+            except ValueError:
+                QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), "A block needs at least one port")
+                break
+        if removed:
+            self.portsChanged.emit(b.id)
+            self.show_block(self.project, b.id)
+
+
+# ============================================================================
+# Results
+# ============================================================================
+class ReliabilityPlot(QtWidgets.QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(150)
+        self.rel = None
+
+    def set_result(self, rel) -> None:
+        self.rel = rel
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        pal = self.palette()
+        p.fillRect(self.rect(), pal.color(QtGui.QPalette.ColorRole.Base))
+        fg = pal.color(QtGui.QPalette.ColorRole.Text)
+        L, R, T, B = 52, 12, 12, 26
+        plot = QtCore.QRectF(L, T, self.width() - L - R, self.height() - T - B)
+        p.setPen(QtGui.QPen(fg, 1))
+        p.drawRect(plot)
+        rel = self.rel
+        if rel is None or not rel.mtbf:
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "no reliability data")
+            return
+        pts = rel.curve(120)
+        tmax = pts[-1][0] or 1.0
+        rmin = min(0.0, min(r for _, r in pts))
+        rmin = 0.0
+
+        def xy(t, r):
+            return QtCore.QPointF(plot.left() + plot.width() * t / tmax,
+                                  plot.bottom() - plot.height() * (r - rmin) / (1 - rmin))
+        path = QtGui.QPainterPath(xy(*pts[0]))
+        for t, r in pts[1:]:
+            path.lineTo(xy(t, r))
+        p.setPen(QtGui.QPen(QtGui.QColor("#1a73e8"), 2))
+        p.drawPath(path)
+        p.setPen(QtGui.QPen(fg, 1, Qt.PenStyle.DotLine))
+        if rel.mission_h <= tmax:
+            a = xy(rel.mission_h, 0)
+            p.drawLine(QtCore.QPointF(a.x(), plot.top()), a)
+            p.drawText(QtCore.QPointF(a.x() + 4, plot.top() + 12), f"mission {rel.mission_h:g} h")
+        p.setPen(fg)
+        for frac in (0.0, 0.5, 1.0):
+            p.drawText(QtCore.QPointF(4, plot.bottom() - plot.height() * frac + 4), f"{frac:.1f}")
+        p.drawText(QtCore.QPointF(plot.left(), self.height() - 8), "0 h")
+        p.drawText(QtCore.QPointF(plot.right() - 70, self.height() - 8), f"{tmax:,.0f} h")
+        p.drawText(QtCore.QPointF(plot.left() + 6, plot.top() + 12), "R(t)")
+
+
+def _ro(text: str, align_right: bool = True) -> QtWidgets.QTableWidgetItem:
+    it = QtWidgets.QTableWidgetItem(text)
+    it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+    if align_right:
+        it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    return it
+
+
+SEV_COLOR = {"error": "#d92d20", "warn": "#e08a00", "info": "#1a73e8"}
+
+
+class ResultsPanel(QtWidgets.QTabWidget):
+    blockActivated = Signal(str)
+
+    POWER_COLS = ["Block", "Kind", "Vin [V]", "Iin [A]", "Pin [W]", "Passed on [W]", "Heat [W]",
+                  "…of which Iq [mW]", "Efficiency", "Tj [°C]", "Status"]
+    REL_COLS = ["Block", "FIT (at Tj)", "MTBF [h]", "Tj [°C]", "Accel. factor", "Share of failures", "Note"]
+
+    def __init__(self):
+        super().__init__()
+        # power tab
+        pw = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(pw)
+        self.p_sum = QtWidgets.QLabel()
+        self.p_sum.setTextFormat(Qt.TextFormat.RichText)
+        self.p_tbl = self._table(self.POWER_COLS)
+        v.addWidget(self.p_sum)
+        v.addWidget(self.p_tbl)
+        self.addTab(pw, "Power && heat")
+        # reliability tab
+        rw = QtWidgets.QWidget()
+        h = QtWidgets.QHBoxLayout(rw)
+        left = QtWidgets.QVBoxLayout()
+        self.r_sum = QtWidgets.QLabel()
+        self.r_sum.setTextFormat(Qt.TextFormat.RichText)
+        self.r_tbl = self._table(self.REL_COLS)
+        left.addWidget(self.r_sum)
+        left.addWidget(self.r_tbl)
+        self.plot = ReliabilityPlot()
+        h.addLayout(left, 3)
+        h.addWidget(self.plot, 2)
+        self.addTab(rw, "Reliability")
+        # issues
+        self.issues = QtWidgets.QListWidget()
+        self.addTab(self.issues, "Issues")
+        self.issues.itemActivated.connect(self._issue_clicked)
+        self.issues.itemClicked.connect(self._issue_clicked)
+        self._ids: list[str] = []
+
+    @staticmethod
+    def _table(cols):
+        t = QtWidgets.QTableWidget(0, len(cols))
+        t.setHorizontalHeaderLabels(cols)
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        t.horizontalHeader().setStretchLastSection(True)
+        return t
+
+    def _issue_clicked(self, item) -> None:
+        bid = item.data(Qt.ItemDataRole.UserRole)
+        if bid:
+            self.blockActivated.emit(bid)
+
+    def update_results(self, a, rel, mission_h: float) -> None:
+        s = a.summary
+        eff = "–" if s.eff is None else f"{s.eff * 100:.1f} %"
+        self.p_sum.setText(
+            f"<b>Source power</b> {s.p_source:.3f} W &nbsp;|&nbsp; <b>Load power</b> {s.p_load:.3f} W &nbsp;|&nbsp; "
+            f"<b>Converter + switch loss</b> {s.p_conv_loss:.3f} W "
+            f"(quiescent part {s.p_iq * 1e3:.2f} mW) &nbsp;|&nbsp; <b>System efficiency</b> {eff}")
+        t = self.p_tbl
+        t.setRowCount(len(a.order))
+        self._ids = list(a.order)
+        for row, bid in enumerate(a.order):
+            r = a.blocks[bid]
+            vin = "–" if r.vin is None else f"{r.vin:.3f}"
+            if r.kind == "load" and len(r.inputs) > 1:
+                vin = "multi"
+            heat_active = r.kind != "source"
+            cells = [r.name, r.kind, vin if r.kind != "source" else "–",
+                     f"{r.iin:.4f}" if r.kind != "source" else "–",
+                     f"{r.pin:.4f}", f"{r.pout:.4f}" if r.kind != "load" else "–",
+                     f"{r.pdiss:.4f}" if heat_active else "–",
+                     f"{r.p_iq * 1e3:.3f}" if r.kind in ("regulator", "switch") else "–",
+                     "–" if r.eff is None else f"{r.eff * 100:.1f} %",
+                     f"{r.tj:.1f}" if heat_active and r.tj is not None else "–",
+                     {"ok": "OK", "warn": "Warning", "error": "ERROR"}[r.severity]]
+            for c, text in enumerate(cells):
+                it = _ro(text, align_right=c >= 2)
+                if c == len(cells) - 1 and r.severity != "ok":
+                    it.setForeground(QtGui.QColor(SEV_COLOR[r.severity]))
+                t.setItem(row, c, it)
+        t.resizeColumnsToContents()
+
+        # reliability
+        mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} years)"
+        rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
+        self.r_sum.setText(f"<b>System MTBF</b> {mt} &nbsp;|&nbsp; <b>{rel.fit:,.0f} FIT</b> &nbsp;|&nbsp; "
+                           f"<b>R({mission_h:g} h)</b> = {rm}")
+        rows = sorted(rel.blocks, key=lambda x: (not x.included, -x.lam_eq))
+        t = self.r_tbl
+        t.setRowCount(len(rows))
+        for row, b in enumerate(rows):
+            if b.included:
+                cells = [b.name, f"{b.fit:,.1f}", f"{b.mtbf:,.0f}", f"{b.tj:.1f}", f"{b.af:.2f}",
+                         f"{b.share * 100:.1f} %", b.note]
+            else:
+                cells = [b.name, "–", "–", "–", "–", "–", b.note]
+            for c, text in enumerate(cells):
+                t.setItem(row, c, _ro(text, align_right=0 < c < 6))
+        t.resizeColumnsToContents()
+        self.plot.set_result(rel)
+
+        # issues
+        self.issues.clear()
+        for i in a.issues:
+            it = QtWidgets.QListWidgetItem(f"[{i.severity.upper()}]  {i.message}")
+            it.setForeground(QtGui.QColor(SEV_COLOR.get(i.severity, "#000000")))
+            it.setData(Qt.ItemDataRole.UserRole, i.block_id)
+            self.issues.addItem(it)
+        for n in rel.notes:
+            it = QtWidgets.QListWidgetItem(f"[NOTE]  {n}")
+            it.setForeground(QtGui.QColor(SEV_COLOR["info"]))
+            self.issues.addItem(it)
+        n_err = sum(1 for i in a.issues if i.severity == "error")
+        n_all = self.issues.count()
+        self.setTabText(2, f"Issues ({n_all})" + (f" – {n_err} error(s)" if n_err else ""))

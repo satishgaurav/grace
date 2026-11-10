@@ -1,0 +1,492 @@
+"""Graphics canvas: draggable blocks, port-to-port wires, drop target for the palette."""
+from __future__ import annotations
+
+import math
+
+from ..library import Template, instantiate
+from ..model import Connection, Project
+from .qt import QtCore, QtGui, QtWidgets, Signal
+
+Qt = QtCore.Qt
+MIME = "application/x-powertree-template"
+
+W, HEADER, ROW, FOOT = 196, 26, 20, 38
+PORT_R = 5.0
+GRID = 20
+
+# kind -> (body, header)
+COLORS = {
+    "source": ("#e3f1ff", "#8ec1f2"),
+    "regulator": ("#fff1d6", "#f2c46d"),
+    "switch": ("#ece7fa", "#b5a5e8"),
+    "load": ("#e1f5e5", "#86cf97"),
+}
+SEV_BORDER = {"ok": "#6b7280", "warn": "#e08a00", "error": "#d92d20"}
+INK = QtGui.QColor("#1f2937")
+INK_DIM = QtGui.QColor("#4b5563")
+
+
+def _align(*flags):
+    out = flags[0]
+    for f in flags[1:]:
+        out = out | f
+    return out
+
+
+AL = Qt.AlignmentFlag
+LEFT = _align(AL.AlignLeft, AL.AlignVCenter)
+RIGHT = _align(AL.AlignRight, AL.AlignVCenter)
+CENTER = _align(AL.AlignHCenter, AL.AlignVCenter)
+
+
+class BlockItem(QtWidgets.QGraphicsItem):
+    def __init__(self, block):
+        super().__init__()
+        self.block = block
+        self.result = None
+        self.ambient = 25.0
+        self.wires: list[WireItem] = []
+        self.setPos(block.x, block.y)
+        GIF = QtWidgets.QGraphicsItem.GraphicsItemFlag
+        self.setFlag(GIF.ItemIsMovable, True)
+        self.setFlag(GIF.ItemIsSelectable, True)
+        self.setFlag(GIF.ItemSendsGeometryChanges, True)
+        self.setZValue(1)
+        self._h = self._calc_h()
+
+    # geometry --------------------------------------------------------------
+    def _rows(self) -> int:
+        return max(self.block.n_in(), self.block.n_out(), 1)
+
+    def _calc_h(self) -> float:
+        return HEADER + self._rows() * ROW + FOOT + 6
+
+    def refresh(self) -> None:
+        self.prepareGeometryChange()
+        self._h = self._calc_h()
+        self.update()
+        for w in self.wires:
+            w.update_path()
+
+    def boundingRect(self):
+        return QtCore.QRectF(-PORT_R - 2, -2, W + 2 * PORT_R + 4, self._h + 4)
+
+    def port_pos(self, side: str, idx: int):
+        return self.mapToScene(QtCore.QPointF(0.0 if side == "in" else float(W), HEADER + ROW * (idx + 0.5)))
+
+    def hit_port(self, scene_pt, radius: float = 10.0):
+        best, best_d = None, radius
+        for side, n in (("in", self.block.n_in()), ("out", self.block.n_out())):
+            for i in range(n):
+                p = self.port_pos(side, i)
+                d = math.hypot(p.x() - scene_pt.x(), p.y() - scene_pt.y())
+                if d <= best_d:
+                    best, best_d = (side, i), d
+        return best
+
+    def itemChange(self, change, value):
+        if change == QtWidgets.QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            self.block.x, self.block.y = self.pos().x(), self.pos().y()
+            for w in self.wires:
+                w.update_path()
+            sc = self.scene()
+            if sc is not None and hasattr(sc, "moved"):
+                sc.moved.emit()
+        return super().itemChange(change, value)
+
+    # results ---------------------------------------------------------------
+    def set_result(self, res, ambient: float) -> None:
+        self.result, self.ambient = res, ambient
+        self.update()
+
+    def _heat_ratio(self):
+        r = self.result
+        if r is None or r.tj is None or self.block.kind == "source":
+            return None
+        tjmax = float(self.block.get("tj_max") or 0)
+        span = max(tjmax - self.ambient, 1.0)
+        return max(0.0, (r.tj - self.ambient) / span)
+
+    # painting --------------------------------------------------------------
+    def paint(self, p, option, widget=None):
+        b, r = self.block, self.result
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        base, head = COLORS[b.kind]
+        sev = r.severity if r else "ok"
+        sel = self.isSelected()
+        pen = QtGui.QPen(QtGui.QColor("#1a73e8" if sel else SEV_BORDER[sev]), 2.6 if sel or sev != "ok" else 1.2)
+        body = QtCore.QRectF(0, 0, W, self._h)
+
+        p.setPen(pen)
+        p.setBrush(QtGui.QColor(base))
+        p.drawRoundedRect(body, 7, 7)
+
+        p.save()
+        clip = QtGui.QPainterPath()
+        clip.addRoundedRect(body, 7, 7)
+        p.setClipPath(clip)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QColor(head))
+        p.drawRect(QtCore.QRectF(0, 0, W, HEADER))
+        p.restore()
+
+        f = p.font()
+        f.setPointSizeF(9.5)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(INK)
+        p.drawText(QtCore.QRectF(8, 0, W - 70, HEADER), LEFT, b.name)
+        f.setBold(False)
+        f.setPointSizeF(7.5)
+        p.setFont(f)
+        p.setPen(INK_DIM)
+        p.drawText(QtCore.QRectF(W - 70, 0, 62, HEADER), RIGHT, b.kind.upper())
+
+        # ports
+        f.setPointSizeF(8)
+        p.setFont(f)
+        for side, n in (("in", b.n_in()), ("out", b.n_out())):
+            for i in range(n):
+                y = HEADER + ROW * (i + 0.5)
+                cx = 0.0 if side == "in" else float(W)
+                label = b.in_label(i) if side == "in" else b.out_label(i)
+                v = None
+                if r:
+                    lst = r.inputs if side == "in" else r.outputs
+                    v = lst[i].v if i < len(lst) else None
+                if v is not None:
+                    label += f"  {v:.3g} V"
+                p.setPen(QtGui.QPen(QtGui.QColor("#374151"), 1))
+                p.setBrush(QtGui.QColor("#ffffff"))
+                p.drawEllipse(QtCore.QPointF(cx, y), PORT_R, PORT_R)
+                p.setPen(INK)
+                if side == "in":
+                    p.drawText(QtCore.QRectF(PORT_R + 4, y - ROW / 2, W / 2 + 20, ROW), LEFT, label)
+                else:
+                    p.drawText(QtCore.QRectF(W / 2 - 20, y - ROW / 2, W / 2 - PORT_R - 4, ROW), RIGHT, label)
+
+        # footer: heat vs passed
+        y0 = HEADER + self._rows() * ROW + 4
+        p.setPen(INK)
+        if r:
+            if b.kind == "source":
+                l1 = f"Delivers {r.pout:.3g} W"
+                l2 = ""
+            elif b.kind == "load":
+                l1 = f"Heat {r.pdiss:.3g} W  (all of Pin)"
+                l2 = f"Tj {r.tj:.1f} °C" if r.tj is not None else ""
+            else:
+                l1 = f"Heat {r.pdiss:.3g} W   Pass {r.pout:.3g} W"
+                eff = f"η {r.eff * 100:.1f}%   " if r.eff is not None else ""
+                l2 = f"{eff}Tj {r.tj:.1f} °C" if r.tj is not None else eff
+            p.drawText(QtCore.QRectF(8, y0, W - 16, 16), LEFT, l1)
+            p.setPen(INK_DIM)
+            p.drawText(QtCore.QRectF(8, y0 + 15, W - 16, 14), LEFT, l2)
+            ratio = self._heat_ratio()
+            if ratio is not None:
+                col = "#2e9e5b" if ratio < 0.5 else ("#e08a00" if ratio < 0.8 else "#d92d20")
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QtGui.QColor("#d1d5db"))
+                p.drawRect(QtCore.QRectF(8, self._h - 9, W - 16, 4))
+                p.setBrush(QtGui.QColor(col))
+                p.drawRect(QtCore.QRectF(8, self._h - 9, (W - 16) * min(ratio, 1.0), 4))
+        else:
+            p.setPen(INK_DIM)
+            p.drawText(QtCore.QRectF(8, y0, W - 16, 16), LEFT, "not analysed")
+
+
+class WireItem(QtWidgets.QGraphicsPathItem):
+    def __init__(self, conn: Connection, src: BlockItem, dst: BlockItem):
+        super().__init__()
+        self.conn, self.src, self.dst = conn, src, dst
+        self.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setZValue(0)
+        self._width, self._powered = 2.0, True
+        self.label = QtWidgets.QGraphicsSimpleTextItem("", self)
+        f = self.label.font()
+        f.setPointSizeF(7.5)
+        self.label.setFont(f)
+        self.label.setBrush(QtGui.QColor("#374151"))
+        self.update_path()
+
+    def update_path(self) -> None:
+        a = self.src.port_pos("out", self.conn.src_port)
+        b = self.dst.port_pos("in", self.conn.dst_port)
+        dx = max(40.0, abs(b.x() - a.x()) * 0.5)
+        path = QtGui.QPainterPath(a)
+        path.cubicTo(a.x() + dx, a.y(), b.x() - dx, b.y(), b.x(), b.y())
+        self.prepareGeometryChange()
+        self.setPath(path)
+        mid = path.pointAtPercent(0.5)
+        self.label.setPos(mid.x() - self.label.boundingRect().width() / 2, mid.y() - 17)
+
+    def set_result(self, e) -> None:
+        if e is None or e.v is None:
+            self._powered, self._width = False, 1.5
+            self.label.setText("")
+        else:
+            self._powered = True
+            self._width = 1.6 + min(4.0, e.i * 1.2)
+            self.label.setText(f"{e.v:.3g} V · {e.i:.3g} A · {e.p:.3g} W")
+        self.update_path()
+        self.update()
+
+    def shape(self):
+        st = QtGui.QPainterPathStroker()
+        st.setWidth(max(self._width, 10.0))
+        return st.createStroke(self.path())
+
+    def paint(self, p, option, widget=None):
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        if self.isSelected():
+            pen = QtGui.QPen(QtGui.QColor("#1a73e8"), self._width + 1)
+        elif not self._powered:
+            pen = QtGui.QPen(QtGui.QColor("#9ca3af"), self._width, Qt.PenStyle.DashLine)
+        else:
+            pen = QtGui.QPen(QtGui.QColor("#4b5563"), self._width)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(self.path())
+
+
+class PowerScene(QtWidgets.QGraphicsScene):
+    modelChanged = Signal()  # structure or parameters changed -> re-analyse
+    moved = Signal()  # block moved -> document is dirty
+    blockSelected = Signal(object)  # block id or None
+    message = Signal(str)
+
+    def __init__(self, project: Project, lib: dict[str, Template]):
+        super().__init__()
+        self.project, self.lib = project, lib
+        self.block_items: dict[str, BlockItem] = {}
+        self.wires: list[WireItem] = []
+        self._drag = None
+        self._temp = None
+        self._loading = False
+        self.setSceneRect(-2000, -1500, 5000, 3500)
+        self.selectionChanged.connect(self._on_selection)
+
+    # -- project <-> items ---------------------------------------------------
+    def set_project(self, project: Project) -> None:
+        self._loading = True
+        self.clear()
+        self.block_items.clear()
+        self.wires.clear()
+        self._drag = self._temp = None
+        self.project = project
+        self._loading = False
+        self.sync()
+        self.blockSelected.emit(None)
+
+    def sync(self) -> None:
+        """Make the items match the model (add/remove blocks and wires, re-index ports)."""
+        prj = self.project
+        for bid in list(self.block_items):
+            if bid not in prj.blocks:
+                self.removeItem(self.block_items.pop(bid))
+        for bid, b in prj.blocks.items():
+            if bid not in self.block_items:
+                it = BlockItem(b)
+                self.addItem(it)
+                self.block_items[bid] = it
+            else:
+                self.block_items[bid].refresh()
+        have = {w.conn: w for w in self.wires}
+        for c, w in list(have.items()):
+            if c not in prj.connections:
+                self.removeItem(w)
+                self.wires.remove(w)
+        have = {w.conn for w in self.wires}
+        for c in prj.connections:
+            if c not in have:
+                w = WireItem(c, self.block_items[c.src], self.block_items[c.dst])
+                self.addItem(w)
+                self.wires.append(w)
+        for it in self.block_items.values():
+            it.wires = []
+        for w in self.wires:
+            w.src.wires.append(w)
+            w.dst.wires.append(w)
+            w.update_path()
+
+    def refresh_block(self, bid: str) -> None:
+        self.sync()
+        if bid in self.block_items:
+            self.block_items[bid].update()
+
+    def apply_results(self, analysis) -> None:
+        amb = float(self.project.settings.get("ambient_c", 25.0))
+        emap = {e.conn: e for e in analysis.edges} if analysis else {}
+        for bid, it in self.block_items.items():
+            it.set_result(analysis.blocks.get(bid) if analysis else None, amb)
+        for w in self.wires:
+            w.set_result(emap.get(w.conn))
+
+    # -- editing ---------------------------------------------------------------
+    def add_from_template(self, t: Template, pos) -> None:
+        x = round(pos.x() / GRID) * GRID
+        y = round(pos.y() / GRID) * GRID
+        b = instantiate(self.project, t, x, y)
+        self.sync()
+        self.clearSelection()
+        self.block_items[b.id].setSelected(True)
+        self.modelChanged.emit()
+
+    def delete_selected(self) -> None:
+        sel = self.selectedItems()
+        for w in [i for i in sel if isinstance(i, WireItem)]:
+            if w.conn in self.project.connections:
+                self.project.disconnect(w.conn)
+        for it in [i for i in sel if isinstance(i, BlockItem)]:
+            if it.block.id in self.project.blocks:
+                self.project.remove_block(it.block.id)
+        self.sync()
+        self.modelChanged.emit()
+
+    def _on_selection(self) -> None:
+        if self._loading:
+            return
+        try:
+            blocks = [i for i in self.selectedItems() if isinstance(i, BlockItem)]
+        except RuntimeError:  # items already deleted
+            return
+        self.blockSelected.emit(blocks[0].block.id if len(blocks) == 1 else None)
+
+    def select_block(self, bid: str) -> None:
+        it = self.block_items.get(bid)
+        if it:
+            self.clearSelection()
+            it.setSelected(True)
+
+    # -- drag & drop from the palette -----------------------------------------
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(MIME):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasFormat(MIME):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        if not md.hasFormat(MIME):
+            e.ignore()
+            return
+        key = bytes(md.data(MIME)).decode("utf-8")
+        t = self.lib.get(key)
+        if t is not None:
+            self.add_from_template(t, e.scenePos())
+            e.acceptProposedAction()
+
+    # -- wiring ------------------------------------------------------------------
+    def _port_at(self, pt):
+        rect = QtCore.QRectF(pt.x() - 14, pt.y() - 14, 28, 28)
+        for it in self.items(rect):
+            if isinstance(it, BlockItem):
+                hit = it.hit_port(pt)
+                if hit:
+                    return it, hit[0], hit[1]
+        return None
+
+    def _update_temp(self, pt) -> None:
+        item, side, idx = self._drag
+        a = item.port_pos(side, idx)
+        path = QtGui.QPainterPath(a)
+        dx = 40.0 if side == "out" else -40.0
+        path.cubicTo(a.x() + dx, a.y(), pt.x() - dx, pt.y(), pt.x(), pt.y())
+        self._temp.setPath(path)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            hit = self._port_at(e.scenePos())
+            if hit:
+                self._drag = hit
+                self._temp = QtWidgets.QGraphicsPathItem()
+                self._temp.setPen(QtGui.QPen(QtGui.QColor("#1a73e8"), 2, Qt.PenStyle.DashLine))
+                self._temp.setZValue(5)
+                self.addItem(self._temp)
+                self._update_temp(e.scenePos())
+                e.accept()
+                return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._drag:
+            self._update_temp(e.scenePos())
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._drag:
+            item, side, idx = self._drag
+            self._drag = None
+            if self._temp is not None:
+                self.removeItem(self._temp)
+                self._temp = None
+            hit = self._port_at(e.scenePos())
+            if hit and hit[1] != side and hit[0] is not item:
+                try:
+                    if side == "out":
+                        self.project.connect(item.block.id, idx, hit[0].block.id, hit[2])
+                    else:
+                        self.project.connect(hit[0].block.id, hit[2], item.block.id, idx)
+                    self.sync()
+                    self.modelChanged.emit()
+                except ValueError as ex:
+                    self.message.emit(f"Cannot connect: {ex}")
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_selected()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+    # -- look --------------------------------------------------------------------
+    def drawBackground(self, p, rect):
+        p.fillRect(rect, QtGui.QColor("#f6f7f9"))
+        p.setPen(QtGui.QPen(QtGui.QColor("#e3e6ea"), 1))
+        x = math.floor(rect.left() / GRID) * GRID
+        while x < rect.right():
+            p.drawLine(QtCore.QPointF(x, rect.top()), QtCore.QPointF(x, rect.bottom()))
+            x += GRID
+        y = math.floor(rect.top() / GRID) * GRID
+        while y < rect.bottom():
+            p.drawLine(QtCore.QPointF(rect.left(), y), QtCore.QPointF(rect.right(), y))
+            y += GRID
+
+
+class CanvasView(QtWidgets.QGraphicsView):
+    def __init__(self, scene: PowerScene):
+        super().__init__(scene)
+        self.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        self.setDragMode(QtWidgets.QGraphicsView.DragMode.RubberBandDrag)
+        self.setTransformationAnchor(QtWidgets.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setAcceptDrops(True)
+        self.setViewportUpdateMode(QtWidgets.QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+
+    def wheelEvent(self, e):
+        if bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            f = 1.15 ** (e.angleDelta().y() / 120.0)
+            cur = self.transform().m11()
+            if 0.2 < cur * f < 3.0:
+                self.scale(f, f)
+            e.accept()
+        else:
+            super().wheelEvent(e)
+
+    def fit_all(self) -> None:
+        r = self.scene().itemsBoundingRect()
+        if not r.isEmpty():
+            self.fitInView(r.adjusted(-40, -40, 40, 40), Qt.AspectRatioMode.KeepAspectRatio)
+            if self.transform().m11() > 1.2:
+                self.resetTransform()
+                self.centerOn(r.center())

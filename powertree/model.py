@@ -1,0 +1,344 @@
+"""Data model for a power-tree / reliability project.
+
+Everything is stored in SI units (V, A, W, ohm, degC, hours).  The GUI converts
+to friendlier display units using ``FieldSpec.scale``.
+
+Block kinds
+-----------
+source     - supply / battery / connector.  Output ports only.
+regulator  - DC-DC converter, LDO or multi-rail PMIC.  One input, N outputs.
+             Every output channel is either ``switching`` (efficiency based)
+             or ``linear`` (Iin = Iout, dropout based).
+switch     - load switch / ferrite / diode / series element.  1 in, 1 out.
+load       - FPGA, NAND, MCU, sensor ...  N input rails, no outputs.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+SCHEMA_VERSION = 1
+KINDS = ("source", "regulator", "switch", "load")
+
+
+# --------------------------------------------------------------------------
+# Field specifications (drive both validation and the GUI property editor)
+# --------------------------------------------------------------------------
+@dataclass(frozen=True)
+class FieldSpec:
+    key: str
+    label: str
+    type: str = "float"  # float | int | str | bool | choice
+    default: Any = 0.0
+    unit: str = ""
+    scale: float = 1.0  # displayed value = stored value / scale
+    lo: float = 0.0
+    hi: float = 1e12
+    decimals: int = 3
+    choices: tuple = ()
+    tip: str = ""
+
+
+RELIABILITY_FIELDS = [
+    FieldSpec("in_rel", "Include in reliability", "bool", True,
+              tip="Untick for parts outside the system boundary (e.g. the external supply)."),
+    FieldSpec("rel_unit", "Data given as", "choice", "MTBF (h)",
+              choices=("MTBF (h)", "FIT"), tip="FIT = failures per 1e9 device-hours."),
+    FieldSpec("rel_value", "MTBF / FIT value", "float", 0.0, "", 1.0, 0.0, 1e13, 2,
+              tip="0 = no data (part is excluded and a warning is raised)."),
+    FieldSpec("t_ref", "Reference temperature", "float", 25.0, "degC", 1.0, -100, 300, 1,
+              tip="Junction temperature at which the MTBF/FIT figure is valid."),
+    FieldSpec("ea", "Activation energy Ea", "float", 0.7, "eV", 1.0, 0.0, 3.0, 2,
+              tip="Arrhenius acceleration factor. 0 disables thermal derating for this part."),
+    FieldSpec("rel_n", "Redundancy: units installed (n)", "int", 1, "", 1.0, 1, 100, 0),
+    FieldSpec("rel_k", "Redundancy: units required (k)", "int", 1, "", 1.0, 1, 100, 0,
+              tip="k-of-n identical units; system works while >= k units work."),
+]
+
+THERMAL_FIELDS = [
+    FieldSpec("theta_ja", "Thermal resistance θJA", "float", 30.0, "degC/W", 1.0, 0, 1000, 2,
+              tip="Junction-to-ambient. Tj = Tambient + Pdiss * θJA."),
+    FieldSpec("tj_max", "Max junction temp", "float", 125.0, "degC", 1.0, 0, 400, 1),
+]
+
+BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
+    "source": [],
+    "regulator": [
+        FieldSpec("iq", "Quiescent current Iq", "float", 50e-6, "uA", 1e-6, 0, 1e6, 3,
+                  tip="Current drawn from the input rail even at zero load (always dissipated as heat)."),
+        FieldSpec("vin_min", "Vin min (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
+        FieldSpec("vin_max", "Vin max (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
+        FieldSpec("imax", "Max total output current (0 = no check)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+    ] + THERMAL_FIELDS,
+    "switch": [
+        FieldSpec("vdrop", "Fixed voltage drop", "float", 0.0, "V", 1.0, 0, 100, 3,
+                  tip="Diode forward drop etc."),
+        FieldSpec("ron", "On resistance", "float", 0.05, "mOhm", 1e-3, 0, 1e7, 3),
+        FieldSpec("iq", "Quiescent / leakage current", "float", 0.0, "uA", 1e-6, 0, 1e6, 3),
+        FieldSpec("imax", "Max current (0 = no check)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+    ] + THERMAL_FIELDS,
+    "load": [
+        FieldSpec("quantity", "Quantity (identical devices)", "int", 1, "", 1.0, 1, 1000, 0,
+                  tip="Multiplies this block's current and its series failure rate."),
+    ] + THERMAL_FIELDS,
+}
+
+PORT_FIELDS: dict[str, list[FieldSpec]] = {
+    "source": [
+        FieldSpec("name", "Name", "str", "VOUT"),
+        FieldSpec("v", "Voltage", "float", 12.0, "V", 1.0, 0, 1000, 3),
+        FieldSpec("imax", "Imax (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+    ],
+    "regulator": [
+        FieldSpec("name", "Output", "str", "VOUT"),
+        FieldSpec("vout", "Vout", "float", 3.3, "V", 1.0, 0, 1000, 3),
+        FieldSpec("mode", "Type", "choice", "switching", choices=("switching", "linear")),
+        FieldSpec("eta", "Efficiency", "float", 0.90, "", 1.0, 0.01, 1.0, 3,
+                  tip="Switching only. Fraction (0.9 = 90 %), excluding Iq (modelled separately)."),
+        FieldSpec("dropout", "Dropout", "float", 0.0, "V", 1.0, 0, 100, 3, tip="Linear only."),
+        FieldSpec("imax", "Imax (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+        FieldSpec("eta_curve", "Eff. curve  Iout:eta,...", "str", "",
+                  tip="Optional, e.g. 0.01:0.6, 0.1:0.85, 1:0.92 (A:fraction). Overrides the flat value."),
+    ],
+    "load": [
+        FieldSpec("name", "Rail", "str", "VDD"),
+        FieldSpec("vnom", "Vnom", "float", 3.3, "V", 1.0, 0, 1000, 3),
+        FieldSpec("tol", "Tol ±%", "float", 5.0, "%", 1.0, 0, 100, 1),
+        FieldSpec("model", "Model", "choice", "current", choices=("current", "power"),
+                  tip="current: values are amps.  power: constant-power load, values are watts."),
+        FieldSpec("typ", "Typical (A or W)", "float", 0.1, "", 1.0, 0, 1e6, 4),
+        FieldSpec("max", "Maximum (A or W)", "float", 0.15, "", 1.0, 0, 1e6, 4),
+    ],
+    "switch": [],
+}
+
+DEFAULT_SETTINGS = {
+    "ambient_c": 25.0,
+    "scenario": "typ",  # typ | max
+    "mission_h": 8760.0,
+    "thermal_derating": True,
+}
+
+
+def default_params(kind: str) -> dict:
+    p = {f.key: f.default for f in BLOCK_FIELDS[kind] + RELIABILITY_FIELDS}
+    if kind == "source":
+        p["in_rel"] = False
+    return p
+
+
+def default_ports(kind: str) -> list[dict]:
+    specs = PORT_FIELDS[kind]
+    if not specs:
+        return []
+    return [{f.key: f.default for f in specs}]
+
+
+def parse_curve(text: str) -> list[tuple[float, float]]:
+    """Parse '0.01:0.6, 0.1:0.85' -> sorted [(0.01,0.6),(0.1,0.85)]. Raises ValueError."""
+    pts = []
+    for tok in re.split(r"[;,\n]+", (text or "").strip()):
+        tok = tok.strip()
+        if not tok:
+            continue
+        a, b = tok.split(":")
+        i, e = float(a), float(b)
+        if e > 1.0 and e <= 100.0:
+            e /= 100.0
+        if i < 0 or not (0.0 < e <= 1.0):
+            raise ValueError(f"bad efficiency point '{tok}'")
+        pts.append((i, e))
+    pts.sort()
+    return pts
+
+
+# --------------------------------------------------------------------------
+# Blocks, connections, project
+# --------------------------------------------------------------------------
+@dataclass
+class Block:
+    id: str
+    kind: str
+    name: str
+    x: float = 0.0
+    y: float = 0.0
+    params: dict = field(default_factory=dict)
+    ports: list = field(default_factory=list)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if key in self.params:
+            return self.params[key]
+        for f in BLOCK_FIELDS[self.kind] + RELIABILITY_FIELDS:
+            if f.key == key:
+                return f.default
+        return default
+
+    # port counts / labels -------------------------------------------------
+    def n_in(self) -> int:
+        return {"source": 0, "regulator": 1, "switch": 1}.get(self.kind, len(self.ports))
+
+    def n_out(self) -> int:
+        return {"load": 0, "switch": 1}.get(self.kind, len(self.ports))
+
+    def in_label(self, i: int) -> str:
+        if self.kind == "load":
+            return str(self.ports[i].get("name", f"IN{i}"))
+        return "VIN"
+
+    def out_label(self, i: int) -> str:
+        if self.kind == "switch":
+            return "VOUT"
+        return str(self.ports[i].get("name", f"OUT{i}"))
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "name": self.name, "x": self.x, "y": self.y,
+                "params": self.params, "ports": self.ports}
+
+    @staticmethod
+    def from_dict(d: dict) -> "Block":
+        kind = d["kind"]
+        if kind not in KINDS:
+            raise ValueError(f"unknown block kind '{kind}'")
+        params = default_params(kind)
+        params.update(d.get("params", {}))
+        ports = d.get("ports")
+        if ports is None:
+            ports = default_ports(kind)
+        full_ports = []
+        for p in ports:
+            q = {f.key: f.default for f in PORT_FIELDS[kind]}
+            q.update(p)
+            full_ports.append(q)
+        return Block(d["id"], kind, d.get("name", kind), float(d.get("x", 0)), float(d.get("y", 0)),
+                     params, full_ports)
+
+
+@dataclass(frozen=True)
+class Connection:
+    src: str
+    src_port: int
+    dst: str
+    dst_port: int
+
+    def to_dict(self) -> dict:
+        return {"src": self.src, "src_port": self.src_port, "dst": self.dst, "dst_port": self.dst_port}
+
+
+class Project:
+    def __init__(self) -> None:
+        self.blocks: dict[str, Block] = {}
+        self.connections: list[Connection] = []
+        self.settings: dict = dict(DEFAULT_SETTINGS)
+
+    # -- blocks ------------------------------------------------------------
+    def add_block(self, kind: str, name: str | None = None, params: dict | None = None,
+                  ports: list | None = None, x: float = 0.0, y: float = 0.0) -> Block:
+        if kind not in KINDS:
+            raise ValueError(f"unknown block kind '{kind}'")
+        p = default_params(kind)
+        p.update(params or {})
+        pts = []
+        for src in (ports if ports is not None else default_ports(kind)):
+            q = {f.key: f.default for f in PORT_FIELDS[kind]}
+            q.update(src)
+            pts.append(q)
+        b = Block(uuid.uuid4().hex[:8], kind, name or kind.title(), x, y, p, pts)
+        self.blocks[b.id] = b
+        return b
+
+    def remove_block(self, bid: str) -> None:
+        self.blocks.pop(bid)
+        self.connections = [c for c in self.connections if c.src != bid and c.dst != bid]
+
+    def set_ports(self, bid: str, ports: list[dict]) -> None:
+        """Replace a block's port list, dropping connections to ports that vanished."""
+        b = self.blocks[bid]
+        b.ports = ports
+        self.connections = [
+            c for c in self.connections
+            if not ((c.src == bid and c.src_port >= b.n_out()) or (c.dst == bid and c.dst_port >= b.n_in()))
+        ]
+
+    def remove_port(self, bid: str, idx: int) -> None:
+        """Delete port ``idx`` and re-index the connections that used higher ports."""
+        b = self.blocks[bid]
+        if len(b.ports) <= 1 or not (0 <= idx < len(b.ports)):
+            raise ValueError("a block needs at least one port")
+        b.ports.pop(idx)
+        out_side = b.kind in ("source", "regulator")
+        new = []
+        for c in self.connections:
+            if out_side and c.src == bid:
+                if c.src_port == idx:
+                    continue
+                if c.src_port > idx:
+                    c = Connection(c.src, c.src_port - 1, c.dst, c.dst_port)
+            elif b.kind == "load" and c.dst == bid:
+                if c.dst_port == idx:
+                    continue
+                if c.dst_port > idx:
+                    c = Connection(c.src, c.src_port, c.dst, c.dst_port - 1)
+            new.append(c)
+        self.connections = new
+
+    # -- connections ---------------------------------------------------------
+    def _reaches(self, start: str, target: str) -> bool:
+        seen, stack = set(), [start]
+        while stack:
+            n = stack.pop()
+            if n == target:
+                return True
+            if n in seen:
+                continue
+            seen.add(n)
+            stack.extend(c.dst for c in self.connections if c.src == n)
+        return False
+
+    def connect(self, src: str, src_port: int, dst: str, dst_port: int) -> Connection:
+        if src not in self.blocks or dst not in self.blocks:
+            raise ValueError("unknown block")
+        if src == dst:
+            raise ValueError("cannot connect a block to itself")
+        if not (0 <= src_port < self.blocks[src].n_out()):
+            raise ValueError("source has no such output port")
+        if not (0 <= dst_port < self.blocks[dst].n_in()):
+            raise ValueError("destination has no such input port")
+        if any(c.dst == dst and c.dst_port == dst_port for c in self.connections):
+            raise ValueError("that input is already driven by another output")
+        if self._reaches(dst, src):
+            raise ValueError("connection would create a loop")
+        c = Connection(src, src_port, dst, dst_port)
+        self.connections.append(c)
+        return c
+
+    def disconnect(self, conn: Connection) -> None:
+        self.connections.remove(conn)
+
+    # -- persistence ---------------------------------------------------------
+    def to_dict(self) -> dict:
+        return {"version": SCHEMA_VERSION, "settings": self.settings,
+                "blocks": [b.to_dict() for b in self.blocks.values()],
+                "connections": [c.to_dict() for c in self.connections]}
+
+    @staticmethod
+    def from_dict(d: dict) -> "Project":
+        p = Project()
+        p.settings.update(d.get("settings", {}))
+        for bd in d.get("blocks", []):
+            b = Block.from_dict(bd)
+            p.blocks[b.id] = b
+        for cd in d.get("connections", []):
+            p.connect(cd["src"], cd["src_port"], cd["dst"], cd["dst_port"])
+        return p
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(self.to_dict(), fh, indent=2)
+
+    @staticmethod
+    def load(path: str) -> "Project":
+        with open(path, "r", encoding="utf-8") as fh:
+            return Project.from_dict(json.load(fh))

@@ -1,0 +1,367 @@
+"""Main window: palette | canvas | properties, results docked below."""
+from __future__ import annotations
+
+import csv
+import os
+import sys
+
+from .. import __version__
+from ..analysis import analyze
+from ..example import build_example
+from ..library import by_key, load_library
+from ..model import Project
+from ..reliability import compute
+from .canvas import CanvasView, PowerScene
+from .panels import PalettePanel, PropertiesPanel, ResultsPanel
+from .qt import QtCore, QtGui, QtWidgets
+
+Qt = QtCore.Qt
+
+
+class MainWindow(QtWidgets.QMainWindow):
+    def __init__(self, path: str | None = None):
+        super().__init__()
+        self.resize(1500, 920)
+        self.project = Project()
+        self.path: str | None = None
+        self.dirty = False
+        self.last_analysis = None
+        self.last_rel = None
+
+        self.templates = load_library()
+        self.lib = by_key(self.templates)
+
+        self.scene = PowerScene(self.project, self.lib)
+        self.view = CanvasView(self.scene)
+        self.setCentralWidget(self.view)
+
+        self.palette_panel = PalettePanel(self.templates)
+        self._dock("Parts", self.palette_panel, Qt.DockWidgetArea.LeftDockWidgetArea, 230)
+        self.props = PropertiesPanel()
+        self._dock("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea, 380)
+        self.results = ResultsPanel()
+        self._dock("Results", self.results, Qt.DockWidgetArea.BottomDockWidgetArea, 300)
+
+        self._timer = QtCore.QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(120)
+        self._timer.timeout.connect(self.run_analysis)
+
+        self._build_actions()
+        self._build_toolbar()
+
+        self.scene.modelChanged.connect(self._model_changed)
+        self.scene.moved.connect(self._mark_dirty)
+        self.scene.blockSelected.connect(self._block_selected)
+        self.scene.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self.props.changed.connect(self._model_changed)
+        self.props.portsChanged.connect(self._ports_changed)
+        self.props.renamed.connect(self._renamed)
+        self.palette_panel.addRequested.connect(self._add_at_center)
+        self.results.blockActivated.connect(self.scene.select_block)
+
+        if path:
+            self.open_path(path)
+        else:
+            self._set_project(Project())
+        self._update_title()
+
+    # ------------------------------------------------------------------ setup
+    def _dock(self, title, widget, area, size):
+        d = QtWidgets.QDockWidget(title, self)
+        d.setWidget(widget)
+        d.setObjectName(title)
+        self.addDockWidget(area, d)
+        if area == Qt.DockWidgetArea.LeftDockWidgetArea:
+            self.resizeDocks([d], [size], Qt.Orientation.Horizontal)
+        elif area == Qt.DockWidgetArea.RightDockWidgetArea:
+            self.resizeDocks([d], [size], Qt.Orientation.Horizontal)
+        else:
+            self.resizeDocks([d], [size], Qt.Orientation.Vertical)
+        return d
+
+    def _act(self, text, slot, shortcut=None):
+        a = QtGui.QAction(text, self)
+        a.triggered.connect(lambda _checked=False: slot())
+        if shortcut:
+            a.setShortcut(QtGui.QKeySequence(shortcut))
+        return a
+
+    def _build_actions(self):
+        mb = self.menuBar()
+        f = mb.addMenu("&File")
+        for text, slot, sc in [
+            ("&New", self.new_project, "Ctrl+N"), ("&Open…", self.open_dialog, "Ctrl+O"),
+            ("Load &example", self.load_example, None), (None, None, None),
+            ("&Save", self.save, "Ctrl+S"), ("Save &as…", self.save_as, "Ctrl+Shift+S"), (None, None, None),
+            ("Export results (&CSV)…", self.export_csv, None), ("Export canvas (&PNG)…", self.export_png, None),
+            (None, None, None), ("&Quit", self.close, "Ctrl+Q"),
+        ]:
+            if text is None:
+                f.addSeparator()
+            else:
+                f.addAction(self._act(text, slot, sc))
+        a = mb.addMenu("&Analysis")
+        a.addAction(self._act("&Run now", self.run_analysis, "F5"))
+        a.addAction(self._act("Delete selected", self.scene.delete_selected, None))
+        v = mb.addMenu("&View")
+        v.addAction(self._act("Fit all", self.view.fit_all, "Ctrl+0"))
+        v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))
+        v.addAction(self._act("Zoom out", lambda: self.view.scale(1 / 1.2, 1 / 1.2), "Ctrl+-"))
+        h = mb.addMenu("&Help")
+        h.addAction(self._act("About", self._about))
+
+    def _build_toolbar(self):
+        tb = self.addToolBar("Settings")
+        tb.setObjectName("Settings")
+        tb.setMovable(False)
+        tb.addWidget(QtWidgets.QLabel(" Load scenario "))
+        self.cb_scn = QtWidgets.QComboBox()
+        self.cb_scn.addItems(["Typical", "Maximum"])
+        tb.addWidget(self.cb_scn)
+        tb.addWidget(QtWidgets.QLabel("   Ambient "))
+        self.sp_amb = QtWidgets.QDoubleSpinBox()
+        self.sp_amb.setRange(-55, 200)
+        self.sp_amb.setSuffix(" °C")
+        self.sp_amb.setDecimals(1)
+        self.sp_amb.setKeyboardTracking(False)
+        tb.addWidget(self.sp_amb)
+        tb.addWidget(QtWidgets.QLabel("   Mission "))
+        self.sp_mis = QtWidgets.QDoubleSpinBox()
+        self.sp_mis.setRange(1, 1e7)
+        self.sp_mis.setDecimals(0)
+        self.sp_mis.setSuffix(" h")
+        self.sp_mis.setKeyboardTracking(False)
+        tb.addWidget(self.sp_mis)
+        tb.addWidget(QtWidgets.QLabel("   "))
+        self.ck_der = QtWidgets.QCheckBox("Thermal derating of MTBF (Arrhenius)")
+        tb.addWidget(self.ck_der)
+        tb.addSeparator()
+        run = QtWidgets.QPushButton("Analyse (F5)")
+        run.clicked.connect(lambda: self.run_analysis())
+        tb.addWidget(run)
+        for w in (self.cb_scn, ):
+            w.currentIndexChanged.connect(self._settings_changed)
+        self.sp_amb.valueChanged.connect(self._settings_changed)
+        self.sp_mis.valueChanged.connect(self._settings_changed)
+        self.ck_der.toggled.connect(self._settings_changed)
+
+    # ---------------------------------------------------------------- project
+    def _set_project(self, project: Project, path: str | None = None):
+        self.project = project
+        self.path = path
+        self.scene.set_project(project)
+        self.props.show_block(project, None)
+        self._load_settings_widgets()
+        self.dirty = False
+        self.view.fit_all()
+        self.run_analysis()
+        self._update_title()
+
+    def _load_settings_widgets(self):
+        s = self.project.settings
+        for w in (self.cb_scn, self.sp_amb, self.sp_mis, self.ck_der):
+            w.blockSignals(True)
+        self.cb_scn.setCurrentIndex(1 if s.get("scenario") == "max" else 0)
+        self.sp_amb.setValue(float(s.get("ambient_c", 25.0)))
+        self.sp_mis.setValue(float(s.get("mission_h", 8760.0)))
+        self.ck_der.setChecked(bool(s.get("thermal_derating", True)))
+        for w in (self.cb_scn, self.sp_amb, self.sp_mis, self.ck_der):
+            w.blockSignals(False)
+
+    def _settings_changed(self, *_):
+        s = self.project.settings
+        s["scenario"] = "max" if self.cb_scn.currentIndex() == 1 else "typ"
+        s["ambient_c"] = self.sp_amb.value()
+        s["mission_h"] = self.sp_mis.value()
+        s["thermal_derating"] = self.ck_der.isChecked()
+        self._model_changed()
+
+    def _confirm_discard(self) -> bool:
+        if not self.dirty:
+            return True
+        r = QtWidgets.QMessageBox.question(
+            self, "Unsaved changes", "Save changes to the current project first?",
+            QtWidgets.QMessageBox.StandardButton.Save | QtWidgets.QMessageBox.StandardButton.Discard
+            | QtWidgets.QMessageBox.StandardButton.Cancel)
+        B = QtWidgets.QMessageBox.StandardButton
+        if r == B.Cancel:
+            return False
+        if r == B.Save:
+            return self.save()
+        return True
+
+    def new_project(self):
+        if self._confirm_discard():
+            self._set_project(Project())
+
+    def load_example(self):
+        if self._confirm_discard():
+            self._set_project(build_example())
+            self.dirty = True
+            self._update_title()
+
+    def open_dialog(self):
+        if not self._confirm_discard():
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open project", "", "PowerTree project (*.json)")
+        if path:
+            self.open_path(path)
+
+    def open_path(self, path: str):
+        try:
+            prj = Project.load(path)
+        except Exception as ex:  # noqa: BLE001 - show any parse/validation problem to the user
+            QtWidgets.QMessageBox.critical(self, "Cannot open project", f"{path}\n\n{ex}")
+            return
+        self._set_project(prj, path)
+
+    def save(self) -> bool:
+        if not self.path:
+            return self.save_as()
+        return self._write(self.path)
+
+    def save_as(self) -> bool:
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save project", self.path or "project.json",
+                                                        "PowerTree project (*.json)")
+        if not path:
+            return False
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        return self._write(path)
+
+    def _write(self, path: str) -> bool:
+        try:
+            self.project.save(path)
+        except OSError as ex:
+            QtWidgets.QMessageBox.critical(self, "Cannot save", str(ex))
+            return False
+        self.path, self.dirty = path, False
+        self._update_title()
+        self.statusBar().showMessage(f"Saved {path}", 4000)
+        return True
+
+    def closeEvent(self, e):
+        if self._confirm_discard():
+            e.accept()
+        else:
+            e.ignore()
+
+    # --------------------------------------------------------------- reactions
+    def _update_title(self):
+        name = os.path.basename(self.path) if self.path else "untitled"
+        self.setWindowTitle(f"{name}{' *' if self.dirty else ''} – PowerTree {__version__}")
+
+    def _mark_dirty(self):
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+
+    def _model_changed(self):
+        self._mark_dirty()
+        self._timer.start()
+
+    def _ports_changed(self, bid: str):
+        self.scene.refresh_block(bid)
+        self._model_changed()
+
+    def _renamed(self, bid: str):
+        self.scene.refresh_block(bid)
+        self._model_changed()
+
+    def _block_selected(self, bid):
+        self.props.show_block(self.project, bid)
+
+    def _add_at_center(self, key: str):
+        t = self.lib.get(key)
+        if t:
+            c = self.view.mapToScene(self.view.viewport().rect().center())
+            self.scene.add_from_template(t, c)
+
+    # ---------------------------------------------------------------- analysis
+    def run_analysis(self):
+        self._timer.stop()
+        try:
+            a = analyze(self.project)
+            rel = compute(self.project, a)
+        except Exception as ex:  # noqa: BLE001
+            self.statusBar().showMessage(f"Analysis failed: {ex}", 8000)
+            return
+        self.last_analysis, self.last_rel = a, rel
+        self.scene.apply_results(a)
+        self.results.update_results(a, rel, float(self.project.settings.get("mission_h", 8760)))
+        n_err = sum(1 for i in a.issues if i.severity == "error")
+        self.statusBar().showMessage(
+            f"Source {a.summary.p_source:.3f} W · heat in converters {a.summary.p_conv_loss:.3f} W · "
+            f"{n_err} error(s)", 5000)
+
+    # ----------------------------------------------------------------- exports
+    def export_csv(self):
+        if not self.last_analysis:
+            return
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export results", "results.csv", "CSV (*.csv)")
+        if not path:
+            return
+        a, rel = self.last_analysis, self.last_rel
+        try:
+            with open(path, "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["# Power"])
+                w.writerow(["block", "kind", "vin_V", "iin_A", "pin_W", "pout_W", "heat_W", "iq_loss_W",
+                            "efficiency", "tj_C", "status"])
+                for bid in a.order:
+                    r = a.blocks[bid]
+                    w.writerow([r.name, r.kind, r.vin, r.iin, r.pin, r.pout, r.pdiss, r.p_iq, r.eff,
+                                r.tj if r.kind != "source" else "", r.severity])
+                w.writerow([])
+                w.writerow(["# Connections"])
+                w.writerow(["from", "to", "v_V", "i_A", "p_W"])
+                for e in a.edges:
+                    s, d = self.project.blocks[e.conn.src], self.project.blocks[e.conn.dst]
+                    w.writerow([f"{s.name}.{s.out_label(e.conn.src_port)}", f"{d.name}.{d.in_label(e.conn.dst_port)}",
+                                e.v, e.i, e.p])
+                w.writerow([])
+                w.writerow(["# Reliability"])
+                w.writerow(["block", "included", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
+                for b in rel.blocks:
+                    w.writerow([b.name, b.included, b.fit if b.included else "", b.mtbf or "",
+                                b.tj if b.included else "", b.af if b.included else "",
+                                b.share if b.included else "", b.note])
+                w.writerow(["SYSTEM", "", rel.fit, rel.mtbf or "", "", "", "", f"R({rel.mission_h:g}h)={rel.r_mission}"])
+                w.writerow([])
+                w.writerow(["# Issues"])
+                for i in a.issues:
+                    w.writerow([i.severity, i.message])
+        except OSError as ex:
+            QtWidgets.QMessageBox.critical(self, "Cannot export", str(ex))
+
+    def export_png(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export canvas", "power_tree.png", "PNG (*.png)")
+        if not path:
+            return
+        self.scene.clearSelection()
+        rect = self.scene.itemsBoundingRect().adjusted(-30, -30, 30, 30)
+        img = QtGui.QImage(int(rect.width() * 2), int(rect.height() * 2), QtGui.QImage.Format.Format_ARGB32)
+        img.fill(QtGui.QColor("#f6f7f9"))
+        p = QtGui.QPainter(img)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        self.scene.render(p, QtCore.QRectF(img.rect()), rect)
+        p.end()
+        img.save(path)
+
+    def _about(self):
+        QtWidgets.QMessageBox.about(
+            self, "PowerTree",
+            f"PowerTree {__version__}\n\nPower/heat estimation and MTBF reliability for electronics "
+            "architectures.\n\nBuilt-in part values are illustrative placeholders - replace them with "
+            "datasheet data.")
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv if argv is None else argv)
+    app = QtWidgets.QApplication(argv)
+    app.setApplicationName("PowerTree")
+    path = argv[1] if len(argv) > 1 else None
+    win = MainWindow(path)
+    win.show()
+    return app.exec()
