@@ -21,6 +21,11 @@ uv run pytest tests                        # engine tests (no Qt needed)
 * **Zoom to a section**: select the block(s)/wire(s) of interest, then View > Zoom to selection (Ctrl+9) to
   frame just that area - handy for a large tree. Ctrl+0 still fits the whole canvas; Ctrl+wheel zooms at the
   cursor.
+* **Analyse just a section**: select 2+ blocks (rubber-band or Ctrl/Shift-click) to see that subset's own
+  power balance (power in/out across its boundary, heat, load power, efficiency) and reliability (FIT, MTBF,
+  R(mission), per-block breakdown) on the right, without needing a separate project. A redundant source pair
+  only gets its standby/shared MTBF benefit when *both* members are in the selection; otherwise each is
+  treated as a plain series part (noted in the full project's Limits).
 * Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
   (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
   MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy

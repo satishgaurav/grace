@@ -104,6 +104,48 @@ class AnalysisResult:
     converged: bool = True
 
 
+@dataclass
+class SubsetSummary:
+    """Power balance for an arbitrary subset of blocks (e.g. an on-canvas selection)."""
+    n_blocks: int = 0
+    p_in_external: float = 0.0  # power entering the subset from outside it
+    p_in_internal: float = 0.0  # power injected by source blocks inside the subset
+    p_out_external: float = 0.0  # power leaving the subset to outside it
+    p_heat: float = 0.0  # heat dissipated by blocks inside the subset
+    p_load: float = 0.0  # power consumed by load blocks inside the subset
+    eff: float | None = None  # p_out_external or p_load, whichever applies, over total power in
+
+
+def subset_summary(analysis: AnalysisResult, project: Project, block_ids: set[str]) -> SubsetSummary:
+    s = SubsetSummary(n_blocks=len(block_ids))
+    emap = {e.conn: e for e in analysis.edges}
+    for c in project.connections:
+        src_in, dst_in = c.src in block_ids, c.dst in block_ids
+        if src_in == dst_in:
+            continue  # both inside (no boundary crossed) or both outside (irrelevant)
+        p = emap[c].p if c in emap else 0.0
+        if dst_in:
+            s.p_in_external += p
+        else:
+            s.p_out_external += p
+    for bid in block_ids:
+        r = analysis.blocks.get(bid)
+        if r is None:
+            continue
+        s.p_heat += r.pdiss
+        if r.kind == "source":
+            s.p_in_internal += r.pout
+        if r.kind == "load":
+            s.p_load += r.pin
+    total_in = s.p_in_external + s.p_in_internal
+    if total_in > 0:
+        if s.p_out_external > 0:
+            s.eff = s.p_out_external / total_in
+        elif s.p_load > 0:
+            s.eff = s.p_load / total_in
+    return s
+
+
 # --------------------------------------------------------------------------
 def topo_order(project: Project) -> list[str]:
     indeg = {bid: 0 for bid in project.blocks}

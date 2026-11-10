@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from powertree.analysis import analyze, status_label  # noqa: E402
+from powertree.analysis import analyze, status_label, subset_summary  # noqa: E402
 from powertree.model import Project  # noqa: E402
 from powertree.reliability import arrhenius_af, compute, hypoexp_survival, k_of_n_reliability  # noqa: E402
 
@@ -320,6 +320,58 @@ def test_controlled_source_ignores_voltage_corner():
     p, s, r, l = chain(vin=12.0)
     p.settings["source_corner"] = "min"  # s is "controlled" by default - unaffected
     assert analyze(p).blocks[s.id].outputs[0].v == pytest.approx(12.0)
+
+
+# ------------------------------------------------------ selection subset summary
+def fanout_tree():
+    p = Project()
+    src = p.add_block("source", "SRC", ports=[{"name": "5V", "v": 5.0}])
+    buck = p.add_block("regulator", "BUCK", {"iq": 0}, [{"name": "O", "vout": 3.3, "mode": "switching", "eta": 0.9}])
+    ldo = p.add_block("regulator", "LDO", {"iq": 0}, [{"name": "O", "vout": 1.8, "mode": "linear"}])
+    l1 = p.add_block("load", "L1", ports=[{"name": "VDD", "vnom": 3.3, "tol": 10, "typ": 1.0, "max": 1.0}])
+    l2 = p.add_block("load", "L2", ports=[{"name": "VDD", "vnom": 1.8, "tol": 10, "typ": 0.5, "max": 0.5}])
+    for b in (buck, ldo, l1, l2):
+        b.params.update(rel_unit="FIT", rel_value=100.0, ea=0.0)
+    p.connect(src.id, 0, buck.id, 0)
+    p.connect(buck.id, 0, ldo.id, 0)
+    p.connect(buck.id, 0, l1.id, 0)
+    p.connect(ldo.id, 0, l2.id, 0)
+    return p, src, buck, ldo, l1, l2
+
+
+def test_subset_power_summary_matches_block_results():
+    p, src, buck, ldo, l1, l2 = fanout_tree()
+    a = analyze(p)
+    s = subset_summary(a, p, {ldo.id, l2.id})
+    assert s.p_in_external == pytest.approx(a.blocks[ldo.id].pin)  # the only edge crossing into the subset
+    assert s.p_heat == pytest.approx(a.blocks[ldo.id].pdiss + a.blocks[l2.id].pdiss)
+    assert s.p_load == pytest.approx(a.blocks[l2.id].pin)
+    assert s.eff == pytest.approx(s.p_load / s.p_in_external)
+    assert s.p_in_internal == 0.0 and s.p_out_external == 0.0  # no source, no edges leaving the subset
+
+
+def test_subset_reliability_equals_sum_of_member_fit():
+    p, src, buck, ldo, l1, l2 = fanout_tree()
+    a = analyze(p)
+    full = compute(p, a)
+    sub = compute(p, a, block_ids={ldo.id, l2.id})
+    by_name = {r.name: r for r in full.blocks}
+    assert sub.fit == pytest.approx(by_name["LDO"].fit + by_name["L2"].fit)
+    assert {r.name for r in sub.blocks} == {"LDO", "L2"}
+
+
+def test_subset_with_partial_redundant_group_falls_back_to_series():
+    p, a_src, b_src, reg, ld = two_sources_into("cold_standby")
+    a = analyze(p)
+    full = compute(p, a)
+    group_members = [r for r in full.blocks if r.in_group]
+    assert len(group_members) == 2  # sanity: the full computation forms the group
+
+    # select only one of the two redundant sources + the regulator: the group can't form (A is missing)
+    sub = compute(p, a, block_ids={b_src.id, reg.id})
+    b_row = next(r for r in sub.blocks if r.block_id == b_src.id)
+    assert not b_row.in_group
+    assert sub.fit == pytest.approx(b_row.fit)  # treated as plain series, not as a redundant pair
 
 
 def test_remove_port_reindexes_connections():

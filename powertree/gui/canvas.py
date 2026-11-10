@@ -343,6 +343,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
     moved = Signal()  # block moved -> document is dirty
     blockSelected = Signal(object)  # block id or None
     wireSelected = Signal(object)  # Connection or None
+    selectionSummary = Signal(object)  # set of 2+ selected block ids, or None
     message = Signal(str)
 
     def __init__(self, project: Project, lib: dict[str, Template]):
@@ -489,6 +490,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
         wires = [i for i in sel if isinstance(i, WireItem)]
         self.blockSelected.emit(blocks[0].block.id if len(blocks) == 1 and not wires else None)
         self.wireSelected.emit(wires[0].conn if len(wires) == 1 and not blocks else None)
+        self.selectionSummary.emit({b.block.id for b in blocks} if len(blocks) >= 2 else None)
 
     def select_block(self, bid: str) -> None:
         it = self.block_items.get(bid)

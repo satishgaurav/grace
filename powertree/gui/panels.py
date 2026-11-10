@@ -1,10 +1,11 @@
 """Side panels: part palette, property editor, results tables."""
 from __future__ import annotations
 
-from ..analysis import status_label
+from ..analysis import AnalysisResult, status_label, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS, Connection,
                      FieldSpec, Project, parse_curve)
+from ..reliability import compute as compute_reliability
 from .canvas import MIME
 from .qt import QtCore, QtGui, QtWidgets, Signal
 
@@ -239,6 +240,71 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         lay.addWidget(box)
         lay.addStretch(1)
         self._building = False
+
+    def show_selection(self, project: Project | None, analysis: AnalysisResult | None,
+                       block_ids: set | None) -> None:
+        """Power/reliability for an arbitrary multi-block selection (e.g. one branch of a large tree)."""
+        # no-op when there isn't a multi-selection: the sibling blockSelected/wireSelected(None) emitted
+        # alongside this already resets the panel, or a single-item selection is about to replace it
+        if project is None or not block_ids:
+            return
+        self.project, self.bid = project, None
+        self._table = None
+        old = self.takeWidget()
+        if old is not None:
+            old.deleteLater()
+        host = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(host)
+        self.setWidget(host)
+
+        box = QtWidgets.QGroupBox(f"Selection ({len(block_ids)} blocks)")
+        v = QtWidgets.QVBoxLayout(box)
+        if analysis is None:
+            msg = QtWidgets.QLabel("Run the analysis (F5) to see power/reliability for this selection.")
+            msg.setWordWrap(True)
+            v.addWidget(msg)
+        else:
+            s = subset_summary(analysis, project, block_ids)
+            lines = []
+            if s.p_in_external:
+                lines.append(f"<b>Power in</b> (from outside the selection) {s.p_in_external:.3f} W")
+            if s.p_in_internal:
+                lines.append(f"<b>Power in</b> (sources inside the selection) {s.p_in_internal:.3f} W")
+            lines.append(f"<b>Heat dissipated inside</b> {s.p_heat:.3f} W")
+            if s.p_out_external:
+                lines.append(f"<b>Power passed to outside</b> {s.p_out_external:.3f} W")
+            if s.p_load:
+                lines.append(f"<b>Load power inside</b> {s.p_load:.3f} W")
+            if s.eff is not None:
+                lines.append(f"<b>Section efficiency</b> {s.eff * 100:.1f} %")
+            lbl = QtWidgets.QLabel("<br>".join(lines))
+            lbl.setTextFormat(Qt.TextFormat.RichText)
+            lbl.setWordWrap(True)
+            v.addWidget(lbl)
+
+            rel = compute_reliability(project, analysis, block_ids=block_ids)
+            mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} y)"
+            rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
+            rel_lbl = QtWidgets.QLabel(f"<b>Subset FIT</b> {rel.fit:,.1f} &nbsp; <b>MTBF</b> {mt} &nbsp; "
+                                       f"<b>R({rel.mission_h:g} h)</b> {rm}")
+            rel_lbl.setTextFormat(Qt.TextFormat.RichText)
+            rel_lbl.setWordWrap(True)
+            v.addWidget(rel_lbl)
+
+            rows = [r for r in rel.blocks if r.included]
+            tbl = QtWidgets.QTableWidget(len(rows), 3)
+            tbl.setHorizontalHeaderLabels(["Block", "Heat [W]", "FIT"])
+            tbl.verticalHeader().setVisible(False)
+            tbl.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+            for i, r in enumerate(rows):
+                br = analysis.blocks.get(r.block_id)
+                tbl.setItem(i, 0, _ro(r.name, align_right=False))
+                tbl.setItem(i, 1, _ro(f"{br.pdiss:.3f}" if br else "-"))
+                tbl.setItem(i, 2, _ro(f"{r.fit:,.1f}"))
+            tbl.resizeColumnsToContents()
+            v.addWidget(tbl)
+        lay.addWidget(box)
+        lay.addStretch(1)
 
     def _component_box(self, b) -> QtWidgets.QGroupBox:
         box = QtWidgets.QGroupBox("Component")

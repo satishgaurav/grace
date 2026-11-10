@@ -27,6 +27,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dirty = False
         self.last_analysis = None
         self.last_rel = None
+        self._selected_ids: set | None = None
 
         self.templates = load_library()
         self.lib = by_key(self.templates)
@@ -54,6 +55,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene.moved.connect(self._mark_dirty)
         self.scene.blockSelected.connect(self._block_selected)
         self.scene.wireSelected.connect(self._wire_selected)
+        self.scene.selectionSummary.connect(self._selection_summary)
         self.scene.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
         self.props.changed.connect(self._model_changed)
         self.props.portsChanged.connect(self._ports_changed)
@@ -296,6 +298,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def _wire_selected(self, conn):
         self.props.show_connection(self.project, conn)
 
+    def _selection_summary(self, ids):
+        self._selected_ids = ids
+        self._refresh_selection_panel()
+
+    def _refresh_selection_panel(self):
+        if self._selected_ids:
+            self.props.show_selection(self.project, self.last_analysis, self._selected_ids)
+
     def _add_at_center(self, key: str):
         t = self.lib.get(key)
         if t:
@@ -314,6 +324,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.last_analysis, self.last_rel = a, rel
         self.scene.apply_results(a)
         self.results.update_results(a, rel, float(self.project.settings.get("mission_h", 8760)))
+        self._refresh_selection_panel()
         n_err = sum(1 for i in a.issues if i.severity == "error")
         self.statusBar().showMessage(
             f"Source {a.summary.p_source:.3f} W · heat in converters {a.summary.p_conv_loss:.3f} W · "

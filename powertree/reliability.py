@@ -174,7 +174,11 @@ def _group_mtbf_factor(n: int, k: int) -> float:
     return sum(1.0 / i for i in range(k, n + 1))
 
 
-def compute(project: Project, analysis: AnalysisResult | None = None) -> ReliabilityResult:
+def compute(project: Project, analysis: AnalysisResult | None = None,
+            block_ids: set[str] | None = None) -> ReliabilityResult:
+    """Reliability for the whole project, or (with ``block_ids``) just a selected subset of blocks -
+    e.g. for an on-canvas selection. A source group only forms when ALL of its member blocks are in
+    scope; a partly-selected group's included members fall back to plain series treatment."""
     st = project.settings
     mission = float(st.get("mission_h", 8760.0))
     derate = bool(st.get("thermal_derating", True))
@@ -183,6 +187,8 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> Reliabi
     rows: list[BlockReliability] = []
     notes: list[str] = []
     order = analysis.order if analysis else list(project.blocks)
+    if block_ids is not None:
+        order = [bid for bid in order if bid in block_ids]
 
     for bid in order:
         b = project.blocks[bid]
@@ -223,7 +229,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> Reliabi
     seen_ports: set[tuple[str, int]] = set()
     for c in project.connections:
         key = (c.dst, c.dst_port)
-        if key in seen_ports:
+        if key in seen_ports or c.dst not in by_id:
             continue
         seen_ports.add(key)
         conns = [cc for cc in project.connections if cc.dst == c.dst and cc.dst_port == c.dst_port]
@@ -232,6 +238,8 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> Reliabi
         mode = project.port_redundancy(c.dst, c.dst_port)
         if mode == "single":
             continue
+        if any(cc.src not in by_id for cc in conns):
+            continue  # not all redundant branches are in scope - the ones present fall back to series
         members = [by_id[cc.src] for cc in conns if by_id[cc.src].included]
         if len(members) < 2:
             continue  # not enough parts with reliability data to form a real group
