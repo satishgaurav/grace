@@ -1,22 +1,32 @@
 """Hand-calculated checks for the analysis and reliability engines."""
+
 import math
-import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from powertree.analysis import analyze, status_label, subset_summary  # noqa: E402
-from powertree.model import Project  # noqa: E402
-from powertree.reliability import arrhenius_af, compute, hypoexp_survival, k_of_n_reliability  # noqa: E402
+from powertree.analysis import analyze, status_label, subset_summary
+from powertree.model import Project
+from powertree.reliability import arrhenius_af, compute, hypoexp_survival, k_of_n_reliability
 
 
-def chain(vin=12.0, vout=3.3, eta=0.9, iq=0.0, load_a=1.0, mode="switching", dropout=0.0):
+def chain(
+    vin=12.0, vout=3.3, eta=0.9, iq=0.0, load_a=1.0, mode="switching", dropout=0.0
+):
     p = Project()
     s = p.add_block("source", "S", ports=[{"name": "V", "v": vin}])
-    r = p.add_block("regulator", "R", {"iq": iq},
-                    [{"name": "O", "vout": vout, "mode": mode, "eta": eta, "dropout": dropout}])
-    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": vout, "tol": 5, "typ": load_a, "max": load_a * 2}])
+    r = p.add_block(
+        "regulator",
+        "R",
+        {"iq": iq},
+        [{"name": "O", "vout": vout, "mode": mode, "eta": eta, "dropout": dropout}],
+    )
+    l = p.add_block(
+        "load",
+        "L",
+        ports=[
+            {"name": "VDD", "vnom": vout, "tol": 5, "typ": load_a, "max": load_a * 2}
+        ],
+    )
     p.connect(s.id, 0, r.id, 0)
     p.connect(r.id, 0, l.id, 0)
     return p, s, r, l
@@ -41,7 +51,9 @@ def test_switching_with_iq():
 
 
 def test_linear_regulator_current_passthrough():
-    p, s, r, l = chain(vin=5.0, vout=3.3, mode="linear", iq=50e-6, load_a=0.5, dropout=0.2)
+    p, s, r, l = chain(
+        vin=5.0, vout=3.3, mode="linear", iq=50e-6, load_a=0.5, dropout=0.2
+    )
     a = analyze(p)
     br = a.blocks[r.id]
     assert br.iin == pytest.approx(0.5 + 50e-6)
@@ -69,9 +81,21 @@ def test_efficiency_curve_interpolation():
 def test_cascade_current_multiplication():
     p = Project()
     s = p.add_block("source", "S", ports=[{"name": "V", "v": 12}])
-    b1 = p.add_block("regulator", "B1", {"iq": 0}, [{"name": "O", "vout": 5, "mode": "switching", "eta": 0.9}])
-    b2 = p.add_block("regulator", "B2", {"iq": 0}, [{"name": "O", "vout": 1, "mode": "switching", "eta": 0.8}])
-    l = p.add_block("load", "L", ports=[{"name": "V", "vnom": 1, "tol": 5, "typ": 2.0, "max": 2.0}])
+    b1 = p.add_block(
+        "regulator",
+        "B1",
+        {"iq": 0},
+        [{"name": "O", "vout": 5, "mode": "switching", "eta": 0.9}],
+    )
+    b2 = p.add_block(
+        "regulator",
+        "B2",
+        {"iq": 0},
+        [{"name": "O", "vout": 1, "mode": "switching", "eta": 0.8}],
+    )
+    l = p.add_block(
+        "load", "L", ports=[{"name": "V", "vnom": 1, "tol": 5, "typ": 2.0, "max": 2.0}]
+    )
     p.connect(s.id, 0, b1.id, 0)
     p.connect(b1.id, 0, b2.id, 0)
     p.connect(b2.id, 0, l.id, 0)
@@ -87,15 +111,28 @@ def test_series_switch_drop_and_constant_power_load_converge():
     p = Project()
     s = p.add_block("source", "S", ports=[{"name": "V", "v": 5.0}])
     sw = p.add_block("switch", "SW", {"vdrop": 0.0, "ron": 0.1, "iq": 0})
-    l = p.add_block("load", "L", ports=[{"name": "V", "vnom": 5, "tol": 20, "model": "power", "typ": 5.0, "max": 5.0}])
+    l = p.add_block(
+        "load",
+        "L",
+        ports=[
+            {
+                "name": "V",
+                "vnom": 5,
+                "tol": 20,
+                "model": "power",
+                "typ": 5.0,
+                "max": 5.0,
+            }
+        ],
+    )
     p.connect(s.id, 0, sw.id, 0)
     p.connect(sw.id, 0, l.id, 0)
     a = analyze(p)
     assert a.converged
     v = a.blocks[l.id].inputs[0].v
     i = a.blocks[l.id].inputs[0].i
-    assert v * i == pytest.approx(5.0)            # constant power honoured
-    assert v == pytest.approx(5.0 - 0.1 * i)      # drop consistent with current
+    assert v * i == pytest.approx(5.0)  # constant power honoured
+    assert v == pytest.approx(5.0 - 0.1 * i)  # drop consistent with current
     assert a.blocks[sw.id].pdiss == pytest.approx(i * i * 0.1)
 
 
@@ -183,7 +220,7 @@ def test_missing_data_excluded_with_note():
 
 
 def test_redundancy_two_of_three_and_1of2():
-    assert k_of_n_reliability(0.9, 2, 1) == pytest.approx(1 - 0.1 ** 2)
+    assert k_of_n_reliability(0.9, 2, 1) == pytest.approx(1 - 0.1**2)
     assert k_of_n_reliability(0.9, 3, 2) == pytest.approx(3 * 0.81 * 0.1 + 0.729)
     p, s, r, l = chain()
     r.params.update(rel_value=1000.0, ea=0.0, rel_n=2, rel_k=1)
@@ -217,7 +254,9 @@ def test_load_off_draws_nothing_idle_uses_idle_field():
 
 def test_regulator_off_skips_its_own_checks_and_blocks_downstream():
     p, s, r, l = chain(load_a=1.0)
-    r.params.update(state="off", vin_min=100.0)  # would normally fail "Vin below minimum"
+    r.params.update(
+        state="off", vin_min=100.0
+    )  # would normally fail "Vin below minimum"
     a = analyze(p)
     br = a.blocks[r.id]
     assert br.pdiss == 0.0 and br.p_iq == 0.0 and status_label(br) == "OFF"
@@ -243,7 +282,11 @@ def two_sources_into(mode, fit_a=100.0, fit_b=100.0):
     reg.params["vin_redundancy"] = mode
     p.connect(a.id, 0, reg.id, 0, priority=0)
     p.connect(b.id, 0, reg.id, 0, priority=1)
-    ld = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": 3.3, "tol": 50, "typ": 0.01, "max": 0.01}])
+    ld = p.add_block(
+        "load",
+        "L",
+        ports=[{"name": "VDD", "vnom": 3.3, "tol": 50, "typ": 0.01, "max": 0.01}],
+    )
     p.connect(reg.id, 0, ld.id, 0)
     return p, a, b, reg, ld
 
@@ -293,7 +336,9 @@ def test_source_group_reliability_formulas():
     assert rel.reliability(t) == pytest.approx(hypoexp_survival([lam, lam], t))
     assert rel.mtbf == pytest.approx(2.0 / lam, rel=1e-6)  # Erlang(2, lam) MTBF
     members = [row for row in rel.blocks if row.in_group]
-    assert len(members) == 2 and sum(row.share for row in rel.blocks) == pytest.approx(1.0)
+    assert len(members) == 2 and sum(row.share for row in rel.blocks) == pytest.approx(
+        1.0
+    )
 
     p, a, b, reg, ld = two_sources_into("hot_standby")
     rel = compute(p)
@@ -305,9 +350,26 @@ def test_source_group_reliability_formulas():
 # ------------------------------------------------------ uncontrolled sources
 def test_uncontrolled_source_follows_voltage_corner():
     p = Project()
-    s = p.add_block("source", "BUS", ports=[{"name": "28V", "regulation": "uncontrolled", "v": 28.0,
-                                             "v_min": 22.0, "v_typ": 28.0, "v_max": 38.0, "imax": 10.0}])
-    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": 28.0, "tol": 50, "typ": 1.0, "max": 1.0}])
+    s = p.add_block(
+        "source",
+        "BUS",
+        ports=[
+            {
+                "name": "28V",
+                "regulation": "uncontrolled",
+                "v": 28.0,
+                "v_min": 22.0,
+                "v_typ": 28.0,
+                "v_max": 38.0,
+                "imax": 10.0,
+            }
+        ],
+    )
+    l = p.add_block(
+        "load",
+        "L",
+        ports=[{"name": "VDD", "vnom": 28.0, "tol": 50, "typ": 1.0, "max": 1.0}],
+    )
     p.connect(s.id, 0, l.id, 0)
     for corner, expected in (("min", 22.0), ("typ", 28.0), ("max", 38.0)):
         p.settings["source_corner"] = corner
@@ -326,10 +388,25 @@ def test_controlled_source_ignores_voltage_corner():
 def fanout_tree():
     p = Project()
     src = p.add_block("source", "SRC", ports=[{"name": "5V", "v": 5.0}])
-    buck = p.add_block("regulator", "BUCK", {"iq": 0}, [{"name": "O", "vout": 3.3, "mode": "switching", "eta": 0.9}])
-    ldo = p.add_block("regulator", "LDO", {"iq": 0}, [{"name": "O", "vout": 1.8, "mode": "linear"}])
-    l1 = p.add_block("load", "L1", ports=[{"name": "VDD", "vnom": 3.3, "tol": 10, "typ": 1.0, "max": 1.0}])
-    l2 = p.add_block("load", "L2", ports=[{"name": "VDD", "vnom": 1.8, "tol": 10, "typ": 0.5, "max": 0.5}])
+    buck = p.add_block(
+        "regulator",
+        "BUCK",
+        {"iq": 0},
+        [{"name": "O", "vout": 3.3, "mode": "switching", "eta": 0.9}],
+    )
+    ldo = p.add_block(
+        "regulator", "LDO", {"iq": 0}, [{"name": "O", "vout": 1.8, "mode": "linear"}]
+    )
+    l1 = p.add_block(
+        "load",
+        "L1",
+        ports=[{"name": "VDD", "vnom": 3.3, "tol": 10, "typ": 1.0, "max": 1.0}],
+    )
+    l2 = p.add_block(
+        "load",
+        "L2",
+        ports=[{"name": "VDD", "vnom": 1.8, "tol": 10, "typ": 0.5, "max": 0.5}],
+    )
     for b in (buck, ldo, l1, l2):
         b.params.update(rel_unit="FIT", rel_value=100.0, ea=0.0)
     p.connect(src.id, 0, buck.id, 0)
@@ -343,11 +420,15 @@ def test_subset_power_summary_matches_block_results():
     p, src, buck, ldo, l1, l2 = fanout_tree()
     a = analyze(p)
     s = subset_summary(a, p, {ldo.id, l2.id})
-    assert s.p_in_external == pytest.approx(a.blocks[ldo.id].pin)  # the only edge crossing into the subset
+    assert s.p_in_external == pytest.approx(
+        a.blocks[ldo.id].pin
+    )  # the only edge crossing into the subset
     assert s.p_heat == pytest.approx(a.blocks[ldo.id].pdiss + a.blocks[l2.id].pdiss)
     assert s.p_load == pytest.approx(a.blocks[l2.id].pin)
     assert s.eff == pytest.approx(s.p_load / s.p_in_external)
-    assert s.p_in_internal == 0.0 and s.p_out_external == 0.0  # no source, no edges leaving the subset
+    assert (
+        s.p_in_internal == 0.0 and s.p_out_external == 0.0
+    )  # no source, no edges leaving the subset
 
 
 def test_subset_reliability_equals_sum_of_member_fit():
@@ -371,23 +452,38 @@ def test_subset_with_partial_redundant_group_falls_back_to_series():
     sub = compute(p, a, block_ids={b_src.id, reg.id})
     b_row = next(r for r in sub.blocks if r.block_id == b_src.id)
     assert not b_row.in_group
-    assert sub.fit == pytest.approx(b_row.fit)  # treated as plain series, not as a redundant pair
+    assert sub.fit == pytest.approx(
+        b_row.fit
+    )  # treated as plain series, not as a redundant pair
 
 
 def test_remove_port_reindexes_connections():
     p = Project()
     s = p.add_block("source", "S", ports=[{"name": "V", "v": 12}])
-    r = p.add_block("regulator", "R", {"iq": 0}, [
-        {"name": "A", "vout": 5, "mode": "switching", "eta": 0.9},
-        {"name": "B", "vout": 3, "mode": "switching", "eta": 0.9},
-        {"name": "C", "vout": 1, "mode": "switching", "eta": 0.9}])
-    l1 = p.add_block("load", "L1", ports=[{"name": "x", "vnom": 3, "tol": 5, "typ": 0.1, "max": 0.1}])
-    l2 = p.add_block("load", "L2", ports=[{"name": "x", "vnom": 1, "tol": 5, "typ": 0.1, "max": 0.1}])
+    r = p.add_block(
+        "regulator",
+        "R",
+        {"iq": 0},
+        [
+            {"name": "A", "vout": 5, "mode": "switching", "eta": 0.9},
+            {"name": "B", "vout": 3, "mode": "switching", "eta": 0.9},
+            {"name": "C", "vout": 1, "mode": "switching", "eta": 0.9},
+        ],
+    )
+    l1 = p.add_block(
+        "load", "L1", ports=[{"name": "x", "vnom": 3, "tol": 5, "typ": 0.1, "max": 0.1}]
+    )
+    l2 = p.add_block(
+        "load", "L2", ports=[{"name": "x", "vnom": 1, "tol": 5, "typ": 0.1, "max": 0.1}]
+    )
     p.connect(s.id, 0, r.id, 0)
     p.connect(r.id, 1, l1.id, 0)
     p.connect(r.id, 2, l2.id, 0)
     p.remove_port(r.id, 0)  # drop 'A': B becomes port 0, C port 1
-    assert {(c.src_port, c.dst) for c in p.connections if c.src == r.id} == {(0, l1.id), (1, l2.id)}
+    assert {(c.src_port, c.dst) for c in p.connections if c.src == r.id} == {
+        (0, l1.id),
+        (1, l2.id),
+    }
     a = analyze(p)
     assert a.blocks[l1.id].inputs[0].v == pytest.approx(3.0)
     assert a.blocks[l2.id].inputs[0].v == pytest.approx(1.0)
