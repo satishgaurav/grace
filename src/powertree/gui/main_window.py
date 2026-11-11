@@ -160,6 +160,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _build_actions(self):
         mb = self.menuBar()
+        mb.setNativeMenuBar(False)  # keep the menu bar inside the window (some window managers /
+                                    # fullscreen-only setups don't reliably surface the native one)
         f = mb.addMenu("&File")
         for text, slot, sc in [
             ("&New", self.new_project, "Ctrl+N"), ("&Open…", self.open_dialog, "Ctrl+O"),

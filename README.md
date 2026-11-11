@@ -28,6 +28,9 @@ uv run pytest tests                        # engine tests (no Qt needed)
   R(mission), per-block breakdown) on the right, without needing a separate project. A redundant source pair
   only gets its standby/shared MTBF benefit when *both* members are in the selection; otherwise each is
   treated as a plain series part (noted in the full project's Limits).
+* **Reorder a block's rails/outputs**: select the block, then "↑ Move up"/"↓ Move down" in its ports table
+  (next to Add/Remove) swaps the selected rail with its neighbor - existing wires follow the rail they were
+  attached to, nothing gets rewired.
 * Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
   (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
   MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy

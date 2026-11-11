@@ -382,10 +382,18 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("+ Add")
         rem = QtWidgets.QPushButton("− Remove selected")
+        up = QtWidgets.QPushButton("↑ Move up")
+        down = QtWidgets.QPushButton("↓ Move down")
+        up.setToolTip("Reorder this rail - wiring follows it, nothing is rewired.")
+        down.setToolTip("Reorder this rail - wiring follows it, nothing is rewired.")
         add.clicked.connect(lambda: self._add_port(b))
         rem.clicked.connect(lambda: self._remove_port(b))
+        up.clicked.connect(lambda: self._move_port(b, -1))
+        down.clicked.connect(lambda: self._move_port(b, 1))
         row.addWidget(add)
         row.addWidget(rem)
+        row.addWidget(up)
+        row.addWidget(down)
         v.addLayout(row)
         return box
 
@@ -455,6 +463,20 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         self.project.set_ports(b.id, b.ports)
         self.portsChanged.emit(b.id)
         self.show_block(self.project, b.id)
+
+    def _move_port(self, b, delta: int) -> None:
+        if self._table is None:
+            return
+        rows = sorted({i.row() for i in self._table.selectedIndexes()})
+        idx = rows[0] if len(rows) == 1 else self._table.currentRow()
+        if idx < 0:
+            return
+        self.project.move_port(b.id, idx, delta)
+        self.portsChanged.emit(b.id)
+        self.show_block(self.project, b.id)
+        new_row = max(0, min(len(b.ports) - 1, idx + delta))
+        if self._table is not None:
+            self._table.selectRow(new_row)
 
     def _remove_port(self, b) -> None:
         if self._table is None:

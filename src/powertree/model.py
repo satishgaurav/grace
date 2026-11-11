@@ -330,6 +330,30 @@ class Project:
             new.append(c)
         self.connections = new
 
+    def move_port(self, bid: str, idx: int, delta: int) -> None:
+        """Swap port ``idx`` with its neighbor (delta=-1 up, +1 down); wires follow the same
+        named port (re-indexed), so this only reorders how the block displays/lists its rails."""
+        b = self.blocks[bid]
+        j = idx + delta
+        if not (0 <= idx < len(b.ports)) or not (0 <= j < len(b.ports)):
+            return
+        b.ports[idx], b.ports[j] = b.ports[j], b.ports[idx]
+        out_side = b.kind in ("source", "regulator")
+        new = []
+        for c in self.connections:
+            if out_side and c.src == bid:
+                if c.src_port == idx:
+                    c = replace(c, src_port=j)
+                elif c.src_port == j:
+                    c = replace(c, src_port=idx)
+            elif b.kind == "load" and c.dst == bid:
+                if c.dst_port == idx:
+                    c = replace(c, dst_port=j)
+                elif c.dst_port == j:
+                    c = replace(c, dst_port=idx)
+            new.append(c)
+        self.connections = new
+
     # -- connections ---------------------------------------------------------
     def _reaches(self, start: str, target: str) -> bool:
         seen, stack = set(), [start]

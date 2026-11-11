@@ -572,3 +572,33 @@ def test_remove_port_reindexes_connections():
     assert [(c.src_port, c.dst) for c in p.connections if c.src == r.id] == [(0, l2.id)]
     with pytest.raises(ValueError):
         p.remove_port(r.id, 0)  # last port stays
+
+
+def test_move_port_reorders_but_keeps_wiring():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "V", "v": 12}])
+    r = p.add_block(
+        "regulator",
+        "R",
+        {"iq": 0},
+        [
+            {"name": "A", "vout": 5, "mode": "switching", "eta": 0.9},
+            {"name": "B", "vout": 3, "mode": "switching", "eta": 0.9},
+            {"name": "C", "vout": 1, "mode": "switching", "eta": 0.9},
+        ],
+    )
+    lb = p.add_block("load", "LB", ports=[{"name": "x", "vnom": 3, "tol": 5, "typ": 0.1, "max": 0.1}])
+    lc = p.add_block("load", "LC", ports=[{"name": "x", "vnom": 1, "tol": 5, "typ": 0.1, "max": 0.1}])
+    p.connect(s.id, 0, r.id, 0)
+    p.connect(r.id, 1, lb.id, 0)  # B -> LB
+    p.connect(r.id, 2, lc.id, 0)  # C -> LC
+
+    p.move_port(r.id, 1, -1)  # move 'B' up above 'A'
+    assert [port["name"] for port in r.ports] == ["B", "A", "C"]
+    wires = {c.dst: c.src_port for c in p.connections if c.src == r.id}
+    assert r.ports[wires[lb.id]]["name"] == "B"  # LB's wire followed B to its new index
+    assert r.ports[wires[lc.id]]["name"] == "C"  # C didn't move, its wire is untouched
+
+    # out-of-range moves (top/bottom boundary) are a no-op, not an error
+    p.move_port(r.id, 0, -1)
+    assert [port["name"] for port in r.ports] == ["B", "A", "C"]
