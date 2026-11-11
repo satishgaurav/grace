@@ -5,7 +5,7 @@ import copy
 import math
 
 from ..library import Template, instantiate
-from ..model import Connection, Project
+from ..model import STATE_FIELDS, Connection, Project
 from .qt import QtCore, QtGui, QtWidgets, Signal
 
 Qt = QtCore.Qt
@@ -360,6 +360,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
         self._loading = False
         self._clipboard: dict | None = None
         self._paste_count = 0
+        self._clip_props: dict | None = None  # {"kind": str, "params": dict} - see copy/paste_properties
         self.setSceneRect(-2000, -1500, 5000, 3500)
         self.selectionChanged.connect(self._on_selection)
 
@@ -483,6 +484,47 @@ class PowerScene(QtWidgets.QGraphicsScene):
         for bid in new_ids:
             self.block_items[bid].setSelected(True)
         self.modelChanged.emit()
+
+    def copy_block_properties(self) -> None:
+        """Snapshot the (single) selected block's component/electrical/reliability settings -
+        everything except its State and its ports/rails - for pasting onto other blocks of the
+        same kind that use the same physical part."""
+        blocks = [i.block for i in self.selectedItems() if isinstance(i, BlockItem)]
+        if len(blocks) != 1:
+            self.message.emit("Select exactly one block to copy its properties from.")
+            return
+        b = blocks[0]
+        state_keys = {f.key for f in STATE_FIELDS}
+        self._clip_props = {"kind": b.kind, "params": {k: v for k, v in b.params.items() if k not in state_keys}}
+        self.message.emit(f"Copied {b.name}'s properties - select target block(s) and Paste properties.")
+
+    def can_paste_properties(self) -> bool:
+        return bool(self._clip_props)
+
+    def paste_block_properties(self) -> None:
+        """Apply the copied component/electrical/reliability settings onto every selected block
+        of the same kind (each block's own name, position, ports/rails, State and wiring are
+        left untouched)."""
+        if not self.can_paste_properties():
+            return
+        targets = [i.block for i in self.selectedItems() if isinstance(i, BlockItem)]
+        if not targets:
+            return
+        kind, params = self._clip_props["kind"], self._clip_props["params"]
+        applied = 0
+        for b in targets:
+            if b.kind != kind:
+                continue
+            b.params.update(copy.deepcopy(params))
+            applied += 1
+        if applied:
+            self.sync()
+            self.modelChanged.emit()
+        skipped = len(targets) - applied
+        if skipped:
+            self.message.emit(f"Pasted properties onto {applied} block(s); skipped {skipped} of a different kind.")
+        else:
+            self.message.emit(f"Pasted properties onto {applied} block(s).")
 
     def _on_selection(self) -> None:
         if self._loading:

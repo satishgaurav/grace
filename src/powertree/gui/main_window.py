@@ -182,6 +182,9 @@ class MainWindow(QtWidgets.QMainWindow):
         e.addAction(self._act("&Copy (Ctrl+C)", self.scene.copy_selected, None))
         e.addAction(self._act("&Paste (Ctrl+V)", self.scene.paste, None))
         e.addAction(self._act("Delete selected", self.scene.delete_selected, None))
+        e.addSeparator()
+        e.addAction(self._act("Copy &properties", self._copy_block_properties, None))
+        e.addAction(self._act("Paste p&roperties", self._paste_block_properties, None))
         a = mb.addMenu("&Analysis")
         a.addAction(self._act("&Run now", self.run_analysis, "F5"))
         v = mb.addMenu("&View")
@@ -405,6 +408,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def _refresh_selection_panel(self):
         if self._selected_ids:
             self.props.show_selection(self.project, self.last_analysis, self._selected_ids)
+
+    def _copy_block_properties(self):
+        self.scene.copy_block_properties()
+
+    def _paste_block_properties(self):
+        self.scene.paste_block_properties()
+        if self.props.bid in self.project.blocks:
+            self.props.show_block(self.project, self.props.bid)  # refresh if showing a pasted-onto block
 
     def _add_at_center(self, key: str):
         t = self.lib.get(key)

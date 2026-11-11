@@ -1,6 +1,8 @@
 """Side panels: part palette, property editor, results tables."""
 from __future__ import annotations
 
+from collections import Counter
+
 from ..analysis import AnalysisResult, status_label, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS, Connection,
@@ -369,7 +371,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         tbl = QtWidgets.QTableWidget(len(b.ports), len(specs))
         self._table = tbl
         tbl.setHorizontalHeaderLabels([_label(s) for s in specs])
-        tbl.verticalHeader().setVisible(False)
+        tbl.verticalHeader().setVisible(True)  # serial number (1, 2, 3, ...) per rail
         tbl.setMinimumHeight(130)
         tbl.horizontalHeader().setStretchLastSection(True)
         for r, port in enumerate(b.ports):
@@ -378,6 +380,14 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         tbl.resizeColumnsToContents()
         tbl.itemChanged.connect(lambda item: self._cell_edited(b, specs, item))
         v.addWidget(tbl)
+
+        groups = Counter(str(p.get("group", "")).strip() for p in b.ports if str(p.get("group", "")).strip())
+        if groups:
+            text = ", ".join(f"{name} ({n} rail{'s' if n != 1 else ''})" for name, n in groups.items())
+            summary = QtWidgets.QLabel(f"Groups: {text}")
+            summary.setWordWrap(True)
+            summary.setStyleSheet("color: #4b5563;")
+            v.addWidget(summary)
 
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("+ Add")

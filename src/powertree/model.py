@@ -113,6 +113,9 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
 PORT_FIELDS: dict[str, list[FieldSpec]] = {
     "source": [
         FieldSpec("name", "Name", "str", "VOUT"),
+        FieldSpec("group", "Group", "str", "",
+                  tip="Optional - tag related rails with the same name; a summary below the table "
+                      "shows each group's rail count."),
         FieldSpec("regulation", "Regulation", "choice", "controlled", choices=("controlled", "uncontrolled"),
                   tip="Controlled: always outputs Voltage. Uncontrolled: an unregulated bus - outputs Min/Typ/Max "
                       "depending on the toolbar's Source voltage corner (e.g. a 28 V bus specified 22-38 V)."),
@@ -124,6 +127,9 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
     ],
     "regulator": [
         FieldSpec("name", "Output", "str", "VOUT"),
+        FieldSpec("group", "Group", "str", "",
+                  tip="Optional - tag related rails with the same name; a summary below the table "
+                      "shows each group's rail count."),
         FieldSpec("vout", "Vout", "float", 3.3, "V", 1.0, 0, 1000, 3),
         FieldSpec("mode", "Type", "choice", "switching", choices=("switching", "linear")),
         FieldSpec("eta", "Efficiency", "float", 0.90, "", 1.0, 0.01, 1.0, 3,
@@ -135,6 +141,9 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
     ],
     "load": [
         FieldSpec("name", "Rail", "str", "VDD"),
+        FieldSpec("group", "Group", "str", "",
+                  tip="Optional - tag related rails with the same name; a summary below the table "
+                      "shows each group's rail count."),
         FieldSpec("vnom", "Vnom", "float", 3.3, "V", 1.0, 0, 1000, 3),
         FieldSpec("tol", "Tol ±%", "float", 5.0, "%", 1.0, 0, 100, 1),
         FieldSpec("model", "Model", "choice", "current", choices=("current", "power"),
