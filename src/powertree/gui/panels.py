@@ -5,9 +5,9 @@ from collections import Counter
 
 from ..analysis import AnalysisResult, status_label, subset_summary
 from ..library import Template
-from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS, Connection,
-                     FieldSpec, Project, parse_curve)
-from ..reliability import compute as compute_reliability
+from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PART_REL_KEYS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS,
+                     Connection, FieldSpec, Project, parse_curve)
+from ..reliability import compute as compute_reliability, fmt_fit
 from .canvas import MIME
 from .qt import QtCore, QtGui, QtWidgets, Signal  # noqa: F401 - imported first so matplotlib picks the same Qt binding
 
@@ -130,7 +130,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             w.setToolTip(spec.tip)
         return w
 
-    def _group(self, title: str, specs, store: dict) -> QtWidgets.QGroupBox:
+    def _group(self, title: str, specs, store: dict, after=None) -> QtWidgets.QGroupBox:
         box = QtWidgets.QGroupBox(title)
         form = QtWidgets.QFormLayout(box)
         for spec in specs:
@@ -138,6 +138,8 @@ class PropertiesPanel(QtWidgets.QScrollArea):
                 if self._building:
                     return
                 store[key] = v
+                if after is not None:
+                    after(key)
                 self.changed.emit()
             form.addRow(_label(spec), self._editor(spec, store.get(spec.key, spec.default), setter))
         return box
@@ -196,9 +198,38 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             lay.addWidget(self._group("Electrical / thermal", specs, b.params))
         if PORT_FIELDS[b.kind]:
             lay.addWidget(self._ports_box(b))
-        lay.addWidget(self._group("Reliability", RELIABILITY_FIELDS, b.params))
+        lay.addWidget(self._reliability_box(project, b))
         lay.addStretch(1)
         self._building = False
+
+    def _refresh_later(self) -> None:
+        """Rebuild the panel for the current block once the signal that asked for it has returned."""
+        project, bid = self.project, self.bid
+        QtCore.QTimer.singleShot(0, lambda: self.show_block(project, bid) if self.bid == bid else None)
+
+    def _reliability_box(self, project: Project, b) -> QtWidgets.QGroupBox:
+        def after(key):
+            if key in PART_REL_KEYS:
+                project.push_part_reliability(b.id)  # same part number = same datasheet figures
+            elif key == "rel_own":
+                project.link_part_reliability(b.id)
+                self._refresh_later()
+        box = self._group("Reliability", RELIABILITY_FIELDS, b.params, after)
+        mpn = str(b.get("mpn", "")).strip()
+        if mpn:
+            n = len(project.part_peers(b.id))
+            if b.get("rel_own", False):
+                text = f"Own reliability data - not shared with other {mpn} blocks."
+            elif n:
+                text = f"MTBF/FIT data is shared with {n} other {mpn} block(s) - edits here update them too."
+            else:
+                text = ""
+            if text:
+                hint = QtWidgets.QLabel(text)
+                hint.setWordWrap(True)
+                hint.setStyleSheet("color: gray;")
+                box.layout().insertRow(0, hint)
+        return box
 
     def show_connection(self, project: Project | None, conn: Connection | None) -> None:
         # no-op when nothing is selected: the sibling blockSelected(None) emitted alongside this
@@ -309,7 +340,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             rel = compute_reliability(project, analysis, block_ids=block_ids)
             mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} y)"
             rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
-            rel_lbl = QtWidgets.QLabel(f"<b>Subset FIT</b> {rel.fit:,.1f} &nbsp; <b>MTBF</b> {mt} &nbsp; "
+            rel_lbl = QtWidgets.QLabel(f"<b>Subset FIT</b> {fmt_fit(rel.fit)} &nbsp; <b>MTBF</b> {mt} &nbsp; "
                                        f"<b>R({rel.mission_h:g} h)</b> {rm}")
             rel_lbl.setTextFormat(Qt.TextFormat.RichText)
             rel_lbl.setWordWrap(True)
@@ -324,7 +355,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
                 br = analysis.blocks.get(r.block_id)
                 tbl.setItem(i, 0, _ro(r.name, align_right=False))
                 tbl.setItem(i, 1, _ro(f"{br.pdiss:.3f}" if br else "-"))
-                tbl.setItem(i, 2, _ro(f"{r.fit:,.1f}"))
+                tbl.setItem(i, 2, _ro(fmt_fit(r.fit)))
             tbl.resizeColumnsToContents()
             v.addWidget(tbl)
         lay.addWidget(box)
@@ -357,9 +388,12 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         form = QtWidgets.QFormLayout(box)
         for spec in COMPONENT_FIELDS:
             def setter(v, key=spec.key):
-                if self._building:
+                if self._building or b.params.get(key) == v:
                     return
                 b.params[key] = v
+                if key == "mpn" and self.project is not None:
+                    self.project.link_part_reliability(b.id)  # pick up (or share) the part's MTBF/FIT data
+                    self._refresh_later()
                 self.changed.emit()
             editor = self._editor(spec, b.params.get(spec.key, spec.default), setter)
             if spec.key == "datasheet_url":
@@ -718,14 +752,14 @@ class ResultsPanel(QtWidgets.QTabWidget):
         # reliability
         mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} years)"
         rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
-        self.r_sum.setText(f"<b>System MTBF</b> {mt} &nbsp;|&nbsp; <b>{rel.fit:,.0f} FIT</b> &nbsp;|&nbsp; "
+        self.r_sum.setText(f"<b>System MTBF</b> {mt} &nbsp;|&nbsp; <b>{fmt_fit(rel.fit)} FIT</b> &nbsp;|&nbsp; "
                            f"<b>R({mission_h:g} h)</b> = {rm}")
         rows = sorted(rel.blocks, key=lambda x: (not x.included, -x.lam_eq))
         t = self.r_tbl
         t.setRowCount(len(rows))
         for row, b in enumerate(rows):
             if b.included:
-                cells = [b.name, f"{b.fit:,.1f}", f"{b.mtbf:,.0f}", f"{b.tj:.1f}", f"{b.af:.2f}",
+                cells = [b.name, fmt_fit(b.fit), f"{b.mtbf:,.0f}", f"{b.tj:.1f}", f"{b.af:.2f}",
                          f"{b.share * 100:.1f} %", b.note]
             else:
                 cells = [b.name, "–", "–", "–", "–", "–", b.note]

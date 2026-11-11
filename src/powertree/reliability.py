@@ -2,8 +2,8 @@
 
 Model
 -----
-* Constant failure rate per part: lambda = 1/MTBF or FIT * 1e-9 (per hour), valid
-  at the part's reference temperature ``t_ref``.
+* Constant failure rate per part: lambda = 1/MTBF (hours or Mh) or FIT * 1e-9 (per hour),
+  valid at the part's reference temperature ``t_ref``.
 * Optional Arrhenius thermal acceleration using the junction temperature found
   by the power analysis:  AF = exp(Ea/k * (1/Tref - 1/Tj)),  lambda_use = lambda * AF.
 * Parts are in series (any failure = system failure) - the usual parts-count
@@ -27,6 +27,12 @@ from .model import Project
 
 K_BOLTZMANN_EV = 8.617333262e-5
 FIT_TO_PER_HOUR = 1e-9
+MTBF_UNIT_HOURS = {"MTBF (h)": 1.0, "MTBF (Mh)": 1e6}
+
+
+def fmt_fit(fit: float) -> str:
+    """FIT for display: one decimal normally, 3 significant figures below 1 (life-test data is often < 1 FIT)."""
+    return f"{fit:,.1f}" if fit >= 1.0 or fit <= 0.0 else f"{fit:.3g}"
 
 
 @dataclass
@@ -154,10 +160,12 @@ def arrhenius_af(ea: float, t_ref_c: float, tj_c: float) -> float:
 
 
 def base_rate(rel_unit: str, value: float) -> float:
-    """Failure rate per hour from an MTBF (hours) or FIT figure."""
+    """Failure rate per hour from an MTBF (hours or Mh) or FIT figure."""
     if value <= 0:
         return 0.0
-    return 1.0 / value if rel_unit.startswith("MTBF") else value * FIT_TO_PER_HOUR
+    if rel_unit.startswith("MTBF"):
+        return 1.0 / (value * MTBF_UNIT_HOURS.get(rel_unit, 1.0))
+    return value * FIT_TO_PER_HOUR
 
 
 def k_of_n_reliability(r: float, n: int, k: int) -> float:

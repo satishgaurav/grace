@@ -6,7 +6,7 @@ import sys
 
 from .analysis import analyze, status_label
 from .model import Project
-from .reliability import compute
+from .reliability import compute, fmt_fit
 
 
 def fmt_mtbf(h: float | None) -> str:
@@ -40,10 +40,10 @@ def report(project: Project) -> str:
     out.append("")
     out.append(f"{'Block':<14}{'FIT':>10}{'Tj[C]':>8}{'AF':>7}{'Share':>8}   Note")
     for r in sorted((r for r in rel.blocks if r.included), key=lambda r: -r.lam_eq):
-        out.append(f"{r.name:<14}{r.fit:>10.1f}{r.tj:>8.1f}{r.af:>7.2f}{r.share * 100:>7.1f}%   {r.note}")
+        out.append(f"{r.name:<14}{fmt_fit(r.fit):>10}{r.tj:>8.1f}{r.af:>7.2f}{r.share * 100:>7.1f}%   {r.note}")
     out.append("")
     rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f}%"
-    out.append(f"System: {rel.fit:.1f} FIT | MTBF {fmt_mtbf(rel.mtbf)} | "
+    out.append(f"System: {fmt_fit(rel.fit)} FIT | MTBF {fmt_mtbf(rel.mtbf)} | "
                f"R({project.settings['mission_h']:g} h) = {rm}")
     if a.issues or rel.notes:
         out.append("")

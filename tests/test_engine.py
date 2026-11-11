@@ -6,7 +6,8 @@ import pytest
 
 from powertree.analysis import analyze, status_label, subset_summary
 from powertree.model import Project
-from powertree.reliability import arrhenius_af, compute, hypoexp_survival, k_of_n_reliability
+from powertree.reliability import (arrhenius_af, base_rate, compute, fmt_fit, hypoexp_survival,
+                                   k_of_n_reliability)
 
 
 def chain(
@@ -191,6 +192,20 @@ def test_series_mtbf_and_fit_mix():
     assert rel.r_mission == pytest.approx(math.exp(-lam * 8760))
     assert sum(b.share for b in rel.blocks) == pytest.approx(1.0)
     assert not [b for b in rel.blocks if b.kind == "source" and b.included]
+
+
+def test_mtbf_megahours_unit():
+    assert base_rate("MTBF (Mh)", 12.2) == pytest.approx(1 / 12.2e6)
+    assert base_rate("MTBF (Mh)", 12.2) == pytest.approx(base_rate("MTBF (h)", 12.2e6))
+    assert base_rate("FIT", 0.24) == pytest.approx(0.24e-9)
+
+
+def test_fmt_fit_keeps_sub_unity_precision():
+    assert fmt_fit(0.24) == "0.24"
+    assert fmt_fit(0.1) == "0.1"
+    assert fmt_fit(81.97) == "82.0"
+    assert fmt_fit(1234.56) == "1,234.6"
+    assert fmt_fit(0.0) == "0.0"
 
 
 def test_arrhenius_factor():
@@ -671,3 +686,29 @@ def test_move_port_reorders_but_keeps_wiring():
     # out-of-range moves (top/bottom boundary) are a no-op, not an error
     p.move_port(r.id, 0, -1)
     assert [port["name"] for port in r.ports] == ["B", "A", "C"]
+
+
+def test_same_part_number_shares_reliability_data():
+    p = Project()
+    a = p.add_block("regulator", "A", {"mpn": "LT3033"})
+    b = p.add_block("regulator", "B", {"mpn": " lt3033 "})
+    own = p.add_block("regulator", "OWN", {"mpn": "LT3033", "rel_own": True, "rel_value": 5.0})
+    other = p.add_block("regulator", "OTHER", {"mpn": "LT3045"})
+    blank = p.add_block("regulator", "BLANK")
+    a.params.update(rel_unit="FIT", rel_value=0.24, t_ref=55.0, ea=0.7, rel_source="90% CL", rel_n=2)
+    assert p.push_part_reliability(a.id) == 1
+    assert (b.get("rel_unit"), b.get("rel_value"), b.get("t_ref"), b.get("rel_source")) == ("FIT", 0.24, 55.0, "90% CL")
+    assert b.get("rel_n") == 1  # redundancy belongs to the block, not the part
+    assert own.get("rel_value") == 5.0 and other.get("rel_value") == 0.0 and blank.get("rel_value") == 0.0
+    assert p.push_part_reliability(own.id) == 0 and p.push_part_reliability(blank.id) == 0
+    assert b.get("rel_value") == 0.24
+
+    # a block newly given the part number adopts the existing data; clearing an override does too
+    blank.params["mpn"] = "LT3033"
+    assert p.link_part_reliability(blank.id) == 1 and blank.get("rel_value") == 0.24
+    own.params["rel_own"] = False
+    assert p.link_part_reliability(own.id) == 1 and own.get("rel_value") == 0.24
+
+    # no peer has data yet: the block's own data is shared out instead
+    c = p.add_block("regulator", "C", {"mpn": "LT3045", "rel_value": 1e6})
+    assert p.link_part_reliability(c.id) == 1 and other.get("rel_value") == 1e6

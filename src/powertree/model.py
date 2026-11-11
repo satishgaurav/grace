@@ -60,17 +60,29 @@ RELIABILITY_FIELDS = [
     FieldSpec("in_rel", "Include in reliability", "bool", True,
               tip="Untick for parts outside the system boundary (e.g. the external supply)."),
     FieldSpec("rel_unit", "Data given as", "choice", "MTBF (h)",
-              choices=("MTBF (h)", "FIT"), tip="FIT = failures per 1e9 device-hours."),
-    FieldSpec("rel_value", "MTBF / FIT value", "float", 0.0, "", 1.0, 0.0, 1e13, 2,
+              choices=("MTBF (h)", "MTBF (Mh)", "FIT"),
+              tip="FIT = failures per 1e9 device-hours. Mh = 1e6 hours (datasheet 'MHr')."),
+    FieldSpec("rel_value", "MTBF / FIT value", "float", 0.0, "", 1.0, 0.0, 1e13, 3,
               tip="0 = no data (part is excluded and a warning is raised)."),
+    FieldSpec("rel_source", "Data source / conditions", "str", "",
+              tip="Free-text note for traceability, e.g. '60% CL life test' or 'MIL-HDBK-217F SF, Tcase'. "
+                  "Not used in the calculation."),
     FieldSpec("t_ref", "Reference temperature", "float", 25.0, "degC", 1.0, -100, 300, 1,
-              tip="Junction temperature at which the MTBF/FIT figure is valid."),
+              tip="Junction or case temperature the MTBF/FIT figure is quoted at - vendor data is usually "
+                  "at 55 degC, not 25. For a figure quoted at Tcase, enter the case-to-ambient thermal "
+                  "resistance as θJA so the computed temperature is the case temperature."),
     FieldSpec("ea", "Activation energy Ea", "float", 0.7, "eV", 1.0, 0.0, 3.0, 2,
               tip="Arrhenius acceleration factor. 0 disables thermal derating for this part."),
+    FieldSpec("rel_own", "Override shared part data", "bool", False,
+              tip="Blocks with the same Part number share the reliability data above: editing it on one "
+                  "updates them all. Tick to give this block its own values instead."),
     FieldSpec("rel_n", "Redundancy: units installed (n)", "int", 1, "", 1.0, 1, 100, 0),
     FieldSpec("rel_k", "Redundancy: units required (k)", "int", 1, "", 1.0, 1, 100, 0,
               tip="k-of-n identical units; system works while >= k units work."),
 ]
+
+# datasheet figures that belong to the part (not the block), so blocks with the same Part number share them
+PART_REL_KEYS = ("rel_unit", "rel_value", "rel_source", "t_ref", "ea")
 
 THERMAL_FIELDS = [
     FieldSpec("theta_ja", "Thermal resistance θJA", "float", 30.0, "degC/W", 1.0, 0, 1000, 2,
@@ -309,6 +321,41 @@ class Project:
     def remove_block(self, bid: str) -> None:
         self.blocks.pop(bid)
         self.connections = [c for c in self.connections if c.src != bid and c.dst != bid]
+
+    # -- reliability data shared by blocks with the same part number ----------
+    def part_peers(self, bid: str) -> list[Block]:
+        """Other blocks with the same (non-empty) Part number that haven't opted out via ``rel_own``."""
+        mpn = str(self.blocks[bid].get("mpn", "")).strip().casefold()
+        if not mpn:
+            return []
+        return [b for b in self.blocks.values()
+                if b.id != bid and not b.get("rel_own", False)
+                and str(b.get("mpn", "")).strip().casefold() == mpn]
+
+    def push_part_reliability(self, bid: str) -> int:
+        """Copy this block's part-level reliability data onto its peers; returns how many were updated."""
+        b = self.blocks[bid]
+        if b.get("rel_own", False):
+            return 0
+        peers = self.part_peers(bid)
+        for p in peers:
+            for key in PART_REL_KEYS:
+                p.params[key] = b.get(key)
+        return len(peers)
+
+    def link_part_reliability(self, bid: str) -> int:
+        """Bring a block into line with its peers after its Part number changed (or its override was
+        cleared): adopt the peers' data if they have any, otherwise share this block's with them.
+        Returns the number of blocks changed."""
+        b = self.blocks[bid]
+        if b.get("rel_own", False):
+            return 0
+        donor = next((p for p in self.part_peers(bid) if float(p.get("rel_value", 0.0)) > 0), None)
+        if donor is None:
+            return self.push_part_reliability(bid) if float(b.get("rel_value", 0.0)) > 0 else 0
+        for key in PART_REL_KEYS:
+            b.params[key] = donor.get(key)
+        return 1
 
     def set_ports(self, bid: str, ports: list[dict]) -> None:
         """Replace a block's port list, dropping connections to ports that vanished."""

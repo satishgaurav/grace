@@ -43,9 +43,13 @@ uv run pytest tests                        # engine tests (no Qt needed)
   electrical/thermal settings and reliability data (not State, name, position or ports/rails/wiring) onto
   every selected target. For the same physical part used in several already-wired places, this avoids
   deleting and re-wiring a duplicate just to match its settings.
+* **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
+  unit, data source, reference temperature and Ea - edit them on one block and every other block with that
+  part number follows; a block that is given an existing part number picks the data up. Tick *Override shared
+  part data* on a block to give it its own values. Redundancy (k-of-n) and *Include in reliability* stay per block.
 * Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
   (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
-  MTBF/FIT, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
+  MTBF (h or Mh)/FIT with its reference temperature and a free-text data-source note, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
   mode. A source can also be **controlled** (fixed Voltage) or **uncontrolled**, an unregulated bus given as a
   Min/Typ/Max range (e.g. a 28 V bus specified 22-38 V) - see the toolbar. If the project has any **system
   states** defined (below), a "Per-state overrides" box lets this block use a different On/Idle/Off for each
@@ -79,7 +83,7 @@ stage above and a source to the stage below.
 | Series switch | `Vout = Vin - Vdrop - I*Ron` (or `Vin + Vdrop + I*Ron` on a negative rail) |
 | Heat / passed | `Pdiss = Pin - Pout`; loads: all of `Pin` is heat |
 | Tj | `Tamb + Pdiss * theta_JA` |
-| Reliability | lambda = 1/MTBF or FIT*1e-9; `AF = exp(Ea/k * (1/Tref - 1/Tj))`; series sum; k-of-n groups; loads' quantity |
+| Reliability | lambda = 1/MTBF (h or Mh) or FIT*1e-9; `AF = exp(Ea/k * (1/Tref - 1/Tj))`; series sum; k-of-n groups; loads' quantity |
 
 **Negative-voltage rails** (inverting charge pumps, negative LDOs like the LT3094, negative load
 rails) are supported directly - just enter a negative Voltage/Vout/Vnom. A regulator's own output
