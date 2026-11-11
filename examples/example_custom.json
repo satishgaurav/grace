@@ -1,0 +1,2829 @@
+{
+  "version": 1,
+  "settings": {
+    "ambient_c": 25.0,
+    "scenario": "typ",
+    "source_corner": "min",
+    "mission_h": 8760.0,
+    "thermal_derating": true,
+    "active_system_state": "IMGAING"
+  },
+  "system_states": [
+    "IMGAING",
+    "DATA TRANSFER"
+  ],
+  "blocks": [
+    {
+      "id": "b14d37b0",
+      "kind": "source",
+      "name": "24V_IN",
+      "x": -1840.6630061078295,
+      "y": -838.9270119391551,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "in_rel": false,
+        "rel_unit": "MTBF (h)",
+        "rel_value": null,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "12V",
+          "group": "",
+          "regulation": "controlled",
+          "v": 12.0,
+          "v_min": 12.0,
+          "v_typ": 12.0,
+          "v_max": 12.0,
+          "imax": 5.0
+        }
+      ]
+    },
+    {
+      "id": "421b80f9",
+      "kind": "regulator",
+      "name": "BUCK",
+      "x": -1336.8752983710042,
+      "y": -619.6076159692527,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "cold_standby",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 5.0,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "940dc27c",
+      "kind": "load",
+      "name": "Sensor",
+      "x": 1844.3119243524857,
+      "y": -823.2352327147264,
+      "scale": 3.0,
+      "state_overrides": {
+        "IMGAING": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 12.0,
+        "tj_max": 100.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 150.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VDD_TX",
+          "group": "",
+          "vnom": 2.15,
+          "tol": 3,
+          "model": "current",
+          "typ": 1.131,
+          "max": 3.0,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDD",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.856,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDA_1V8",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.357,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDQ_1V8",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_IO_3V3",
+          "group": "",
+          "vnom": 4.35,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.003,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_PIX",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.261,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDA_3V3",
+          "group": "",
+          "vnom": 3.05,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.034,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LH_MS",
+          "group": "",
+          "vnom": 3.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LH_PAN",
+          "group": "",
+          "vnom": 3.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS12",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS34",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS56",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_PAN",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_LOW",
+          "group": "",
+          "vnom": 0.9,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABG_MS",
+          "group": "",
+          "vnom": 2.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABG_PAN",
+          "group": "",
+          "vnom": 2.75,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_SEL_MS",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_SEL_PAN",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS12",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS34",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS56",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_PAN",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VSET_MS",
+          "group": "",
+          "vnom": 3.1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VSET_PAN",
+          "group": "",
+          "vnom": 3.1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_DIST",
+          "group": "",
+          "vnom": 1.9,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.696,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_RAMP",
+          "group": "",
+          "vnom": 2.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_HIGH_MS",
+          "group": "",
+          "vnom": 3.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.018,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_HIGH_PAN",
+          "group": "",
+          "vnom": 3.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.007,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LOW_MS",
+          "group": "",
+          "vnom": 1.0,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.018,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LOW_PAN",
+          "group": "",
+          "vnom": 1.0,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.007,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LL_MS",
+          "group": "",
+          "vnom": 0.6,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LL_PAN",
+          "group": "",
+          "vnom": 0.6,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "e30f20f5",
+      "kind": "regulator",
+      "name": "VDD_TX",
+      "x": 1220.899812612346,
+      "y": -1054.925798790918,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 45.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.15,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "94a311c1",
+      "kind": "regulator",
+      "name": "BUCK_2",
+      "x": 163.5265817543991,
+      "y": -1295.4699580560327,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.0,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "89925d4c",
+      "kind": "regulator",
+      "name": "VDD_PIX",
+      "x": 1228.9653459596575,
+      "y": -459.0792916546902,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "d0ad0709",
+      "kind": "regulator",
+      "name": "VDD_IO_3V3",
+      "x": 1227.5521329810153,
+      "y": -579.3527763055815,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0d2ae004",
+      "kind": "regulator",
+      "name": "VDDQ_1V8",
+      "x": 1228.1044280579708,
+      "y": -700.3081341201254,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "e977df5c",
+      "kind": "source",
+      "name": "24V_IN_2",
+      "x": -1840.2951575139991,
+      "y": -518.7264697502428,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "in_rel": false,
+        "rel_unit": "MTBF (h)",
+        "rel_value": null,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "12V",
+          "group": "",
+          "regulation": "controlled",
+          "v": 12.0,
+          "v_min": 12.0,
+          "v_typ": 12.0,
+          "v_max": 12.0,
+          "imax": 5.0
+        }
+      ]
+    },
+    {
+      "id": "62cdd5bd",
+      "kind": "regulator",
+      "name": "VDDA_3V3",
+      "x": 1234.3204015684132,
+      "y": -341.08523085775164,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "bbb4ea7a",
+      "kind": "regulator",
+      "name": "VCI_LH_PAN",
+      "x": 1232.7012161506218,
+      "y": -122.67770523240847,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0bea6b9e",
+      "kind": "regulator",
+      "name": "VRST_HIGH_",
+      "x": 1240.439075226991,
+      "y": -11.49655631340579,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "f4f0b5e2",
+      "kind": "regulator",
+      "name": "VCI_LH_MS",
+      "x": 1233.4998939518937,
+      "y": -229.7202938441235,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "2076e922",
+      "kind": "regulator",
+      "name": "VRST_LOW",
+      "x": 1238.9280927836598,
+      "y": 109.45880150113794,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "8aabe447",
+      "kind": "regulator",
+      "name": "VLABG_MS",
+      "x": 1240.341305762302,
+      "y": 229.73228615202902,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "dc5e21a3",
+      "kind": "switch",
+      "name": "LOAD_SW_2",
+      "x": -34.9270780924453,
+      "y": -1590.7942046496446,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0.0,
+        "ron": 0.04,
+        "iq": 1e-06,
+        "iq_idle": 0.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 80.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 10.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    },
+    {
+      "id": "083efec0",
+      "kind": "regulator",
+      "name": "Driver",
+      "x": 263.98737959815935,
+      "y": -1590.174220453394,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.00015,
+        "iq_idle": 0.0,
+        "vin_min": 2.7,
+        "vin_max": 5.5,
+        "imax": 5.0,
+        "vin_redundancy": "single",
+        "theta_ja": 35.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 80.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "BUCK1",
+          "group": "",
+          "vout": 2.0,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0.0,
+          "imax": 2.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "87119c8e",
+      "kind": "load",
+      "name": "Motor N",
+      "x": 683.7078927393504,
+      "y": -1845.49155387837,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 2.0,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.9,
+          "max": 1.8,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "2c4dbb30",
+      "kind": "load",
+      "name": "Motor S",
+      "x": 685.258233207282,
+      "y": -1530.5764882240785,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "off",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 2.0,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.9,
+          "max": 1.8,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "aa7e2a90",
+      "kind": "load",
+      "name": "Encoder N",
+      "x": 682.3745087423767,
+      "y": -1736.2821667206465,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5.0,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.025,
+          "max": 0.025,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "cc1c3074",
+      "kind": "load",
+      "name": "Encoder S",
+      "x": 683.9248492103079,
+      "y": -1420.405859578053,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5.0,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.025,
+          "max": 0.025,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "672e3adb",
+      "kind": "regulator",
+      "name": "1V2_RAIL",
+      "x": -829.0986186840014,
+      "y": -203.97133867245088,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.2,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "db3d14b7",
+      "kind": "regulator",
+      "name": "3V0_RAIL",
+      "x": -828.509519704372,
+      "y": -87.07201960831333,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.0,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "3f48aa0e",
+      "kind": "regulator",
+      "name": "1V8_RAIL",
+      "x": -829.8429037013457,
+      "y": -334.48322461052754,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "892c067c",
+      "kind": "regulator",
+      "name": "0V85_RAIL",
+      "x": -834.0600121632251,
+      "y": -587.6618785425519,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "17c4f124",
+      "kind": "regulator",
+      "name": "0V85_RAIL_2",
+      "x": -833.4709131835953,
+      "y": -490.9486307327506,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "0394d7b3",
+      "kind": "load",
+      "name": "FPGA",
+      "x": -284.0438096003054,
+      "y": -547.6309933259308,
+      "scale": 1.505,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 12.0,
+        "tj_max": 100.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 150.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VCCINT",
+          "group": "",
+          "vnom": 0.85,
+          "tol": 3,
+          "model": "current",
+          "typ": 2.0,
+          "max": 3.0,
+          "idle": 0.0,
+          "redundancy": "hot_shared"
+        },
+        {
+          "name": "VCCAUX",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.3,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "8cae4722",
+      "kind": "regulator",
+      "name": "VLABG_PAN",
+      "x": 1243.9899160660664,
+      "y": 352.4606919339903,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "e55d79d0",
+      "kind": "regulator",
+      "name": "VCI_LOW_PAN",
+      "x": 1245.7672173714627,
+      "y": 1390.9035053038135,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "153638a4",
+      "kind": "regulator",
+      "name": "VLABD_",
+      "x": 1234.3912575688182,
+      "y": 702.0919274970943,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0bab8ad1",
+      "kind": "regulator",
+      "name": "VDD_RAMP",
+      "x": 1238.8280360963663,
+      "y": 1172.6797677730958,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "124ef017",
+      "kind": "regulator",
+      "name": "VSET_MS",
+      "x": 1232.880275125488,
+      "y": 823.0472853116382,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "77cdcb4b",
+      "kind": "regulator",
+      "name": "VCI_HIGH_MS",
+      "x": 1238.0293582950935,
+      "y": 1279.7223563848113,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "f708f2af",
+      "kind": "regulator",
+      "name": "VDD_DIST",
+      "x": 1239.6485437128858,
+      "y": 1061.3148307594677,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "6f75c3e5",
+      "kind": "regulator",
+      "name": "VDD_SEL_PAN",
+      "x": 1230.615402378622,
+      "y": 590.9107785780916,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "624e8729",
+      "kind": "regulator",
+      "name": "VSET_PAN",
+      "x": 1234.2934881041301,
+      "y": 943.3207699625293,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "927b1ad7",
+      "kind": "regulator",
+      "name": "VDD_SEL_MS",
+      "x": 1226.4889362625838,
+      "y": 482.946754490627,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "d5c76320",
+      "kind": "regulator",
+      "name": "VDDD",
+      "x": 1220.6349432245925,
+      "y": -933.4373726490364,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 45.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "465c7c5c",
+      "kind": "regulator",
+      "name": "VDDA_1V8",
+      "x": 1226.1221980350897,
+      "y": -818.3157329120075,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "046d8b19",
+      "kind": "switch",
+      "name": "DIODE",
+      "x": -168.78379695486774,
+      "y": -1297.9301977521316,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0.35,
+        "ron": 0.02,
+        "iq": 0.0,
+        "iq_idle": 0.0,
+        "imax": 5.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 8.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    },
+    {
+      "id": "536f8763",
+      "kind": "regulator",
+      "name": "VCI_LL_MS",
+      "x": 1237.9279559591537,
+      "y": 1763.1905359983502,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "190d8cd2",
+      "kind": "regulator",
+      "name": "VCI_LL_PAN",
+      "x": 1249.408174459475,
+      "y": 1889.341122613161,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "c919df52",
+      "kind": "regulator",
+      "name": "VCI_LOW_PAN",
+      "x": 1234.9842743364738,
+      "y": 1629.951431418969,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "cbea36b4",
+      "kind": "regulator",
+      "name": "VCI_LOW_MS",
+      "x": 1235.8047819529934,
+      "y": 1518.5864944053408,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "224b9b3d",
+      "kind": "regulator",
+      "name": "BUCK_2_2",
+      "x": 594.659043325093,
+      "y": 919.657630063143,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.7,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "src": "b14d37b0",
+      "src_port": 0,
+      "dst": "421b80f9",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "e30f20f5",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "e30f20f5",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0d2ae004",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 3,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d0ad0709",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 4,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "89925d4c",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 5,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "0d2ae004",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "d0ad0709",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "89925d4c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "e977df5c",
+      "src_port": 0,
+      "dst": "421b80f9",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "62cdd5bd",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "f4f0b5e2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "62cdd5bd",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 6,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "f4f0b5e2",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 7,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "bbb4ea7a",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 8,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "bbb4ea7a",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "0bea6b9e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "2076e922",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "8aabe447",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "dc5e21a3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "dc5e21a3",
+      "src_port": 0,
+      "dst": "083efec0",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "083efec0",
+      "src_port": 0,
+      "dst": "87119c8e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "083efec0",
+      "src_port": 0,
+      "dst": "2c4dbb30",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "dc5e21a3",
+      "src_port": 0,
+      "dst": "aa7e2a90",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "dc5e21a3",
+      "src_port": 0,
+      "dst": "cc1c3074",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "672e3adb",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "db3d14b7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "3f48aa0e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "892c067c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "17c4f124",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "892c067c",
+      "src_port": 0,
+      "dst": "0394d7b3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "17c4f124",
+      "src_port": 0,
+      "dst": "0394d7b3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3f48aa0e",
+      "src_port": 0,
+      "dst": "0394d7b3",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "d5c76320",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "465c7c5c",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "d5c76320",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "465c7c5c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "046d8b19",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "94a311c1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 9,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 10,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 11,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 12,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "2076e922",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 13,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "8aabe447",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 14,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "8cae4722",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 15,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "927b1ad7",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 16,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "6f75c3e5",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 17,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 18,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 19,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 20,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 21,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "124ef017",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 22,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "624e8729",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 23,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "f708f2af",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 24,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0bab8ad1",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 25,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "77cdcb4b",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 26,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "e55d79d0",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 27,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "cbea36b4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 28,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "c919df52",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 29,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "536f8763",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 30,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "190d8cd2",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 31,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "8cae4722",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "927b1ad7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "6f75c3e5",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "153638a4",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "124ef017",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "624e8729",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "f708f2af",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "0bab8ad1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "77cdcb4b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "e55d79d0",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "224b9b3d",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "cbea36b4",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "c919df52",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "536f8763",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "190d8cd2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    }
+  ]
+}
