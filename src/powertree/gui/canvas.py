@@ -14,6 +14,7 @@ MIME = "application/x-powertree-template"
 W, HEADER, ROW, FOOT = 196, 26, 20, 38
 PORT_R = 5.0
 GRID = 20
+SCENE_MARGIN = 2000  # scene-unit padding kept around every block, so pan/zoom never clips content
 
 # kind -> (body, header)
 COLORS = {
@@ -363,6 +364,7 @@ class PowerScene(QtWidgets.QGraphicsScene):
         self._clip_props: dict | None = None  # {"kind": str, "params": dict} - see copy/paste_properties
         self.setSceneRect(-2000, -1500, 5000, 3500)
         self.selectionChanged.connect(self._on_selection)
+        self.moved.connect(self._grow_scene_rect)
 
     # -- project <-> items ---------------------------------------------------
     def set_project(self, project: Project) -> None:
@@ -406,6 +408,18 @@ class PowerScene(QtWidgets.QGraphicsScene):
             w.src.wires.append(w)
             w.dst.wires.append(w)
             w.update_path()
+        self._grow_scene_rect()
+
+    def _grow_scene_rect(self) -> None:
+        """Keep the scene rect big enough to contain every block (with margin), so panning/
+        zooming is never clipped as the project grows or a block is dragged far from the
+        origin - the rect only ever grows, it never shrinks back."""
+        items_rect = self.itemsBoundingRect()
+        if items_rect.isEmpty():
+            return
+        padded = items_rect.adjusted(-SCENE_MARGIN, -SCENE_MARGIN, SCENE_MARGIN, SCENE_MARGIN)
+        if not self.sceneRect().contains(padded):
+            self.setSceneRect(self.sceneRect().united(padded))
 
     def refresh_block(self, bid: str) -> None:
         self.sync()
@@ -796,7 +810,9 @@ class CanvasView(QtWidgets.QGraphicsView):
         super().wheelEvent(e)
 
     def fit_all(self) -> None:
-        r = self.scene().itemsBoundingRect()
+        scene = self.scene()
+        scene._grow_scene_rect()  # make sure pan/zoom range covers every block before fitting
+        r = scene.itemsBoundingRect()
         if not r.isEmpty():
             self.fitInView(r.adjusted(-40, -40, 40, 40), Qt.AspectRatioMode.KeepAspectRatio)
             if self.transform().m11() > 1.2:
