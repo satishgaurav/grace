@@ -22,7 +22,8 @@ uv run pytest tests                        # engine tests (no Qt needed)
   different port; dropping on empty space or an invalid target cancels and leaves the original wire untouched.
 * **Zoom to a section**: select the block(s)/wire(s) of interest, then View > Zoom to selection (Ctrl+9) to
   frame just that area - handy for a large tree. Ctrl+0 still fits the whole canvas; Ctrl+wheel zooms at the
-  cursor.
+  cursor. Trackpad: pinch to zoom (anchored under your fingers), two-finger scroll to pan smoothly on both
+  axes, two-finger double-tap for a quick fit-all.
 * **Analyse just a section**: select 2+ blocks (rubber-band or Ctrl/Shift-click) to see that subset's own
   power balance (power in/out across its boundary, heat, load power, efficiency) and reliability (FIT, MTBF,
   R(mission), per-block breakdown) on the right, without needing a separate project. A redundant source pair

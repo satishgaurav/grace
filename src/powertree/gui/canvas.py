@@ -763,15 +763,37 @@ class CanvasView(QtWidgets.QGraphicsView):
         if getattr(scene, "_drag", None) is not None:
             scene._update_temp(self.mapToScene(self.mapFromGlobal(QtGui.QCursor.pos())))
 
+    def _zoom_by(self, factor: float) -> None:
+        cur = self.transform().m11()
+        if 0.2 < cur * factor < 3.0:
+            self.scale(factor, factor)
+
+    def viewportEvent(self, event):
+        # trackpad pinch (macOS/Linux native gesture) - anchored under the cursor via
+        # AnchorUnderMouse, same as Ctrl+wheel zoom below
+        if event.type() == QtCore.QEvent.Type.NativeGesture:
+            gesture = event.gestureType()
+            if gesture == Qt.NativeGestureType.ZoomNativeGesture:
+                self._zoom_by(1.0 + event.value())
+                return True
+            if gesture == Qt.NativeGestureType.SmartZoomNativeGesture:
+                self.fit_all()  # two-finger double-tap - jump to an overview, like "fit all"
+                return True
+        return super().viewportEvent(event)
+
     def wheelEvent(self, e):
         if bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            f = 1.15 ** (e.angleDelta().y() / 120.0)
-            cur = self.transform().m11()
-            if 0.2 < cur * f < 3.0:
-                self.scale(f, f)
+            self._zoom_by(1.15 ** (e.angleDelta().y() / 120.0))
             e.accept()
-        else:
-            super().wheelEvent(e)
+            return
+        px = e.pixelDelta()
+        if not px.isNull():
+            # trackpad two-finger pan: exact per-pixel scroll on both axes at once
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - px.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - px.y())
+            e.accept()
+            return
+        super().wheelEvent(e)
 
     def fit_all(self) -> None:
         r = self.scene().itemsBoundingRect()
