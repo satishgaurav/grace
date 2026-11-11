@@ -119,10 +119,11 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("regulation", "Regulation", "choice", "controlled", choices=("controlled", "uncontrolled"),
                   tip="Controlled: always outputs Voltage. Uncontrolled: an unregulated bus - outputs Min/Typ/Max "
                       "depending on the toolbar's Source voltage corner (e.g. a 28 V bus specified 22-38 V)."),
-        FieldSpec("v", "Voltage", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Controlled only."),
-        FieldSpec("v_min", "Voltage min", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
-        FieldSpec("v_typ", "Voltage typ", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
-        FieldSpec("v_max", "Voltage max", "float", 12.0, "V", 1.0, 0, 1000, 3, tip="Uncontrolled only."),
+        FieldSpec("v", "Voltage", "float", 12.0, "V", 1.0, -1000, 1000, 3,
+                  tip="Controlled only. Negative for an inverting/negative rail."),
+        FieldSpec("v_min", "Voltage min", "float", 12.0, "V", 1.0, -1000, 1000, 3, tip="Uncontrolled only."),
+        FieldSpec("v_typ", "Voltage typ", "float", 12.0, "V", 1.0, -1000, 1000, 3, tip="Uncontrolled only."),
+        FieldSpec("v_max", "Voltage max", "float", 12.0, "V", 1.0, -1000, 1000, 3, tip="Uncontrolled only."),
         FieldSpec("imax", "Imax (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
     ],
     "regulator": [
@@ -130,7 +131,8 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("group", "Group", "str", "",
                   tip="Optional - tag related rails with the same name; a summary below the table "
                       "shows each group's rail count."),
-        FieldSpec("vout", "Vout", "float", 3.3, "V", 1.0, 0, 1000, 3),
+        FieldSpec("vout", "Vout", "float", 3.3, "V", 1.0, -1000, 1000, 3,
+                  tip="Negative for an inverting charge pump or a negative LDO/regulator."),
         FieldSpec("mode", "Type", "choice", "switching", choices=("switching", "linear")),
         FieldSpec("eta", "Efficiency", "float", 0.90, "", 1.0, 0.01, 1.0, 3,
                   tip="Switching only. Fraction (0.9 = 90 %), excluding Iq (modelled separately)."),
@@ -144,7 +146,7 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("group", "Group", "str", "",
                   tip="Optional - tag related rails with the same name; a summary below the table "
                       "shows each group's rail count."),
-        FieldSpec("vnom", "Vnom", "float", 3.3, "V", 1.0, 0, 1000, 3),
+        FieldSpec("vnom", "Vnom", "float", 3.3, "V", 1.0, -1000, 1000, 3, tip="Negative for a negative-voltage rail."),
         FieldSpec("tol", "Tol ±%", "float", 5.0, "%", 1.0, 0, 100, 1),
         FieldSpec("model", "Model", "choice", "current", choices=("current", "power"),
                   tip="current: values are amps.  power: constant-power load, values are watts."),

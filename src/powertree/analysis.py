@@ -195,7 +195,10 @@ def _linear_vout(port: dict, vin: float | None) -> float | None:
     if vin is None:
         return None
     vout = float(port["vout"])
-    return max(min(vout, vin - float(port.get("dropout", 0.0))), 0.0)
+    dropout = float(port.get("dropout", 0.0))
+    if vout >= 0:
+        return max(min(vout, vin - dropout), 0.0)
+    return min(max(vout, vin + dropout), 0.0)  # negative rail: dropout reduces magnitude toward 0
 
 
 # --------------------------------------------------------------------------
@@ -292,7 +295,7 @@ def analyze(project: Project) -> AnalysisResult:
                     v_out[(bid, 0)] = None
                 else:
                     drop = float(b.get("vdrop")) + i_out[(bid, 0)] * float(b.get("ron"))
-                    v_out[(bid, 0)] = max(vin - drop, 0.0)
+                    v_out[(bid, 0)] = max(vin - drop, 0.0) if vin >= 0 else min(vin + drop, 0.0)
 
     def backward() -> float:
         delta = 0.0
@@ -310,7 +313,7 @@ def analyze(project: Project) -> AnalysisResult:
                     new[k] = 0.0 if state == "off" or v is None else load_current(p, qty, v, state)
             elif b.kind == "regulator":
                 vin = v_in(bid, 0)
-                if state == "off" or vin is None or vin <= 0:
+                if state == "off" or vin is None or vin == 0:
                     new[0] = 0.0
                 else:
                     tot = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
@@ -320,7 +323,7 @@ def analyze(project: Project) -> AnalysisResult:
                             tot += io
                         else:
                             vo = v_out.get((bid, j)) or 0.0
-                            tot += vo * io / (eta_at(p, io) * vin)
+                            tot += abs(vo) * io / (eta_at(p, io) * abs(vin))
                     new[0] = tot
             elif b.kind == "switch":
                 if state == "off" or v_in(bid, 0) is None:
@@ -364,7 +367,7 @@ def analyze(project: Project) -> AnalysisResult:
             for j, p in enumerate(b.ports):
                 io = i_out[(bid, j)]
                 v = v_out.get((bid, j)) or 0.0
-                r.outputs.append(PortResult(p["name"], v, io, v * io))
+                r.outputs.append(PortResult(p["name"], v, io, abs(v) * io))
             r.pout = sum(o.p for o in r.outputs)
             r.pin = r.pout
             summary.p_source += r.pout
@@ -381,7 +384,7 @@ def analyze(project: Project) -> AnalysisResult:
                 v = v_in(bid, k)
                 connected = bool(inc.get((bid, k)))
                 i = i_in[(bid, k)]
-                r.inputs.append(PortResult(p["name"], v, i, (v or 0.0) * i))
+                r.inputs.append(PortResult(p["name"], v, i, (abs(v) if v is not None else 0.0) * i))
                 if state == "off":
                     pass  # intentionally gated off - no wiring/power warnings
                 elif not connected:
@@ -390,7 +393,8 @@ def analyze(project: Project) -> AnalysisResult:
                     add("warn", bid, f"{b.name}/{p['name']}: rail is not powered")
                 else:
                     tol = float(p["tol"]) / 100.0
-                    lo, hi = float(p["vnom"]) * (1 - tol), float(p["vnom"]) * (1 + tol)
+                    a, b_ = float(p["vnom"]) * (1 - tol), float(p["vnom"]) * (1 + tol)
+                    lo, hi = min(a, b_), max(a, b_)
                     if not (lo - 1e-9 <= v <= hi + 1e-9):
                         add("error", bid, f"{b.name}/{p['name']}: {v:.3f} V outside {lo:.3f}-{hi:.3f} V")
             r.powered = any(x.v is not None for x in r.inputs)
@@ -403,33 +407,37 @@ def analyze(project: Project) -> AnalysisResult:
             r.vin = vin
             r.powered = vin is not None and state != "off"
             r.iin = i_in[(bid, 0)]
-            r.pin = (vin or 0.0) * r.iin
+            r.pin = abs(vin) * r.iin if vin is not None else 0.0
             r.inputs.append(PortResult("VIN", vin, r.iin, r.pin))
             if state != "off" and not inc.get((bid, 0)):
                 add("warn", bid, f"{b.name}: input not connected")
             for j in range(b.n_out()):
                 v = v_out.get((bid, j))
                 io = i_out[(bid, j)]
-                r.outputs.append(PortResult(b.out_label(j), v, io, (v or 0.0) * io))
+                r.outputs.append(PortResult(b.out_label(j), v, io, (abs(v) if v is not None else 0.0) * io))
             r.pout = sum(o.p for o in r.outputs)
             r.pdiss = max(r.pin - r.pout, 0.0) if r.powered else 0.0
             if r.pin > 0:
                 r.eff = r.pout / r.pin
             eff_iq = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
-            r.p_iq = (vin or 0.0) * eff_iq if r.powered else 0.0
+            r.p_iq = abs(vin) * eff_iq if r.powered and vin is not None else 0.0
             summary.p_conv_loss += r.pdiss
             summary.p_iq += r.p_iq
 
             if b.kind == "regulator" and vin is not None and state != "off":
                 lo, hi = float(b.get("vin_min")), float(b.get("vin_max"))
-                if lo > 0 and vin < lo:
+                if lo != 0 and vin < lo:
                     add("error", bid, f"{b.name}: Vin {vin:.3f} V below minimum {lo:g} V")
-                if hi > 0 and vin > hi:
+                if hi != 0 and vin > hi:
                     add("error", bid, f"{b.name}: Vin {vin:.3f} V above maximum {hi:g} V")
                 for j, p in enumerate(b.ports):
-                    if p["mode"] == "linear" and vin - float(p["dropout"]) < float(p["vout"]) - 1e-9:
-                        add("error", bid, f"{b.name}/{p['name']}: dropout - Vin {vin:.3f} V too low for "
-                                          f"{float(p['vout']):g} V (output sags to {v_out[(bid, j)]:.3f} V)")
+                    if p["mode"] == "linear":
+                        vout_target, dropout = float(p["vout"]), float(p["dropout"])
+                        sagging = (vin - dropout < vout_target - 1e-9 if vout_target >= 0
+                                  else vin + dropout > vout_target + 1e-9)
+                        if sagging:
+                            add("error", bid, f"{b.name}/{p['name']}: dropout - Vin {vin:.3f} V too low for "
+                                              f"{vout_target:g} V (output sags to {v_out[(bid, j)]:.3f} V)")
                     if p["mode"] == "switching" and p.get("eta_curve"):
                         eta_at(p, i_out[(bid, j)], issues, bid)  # reports bad curves
                     im = float(p.get("imax", 0))
@@ -459,7 +467,7 @@ def analyze(project: Project) -> AnalysisResult:
     for c in project.connections:
         v = v_out.get((c.src, c.src_port))
         i = i_in_per_conn.get(c, 0.0)
-        edges.append(EdgeResult(c, v, i, (v or 0.0) * i))
+        edges.append(EdgeResult(c, v, i, (abs(v) if v is not None else 0.0) * i))
 
     for (bid, p), conns in inc.items():
         if len(conns) < 2 or project.port_redundancy(bid, p) != "hot_shared":

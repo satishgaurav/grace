@@ -73,13 +73,20 @@ stage above and a source to the stage below.
 
 | Element | Equations |
 |---|---|
-| Switching output | `Iin = Vout*Iout / (eta(Iout) * Vin)` |
-| Linear output | `Iin = Iout`, heat `(Vin-Vout)*Iout`; output sags to `Vin - dropout` (flagged) |
-| Quiescent current | `+ Iq` on the input of every regulator/switch, heat `Vin*Iq` (shown separately) |
-| Series switch | `Vout = Vin - Vdrop - I*Ron` |
+| Switching output | `Iin = \|Vout\|*Iout / (eta(Iout) * \|Vin\|)` |
+| Linear output | `Iin = Iout`, heat `(\|Vin\|-\|Vout\|)*Iout`; output sags toward 0 when headroom is short (flagged) |
+| Quiescent current | `+ Iq` on the input of every regulator/switch, heat `\|Vin\|*Iq` (shown separately) |
+| Series switch | `Vout = Vin - Vdrop - I*Ron` (or `Vin + Vdrop + I*Ron` on a negative rail) |
 | Heat / passed | `Pdiss = Pin - Pout`; loads: all of `Pin` is heat |
 | Tj | `Tamb + Pdiss * theta_JA` |
 | Reliability | lambda = 1/MTBF or FIT*1e-9; `AF = exp(Ea/k * (1/Tref - 1/Tj))`; series sum; k-of-n groups; loads' quantity |
+
+**Negative-voltage rails** (inverting charge pumps, negative LDOs like the LT3094, negative load
+rails) are supported directly - just enter a negative Voltage/Vout/Vnom. A regulator's own output
+polarity is read from its Vout's sign, so one block can be an inverting charge pump (positive Vin,
+switching, negative Vout) or a negative LDO (negative Vin, linear, negative Vout) with no separate
+"polarity" setting. Power/heat are always reported as positive magnitudes regardless of rail
+polarity; dropout/headroom sag moves the output *toward* 0 (reducing magnitude) on either polarity.
 
 Currents are solved by alternating voltage (downstream) and current (upstream) passes to convergence, so series
 drops, constant-power loads and efficiency curves are handled. Energy balance is tested: total heat == source power.

@@ -427,6 +427,75 @@ def test_source_group_reliability_formulas():
     assert rel.mtbf == pytest.approx(1.5 / lam, rel=1e-6)  # 1-of-2 active-parallel MTBF
 
 
+# ------------------------------------------------------ negative-voltage rails
+def test_inverting_charge_pump_positive_vin_negative_vout():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "5V", "v": 5.0}])
+    cp = p.add_block("regulator", "CP", {"iq": 0},
+                     [{"name": "VOUT", "vout": -5.0, "mode": "switching", "eta": 0.8}])
+    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": -5.0, "tol": 10, "typ": 0.1, "max": 0.1}])
+    p.connect(s.id, 0, cp.id, 0)
+    p.connect(cp.id, 0, l.id, 0)
+    a = analyze(p)
+    r = a.blocks[cp.id]
+    assert r.iin == pytest.approx((5.0 * 0.1) / 0.8 / 5.0)  # positive input current
+    assert r.pout == pytest.approx(0.5) and r.pin == pytest.approx(0.625)
+    assert r.pdiss == pytest.approx(0.125)
+    assert a.blocks[l.id].inputs[0].v == pytest.approx(-5.0)
+    assert not a.issues
+
+
+def test_negative_ldo_negative_vin_negative_vout():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "-5V", "v": -5.0}])
+    ldo = p.add_block("regulator", "LDO", {"iq": 0},
+                      [{"name": "VOUT", "vout": -3.0, "mode": "linear", "dropout": 0.2}])
+    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": -3.0, "tol": 10, "typ": 0.1, "max": 0.1}])
+    p.connect(s.id, 0, ldo.id, 0)
+    p.connect(ldo.id, 0, l.id, 0)
+    a = analyze(p)
+    r = a.blocks[ldo.id]
+    assert r.iin == pytest.approx(0.1)  # linear passthrough, sign-agnostic
+    assert r.pin == pytest.approx(0.5) and r.pout == pytest.approx(0.3)
+    assert r.pdiss == pytest.approx(0.2)
+    assert not a.issues
+
+
+def test_negative_ldo_dropout_sags_toward_zero():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "-3V", "v": -3.0}])
+    ldo = p.add_block("regulator", "LDO", {"iq": 0},
+                      [{"name": "VOUT", "vout": -3.0, "mode": "linear", "dropout": 0.5}])
+    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": -2.5, "tol": 50, "typ": 0.1, "max": 0.1}])
+    p.connect(s.id, 0, ldo.id, 0)
+    p.connect(ldo.id, 0, l.id, 0)
+    a = analyze(p)
+    assert a.blocks[ldo.id].outputs[0].v == pytest.approx(-2.5)  # sags toward 0, not past -3.0
+    assert any("dropout" in i.message for i in a.issues)
+
+
+def test_negative_load_tolerance_range_not_inverted():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "V", "v": -3.3}])
+    l = p.add_block("load", "L", ports=[{"name": "VDD", "vnom": -3.3, "tol": 5, "typ": 0.1, "max": 0.1}])
+    p.connect(s.id, 0, l.id, 0)
+    assert not analyze(p).issues  # -3.3 V is within +/-5% of -3.3 V
+
+    s.ports[0]["v"] = -3.6
+    msgs = " ".join(i.message for i in analyze(p).issues)
+    assert "outside" in msgs
+
+
+def test_negative_vin_min_threshold_enforced():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "-7V", "v": -7.0}])
+    r = p.add_block("regulator", "R", {"iq": 0, "vin_min": -6.0, "vin_max": -2.0},
+                    [{"name": "VOUT", "vout": -3.0, "mode": "linear", "dropout": 0.2}])
+    p.connect(s.id, 0, r.id, 0)
+    msgs = " ".join(i.message for i in analyze(p).issues)
+    assert "below minimum" in msgs
+
+
 # ------------------------------------------------------ uncontrolled sources
 def test_uncontrolled_source_follows_voltage_corner():
     p = Project()
