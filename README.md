@@ -33,8 +33,9 @@ uv run pytest tests                        # engine tests (no Qt needed)
   attached to, nothing gets rewired. Each rail shows a serial number (left of the table).
 * **Group rails fed from the same source**: select 2+ adjacent rails (e.g. several reset/control lines that
   are really just one shared supply split into named connections) and "Group selected" names them as one
-  group - they then share a single serial number instead of counting separately, with a summary below the
-  table (e.g. "Groups: VRST_HIGH (4 rails)"). "Ungroup selected" undoes it. Move up/down first if the rails
+  group - they then share one value in the table's separate "Grp #" column (the plain per-row serial number
+  keeps counting every row individually), with a summary below the table (e.g. "Groups: VRST_HIGH (4
+  rails)"). "Ungroup selected" undoes it. Move up/down first if the rails
   to group aren't already adjacent.
 * **Reuse a component across blocks**: select an already-configured block, Edit > Copy properties, then
   select one or more other blocks of the *same kind* and Edit > Paste properties - copies component info,

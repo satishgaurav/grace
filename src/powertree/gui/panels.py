@@ -67,9 +67,10 @@ def _label(spec: FieldSpec) -> str:
     return f"{spec.label} [{spec.unit}]" if spec.unit else spec.label
 
 
-def _serial_numbers(ports: list[dict]) -> list[str]:
+def _group_numbers(ports: list[dict]) -> list[str]:
     """One running number per rail, except rails sharing a (non-empty) Group with the rail right
-    above them, which repeat that same number - a grouped block of rails counts as one item."""
+    above them, which repeat that same number - a grouped block of rails counts as one item.
+    Shown as its own "Grp #" column, separate from the table's plain row serial number."""
     nums: list[str] = []
     n = 0
     prev_group = None
@@ -383,17 +384,17 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         box = QtWidgets.QGroupBox(title)
         v = QtWidgets.QVBoxLayout(box)
         specs = PORT_FIELDS[b.kind]
-        tbl = QtWidgets.QTableWidget(len(b.ports), len(specs))
+        tbl = QtWidgets.QTableWidget(len(b.ports), len(specs) + 1)  # +1 for the leading "Grp #" column
         self._table = tbl
-        tbl.setHorizontalHeaderLabels([_label(s) for s in specs])
-        tbl.verticalHeader().setVisible(True)
-        for r, num in enumerate(_serial_numbers(b.ports)):
-            tbl.setVerticalHeaderItem(r, QtWidgets.QTableWidgetItem(num))
+        tbl.setHorizontalHeaderLabels(["Grp #"] + [_label(s) for s in specs])
+        tbl.verticalHeader().setVisible(True)  # plain serial number - always one per row
         tbl.setMinimumHeight(130)
         tbl.horizontalHeader().setStretchLastSection(True)
+        grp_nums = _group_numbers(b.ports)
         for r, port in enumerate(b.ports):
+            tbl.setItem(r, 0, _ro(grp_nums[r], align_right=False))
             for c, spec in enumerate(specs):
-                self._cell(tbl, r, c, spec, port)
+                self._cell(tbl, r, c + 1, spec, port)
         tbl.resizeColumnsToContents()
         tbl.itemChanged.connect(lambda item: self._cell_edited(b, specs, item))
         v.addWidget(tbl)
@@ -401,8 +402,8 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         groups = Counter(str(p.get("group", "")).strip() for p in b.ports if str(p.get("group", "")).strip())
         if groups:
             text = ", ".join(f"{name} ({n} rail{'s' if n != 1 else ''})" for name, n in groups.items())
-            summary = QtWidgets.QLabel(f"Groups: {text}  (rails sharing a group share one serial number "
-                                       "above and are wired from the same source)")
+            summary = QtWidgets.QLabel(f"Groups: {text}  (rails sharing a group share one Grp # - each "
+                                       "row still keeps its own plain serial number on the left)")
             summary.setWordWrap(True)
             summary.setStyleSheet("color: #4b5563;")
             v.addWidget(summary)
@@ -469,7 +470,9 @@ class PropertiesPanel(QtWidgets.QScrollArea):
     def _cell_edited(self, b, specs, item) -> None:
         if self._building:
             return
-        r, c = item.row(), item.column()
+        r, c = item.row(), item.column() - 1  # column 0 is the read-only "Grp #" column
+        if c < 0:
+            return
         spec, port = specs[c], b.ports[r]
         text = item.text().strip()
         try:
