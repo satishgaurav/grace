@@ -43,6 +43,8 @@ uv run pytest tests                        # engine tests (no Qt needed)
   electrical/thermal settings and reliability data (not State, name, position or ports/rails/wiring) onto
   every selected target. For the same physical part used in several already-wired places, this avoids
   deleting and re-wiring a duplicate just to match its settings.
+* **Part number on the block**: a block with a Part number shows it at the right of its header in place of
+  the kind label (View > Show part numbers on blocks toggles this; saved with the project).
 * **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
   unit, data source, reference temperature and Ea - edit them on one block and every other block with that
   part number follows; a block that is given an existing part number picks the data up. Tick *Override shared
@@ -65,7 +67,7 @@ uv run pytest tests                        # engine tests (no Qt needed)
 * Results dock: per-block power table (with State column), reliability table + an R(t) plot rendered with
   matplotlib (real axis ticks/gridlines, mission-time marker, MTBF in the title).
 * Toolbar: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled sources),
-  ambient temperature, mission time, Arrhenius derating on/off.
+  ambient temperature, mission time (in hours or years, 1 y = 8760 h), Arrhenius derating on/off.
 * **Export** (File menu): results as CSV or a multi-sheet Excel workbook (Power/Connections/Reliability/Issues);
   the canvas as PNG, vector SVG or vector PDF (same content as on screen, just redrawn losslessly instead of
   rasterized for SVG/PDF); the reliability R(t) chart on its own as PNG/PDF/SVG.

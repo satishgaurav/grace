@@ -6,7 +6,7 @@ import pytest
 
 from powertree.analysis import analyze, status_label, subset_summary
 from powertree.model import Project
-from powertree.reliability import (arrhenius_af, base_rate, compute, fmt_fit, hypoexp_survival,
+from powertree.reliability import (arrhenius_af, base_rate, compute, fmt_fit, fmt_mission, hypoexp_survival,
                                    k_of_n_reliability)
 
 
@@ -712,3 +712,14 @@ def test_same_part_number_shares_reliability_data():
     # no peer has data yet: the block's own data is shared out instead
     c = p.add_block("regulator", "C", {"mpn": "LT3045", "rel_value": 1e6})
     assert p.link_part_reliability(c.id) == 1 and other.get("rel_value") == 1e6
+
+
+def test_mission_shown_in_hours_or_years():
+    assert fmt_mission(8760.0) == "8760 h"
+    assert fmt_mission(43800.0, "y") == "5 y"
+    assert fmt_mission(13140.0, "y") == "1.5 y"
+    p, s, r, l = chain()
+    r.params.update(rel_value=1e6, ea=0.0)
+    p.settings.update(mission_h=43800.0, mission_unit="y")
+    rel = compute(p, analyze(p))
+    assert rel.mission_h == 43800.0 and rel.mission_label == "5 y"  # unit is display-only

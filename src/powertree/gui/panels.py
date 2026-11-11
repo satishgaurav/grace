@@ -341,7 +341,7 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} y)"
             rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
             rel_lbl = QtWidgets.QLabel(f"<b>Subset FIT</b> {fmt_fit(rel.fit)} &nbsp; <b>MTBF</b> {mt} &nbsp; "
-                                       f"<b>R({rel.mission_h:g} h)</b> {rm}")
+                                       f"<b>R({rel.mission_label})</b> {rm}")
             rel_lbl.setTextFormat(Qt.TextFormat.RichText)
             rel_lbl.setWordWrap(True)
             v.addWidget(rel_lbl)
@@ -647,7 +647,7 @@ class ReliabilityPlot(FigureCanvasQTAgg):
         if rel.mission_h <= tmax:
             self.ax.axvline(rel.mission_h, color="#4b5563", linestyle=":", linewidth=1)
             rm = f"\nR = {rel.r_mission * 100:.2f} %" if rel.r_mission is not None else ""
-            self.ax.annotate(f"mission {rel.mission_h:g} h{rm}", xy=(rel.mission_h, 100),
+            self.ax.annotate(f"mission {rel.mission_label}{rm}", xy=(rel.mission_h, 100),
                              xytext=(4, -2), textcoords="offset points", fontsize=7, va="top")
         self.ax.set_title(f"MTBF {rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} y)", fontsize=9)
         self.fig.tight_layout()
@@ -753,7 +753,7 @@ class ResultsPanel(QtWidgets.QTabWidget):
         mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} years)"
         rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
         self.r_sum.setText(f"<b>System MTBF</b> {mt} &nbsp;|&nbsp; <b>{fmt_fit(rel.fit)} FIT</b> &nbsp;|&nbsp; "
-                           f"<b>R({mission_h:g} h)</b> = {rm}")
+                           f"<b>R({rel.mission_label})</b> = {rm}")
         rows = sorted(rel.blocks, key=lambda x: (not x.included, -x.lam_eq))
         t = self.r_tbl
         t.setRowCount(len(rows))

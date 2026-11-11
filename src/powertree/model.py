@@ -97,8 +97,12 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
                   tip="Current drawn from the input rail even at zero load (always dissipated as heat)."),
         FieldSpec("iq_idle", "Idle quiescent current Iq", "float", 0.0, "uA", 1e-6, 0, 1e6, 3,
                   tip="Used instead of Iq when this block's State = Idle."),
-        FieldSpec("vin_min", "Vin min (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
-        FieldSpec("vin_max", "Vin max (0 = no check)", "float", 0.0, "V", 1.0, 0, 1000, 3),
+        FieldSpec("vin_min", "Vin min (0 = no check)", "float", 0.0, "V", 1.0, -1000, 1000, 3,
+                  tip="Lowest allowed input voltage. For a negative regulator enter signed values: "
+                      "the most negative limit here, e.g. -20 V for a -20 V to -2 V input range."),
+        FieldSpec("vin_max", "Vin max (0 = no check)", "float", 0.0, "V", 1.0, -1000, 1000, 3,
+                  tip="Highest allowed input voltage. For a negative regulator this is the limit "
+                      "closest to 0, e.g. -2 V for a -20 V to -2 V input range."),
         FieldSpec("imax", "Max total output current (0 = no check)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
         FieldSpec("vin_redundancy", "Input redundancy", "choice", "single", choices=REDUNDANCY_CHOICES,
                   tip="How multiple sources feeding this block's VIN combine. 'single' keeps the old "
@@ -177,8 +181,10 @@ DEFAULT_SETTINGS = {
     "ambient_c": 25.0,
     "scenario": "typ",  # typ | max
     "source_corner": "typ",  # min | typ | max - which voltage uncontrolled sources output
-    "mission_h": 8760.0,
+    "mission_h": 8760.0,  # always stored in hours
+    "mission_unit": "h",  # h | y - how the mission time is entered/shown (1 y = 8760 h)
     "thermal_derating": True,
+    "show_mpn": True,  # canvas: show a block's Part number in its header (instead of the kind label)
     "active_system_state": None,  # name of the active entry in Project.system_states, or None
 }
 

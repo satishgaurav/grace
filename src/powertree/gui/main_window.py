@@ -12,7 +12,7 @@ from ..analysis import analyze
 from ..example import build_example
 from ..library import by_key, load_library
 from ..model import Project
-from ..reliability import compute
+from ..reliability import HOURS_PER_YEAR, compute
 from .canvas import CanvasView, PowerScene
 from .panels import PalettePanel, PropertiesPanel, ResultsPanel
 from .qt import QtCore, QtGui, QtSvg, QtWidgets
@@ -193,6 +193,10 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))
         v.addAction(self._act("Zoom out", lambda: self.view.scale(1 / 1.2, 1 / 1.2), "Ctrl+-"))
         v.addSeparator()
+        self.act_show_mpn = QtGui.QAction("Show part numbers on blocks", self, checkable=True)
+        self.act_show_mpn.toggled.connect(self._toggle_show_mpn)
+        v.addAction(self.act_show_mpn)
+        v.addSeparator()
         for d in (self.dock_parts, self.dock_props, self.dock_results):
             v.addAction(d.toggleViewAction())
         h = mb.addMenu("&Help")
@@ -229,11 +233,13 @@ class MainWindow(QtWidgets.QMainWindow):
         tb.addWidget(self.sp_amb)
         tb.addWidget(QtWidgets.QLabel("   Mission "))
         self.sp_mis = QtWidgets.QDoubleSpinBox()
-        self.sp_mis.setRange(1, 1e7)
-        self.sp_mis.setDecimals(0)
-        self.sp_mis.setSuffix(" h")
         self.sp_mis.setKeyboardTracking(False)
         tb.addWidget(self.sp_mis)
+        self.cb_mis_unit = QtWidgets.QComboBox()
+        self.cb_mis_unit.addItems(["hours", "years"])
+        self.cb_mis_unit.setToolTip("Unit for the mission time (1 year = 8760 h). Switching converts the value.")
+        tb.addWidget(self.cb_mis_unit)
+        self._show_mission(8760.0, "h")
         tb.addWidget(QtWidgets.QLabel("   "))
         self.ck_der = QtWidgets.QCheckBox("Thermal derating of MTBF (Arrhenius)")
         tb.addWidget(self.ck_der)
@@ -246,6 +252,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sp_amb.valueChanged.connect(self._settings_changed)
         self.sp_mis.valueChanged.connect(self._settings_changed)
         self.ck_der.toggled.connect(self._settings_changed)
+        self.cb_mis_unit.currentIndexChanged.connect(self._mission_unit_changed)
 
     # ---------------------------------------------------------------- project
     def _set_project(self, project: Project, path: str | None = None):
@@ -266,11 +273,38 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cb_scn.setCurrentIndex(1 if s.get("scenario") == "max" else 0)
         self.cb_src.setCurrentIndex({"min": 0, "typ": 1, "max": 2}.get(s.get("source_corner"), 1))
         self.sp_amb.setValue(float(s.get("ambient_c", 25.0)))
-        self.sp_mis.setValue(float(s.get("mission_h", 8760.0)))
+        self._show_mission(float(s.get("mission_h", 8760.0)), str(s.get("mission_unit", "h")))
         self.ck_der.setChecked(bool(s.get("thermal_derating", True)))
         for w in (self.cb_scn, self.cb_src, self.sp_amb, self.sp_mis, self.ck_der):
             w.blockSignals(False)
+        self.act_show_mpn.blockSignals(True)
+        self.act_show_mpn.setChecked(bool(s.get("show_mpn", True)))
+        self.act_show_mpn.blockSignals(False)
         self._reload_system_state_combo()
+
+    def _show_mission(self, hours: float, unit: str):
+        """Put the mission time (hours) into the toolbar spin box in the given unit, without emitting."""
+        per = HOURS_PER_YEAR if unit == "y" else 1.0
+        for w in (self.sp_mis, self.cb_mis_unit):
+            w.blockSignals(True)
+        self.cb_mis_unit.setCurrentIndex(1 if unit == "y" else 0)
+        self.sp_mis.setDecimals(2 if unit == "y" else 0)
+        self.sp_mis.setRange(1.0 / per if unit == "h" else 0.01, 1e7 / per)
+        self.sp_mis.setSuffix(" y" if unit == "y" else " h")
+        self.sp_mis.setValue(hours / per)
+        for w in (self.sp_mis, self.cb_mis_unit):
+            w.blockSignals(False)
+
+    def _mission_unit_changed(self, idx: int):
+        s = self.project.settings
+        s["mission_unit"] = "y" if idx == 1 else "h"
+        self._show_mission(float(s.get("mission_h", 8760.0)), s["mission_unit"])  # same duration, new unit
+        self._model_changed()
+
+    def _toggle_show_mpn(self, on: bool):
+        self.project.settings["show_mpn"] = bool(on)
+        self.scene.update()
+        self._mark_dirty()
 
     def _reload_system_state_combo(self):
         self.cb_sys.blockSignals(True)
@@ -295,7 +329,7 @@ class MainWindow(QtWidgets.QMainWindow):
         idx = self.cb_sys.currentIndex()
         s["active_system_state"] = self.project.system_states[idx - 1] if idx > 0 else None
         s["ambient_c"] = self.sp_amb.value()
-        s["mission_h"] = self.sp_mis.value()
+        s["mission_h"] = self.sp_mis.value() * (HOURS_PER_YEAR if s.get("mission_unit") == "y" else 1.0)
         s["thermal_derating"] = self.ck_der.isChecked()
         self._model_changed()
 

@@ -44,7 +44,7 @@ def report(project: Project) -> str:
     out.append("")
     rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f}%"
     out.append(f"System: {fmt_fit(rel.fit)} FIT | MTBF {fmt_mtbf(rel.mtbf)} | "
-               f"R({project.settings['mission_h']:g} h) = {rm}")
+               f"R({rel.mission_label}) = {rm}")
     if a.issues or rel.notes:
         out.append("")
         for i in a.issues:

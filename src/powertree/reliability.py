@@ -28,6 +28,12 @@ from .model import Project
 K_BOLTZMANN_EV = 8.617333262e-5
 FIT_TO_PER_HOUR = 1e-9
 MTBF_UNIT_HOURS = {"MTBF (h)": 1.0, "MTBF (Mh)": 1e6}
+HOURS_PER_YEAR = 8760.0
+
+
+def fmt_mission(hours: float, unit: str = "h") -> str:
+    """Mission time for display, in the project's chosen unit (hours or years)."""
+    return f"{hours / HOURS_PER_YEAR:.4g} y" if unit == "y" else f"{hours:g} h"
 
 
 def fmt_fit(fit: float) -> str:
@@ -131,6 +137,7 @@ class ReliabilityResult:
     mission_h: float
     r_mission: float | None
     notes: list[str] = field(default_factory=list)
+    mission_unit: str = "h"  # display unit only; mission_h is always hours
     _redundant: list[BlockReliability] = field(default_factory=list, repr=False)
     _groups: list[SourceGroup] = field(default_factory=list, repr=False)
     _lam_series: float = 0.0
@@ -138,6 +145,10 @@ class ReliabilityResult:
     @property
     def fit(self) -> float:
         return self.lam_sys / FIT_TO_PER_HOUR
+
+    @property
+    def mission_label(self) -> str:
+        return fmt_mission(self.mission_h, self.mission_unit)
 
     def reliability(self, t: float) -> float:
         r = math.exp(-self._lam_series * t)
@@ -274,7 +285,8 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         for m in g.members:
             m.share = (gl * (m.lam_eq / wsum)) / lam_total if lam_total > 0 else 0.0
 
-    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, red_rows, groups, lam_series)
+    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, str(st.get("mission_unit", "h")),
+                            red_rows, groups, lam_series)
     if not (series_rows or red_rows or groups):
         notes.append("no components with reliability data")
         return res

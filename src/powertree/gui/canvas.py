@@ -201,17 +201,27 @@ class BlockItem(QtWidgets.QGraphicsItem):
         p.drawRect(QtCore.QRectF(0, 0, self.w, self.header))
         p.restore()
 
+        # header: name on the left; on the right the part number (if shown and set) or the kind
+        sc = self.scene()
+        show_mpn = bool(sc.project.settings.get("show_mpn", True)) if hasattr(sc, "project") else True
+        tag = (str(b.get("mpn", "")).strip() if show_mpn else "") or b.kind.upper()
         f = p.font()
-        f.setPointSizeF(9.5 * s)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(INK)
-        p.drawText(QtCore.QRectF(8, 0, self.w - 70 * s, self.header), LEFT, b.name)
         f.setBold(False)
         f.setPointSizeF(7.5 * s)
+        fm = QtGui.QFontMetricsF(f)
+        tag_w = min(fm.horizontalAdvance(tag) + 2, self.w * 0.55)
+        tag = fm.elidedText(tag, Qt.TextElideMode.ElideRight, tag_w)
         p.setFont(f)
         p.setPen(INK_DIM)
-        p.drawText(QtCore.QRectF(self.w - 70 * s, 0, 62 * s, self.header), RIGHT, b.kind.upper())
+        p.drawText(QtCore.QRectF(self.w - 8 - tag_w, 0, tag_w, self.header), RIGHT, tag)
+        f.setPointSizeF(9.5 * s)
+        f.setBold(True)
+        name_w = self.w - 22 - tag_w
+        p.setFont(f)
+        p.setPen(INK)
+        p.drawText(QtCore.QRectF(8, 0, name_w, self.header), LEFT,
+                   QtGui.QFontMetricsF(f).elidedText(b.name, Qt.TextElideMode.ElideRight, name_w))
+        f.setBold(False)
 
         # ports
         f.setPointSizeF(8 * s)
