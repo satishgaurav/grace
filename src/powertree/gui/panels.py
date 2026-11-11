@@ -67,6 +67,21 @@ def _label(spec: FieldSpec) -> str:
     return f"{spec.label} [{spec.unit}]" if spec.unit else spec.label
 
 
+def _serial_numbers(ports: list[dict]) -> list[str]:
+    """One running number per rail, except rails sharing a (non-empty) Group with the rail right
+    above them, which repeat that same number - a grouped block of rails counts as one item."""
+    nums: list[str] = []
+    n = 0
+    prev_group = None
+    for p in ports:
+        g = str(p.get("group", "")).strip()
+        if not (g and g == prev_group):
+            n += 1
+        nums.append(str(n))
+        prev_group = g
+    return nums
+
+
 class PropertiesPanel(QtWidgets.QScrollArea):
     changed = Signal()  # a parameter changed
     portsChanged = Signal(str)  # ports edited / added / removed (block id)
@@ -371,7 +386,9 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         tbl = QtWidgets.QTableWidget(len(b.ports), len(specs))
         self._table = tbl
         tbl.setHorizontalHeaderLabels([_label(s) for s in specs])
-        tbl.verticalHeader().setVisible(True)  # serial number (1, 2, 3, ...) per rail
+        tbl.verticalHeader().setVisible(True)
+        for r, num in enumerate(_serial_numbers(b.ports)):
+            tbl.setVerticalHeaderItem(r, QtWidgets.QTableWidgetItem(num))
         tbl.setMinimumHeight(130)
         tbl.horizontalHeader().setStretchLastSection(True)
         for r, port in enumerate(b.ports):
@@ -384,27 +401,42 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         groups = Counter(str(p.get("group", "")).strip() for p in b.ports if str(p.get("group", "")).strip())
         if groups:
             text = ", ".join(f"{name} ({n} rail{'s' if n != 1 else ''})" for name, n in groups.items())
-            summary = QtWidgets.QLabel(f"Groups: {text}")
+            summary = QtWidgets.QLabel(f"Groups: {text}  (rails sharing a group share one serial number "
+                                       "above and are wired from the same source)")
             summary.setWordWrap(True)
             summary.setStyleSheet("color: #4b5563;")
             v.addWidget(summary)
 
-        row = QtWidgets.QHBoxLayout()
+        row1 = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("+ Add")
         rem = QtWidgets.QPushButton("− Remove selected")
+        add.clicked.connect(lambda: self._add_port(b))
+        rem.clicked.connect(lambda: self._remove_port(b))
+        row1.addWidget(add)
+        row1.addWidget(rem)
+        v.addLayout(row1)
+
+        row2 = QtWidgets.QHBoxLayout()
         up = QtWidgets.QPushButton("↑ Move up")
         down = QtWidgets.QPushButton("↓ Move down")
         up.setToolTip("Reorder this rail - wiring follows it, nothing is rewired.")
         down.setToolTip("Reorder this rail - wiring follows it, nothing is rewired.")
-        add.clicked.connect(lambda: self._add_port(b))
-        rem.clicked.connect(lambda: self._remove_port(b))
         up.clicked.connect(lambda: self._move_port(b, -1))
         down.clicked.connect(lambda: self._move_port(b, 1))
-        row.addWidget(add)
-        row.addWidget(rem)
-        row.addWidget(up)
-        row.addWidget(down)
-        v.addLayout(row)
+        row2.addWidget(up)
+        row2.addWidget(down)
+        v.addLayout(row2)
+
+        row3 = QtWidgets.QHBoxLayout()
+        grp = QtWidgets.QPushButton("Group selected")
+        ungrp = QtWidgets.QPushButton("Ungroup selected")
+        grp.setToolTip("Select 2+ adjacent rails fed from the same source and group them - they'll "
+                       "share one serial number above.")
+        grp.clicked.connect(lambda: self._group_selected(b))
+        ungrp.clicked.connect(lambda: self._ungroup_selected(b))
+        row3.addWidget(grp)
+        row3.addWidget(ungrp)
+        v.addLayout(row3)
         return box
 
     @staticmethod
@@ -487,6 +519,35 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         new_row = max(0, min(len(b.ports) - 1, idx + delta))
         if self._table is not None:
             self._table.selectRow(new_row)
+
+    def _group_selected(self, b) -> None:
+        if self._table is None:
+            return
+        rows = sorted({i.row() for i in self._table.selectedIndexes()})
+        if len(rows) < 2:
+            QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), "Select 2+ rails to group them")
+            return
+        existing = next((b.ports[r].get("group", "").strip() for r in rows if b.ports[r].get("group", "").strip()),
+                        "")
+        name, ok = QtWidgets.QInputDialog.getText(self, "Group rails", "Group name:", text=existing)
+        name = name.strip()
+        if not ok or not name:
+            return
+        for r in rows:
+            b.ports[r]["group"] = name
+        self.portsChanged.emit(b.id)
+        self.show_block(self.project, b.id)
+
+    def _ungroup_selected(self, b) -> None:
+        if self._table is None:
+            return
+        rows = sorted({i.row() for i in self._table.selectedIndexes()})
+        if not rows:
+            return
+        for r in rows:
+            b.ports[r]["group"] = ""
+        self.portsChanged.emit(b.id)
+        self.show_block(self.project, b.id)
 
     def _remove_port(self, b) -> None:
         if self._table is None:

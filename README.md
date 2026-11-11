@@ -30,9 +30,12 @@ uv run pytest tests                        # engine tests (no Qt needed)
   treated as a plain series part (noted in the full project's Limits).
 * **Reorder a block's rails/outputs**: select the block, then "↑ Move up"/"↓ Move down" in its ports table
   (next to Add/Remove) swaps the selected rail with its neighbor - existing wires follow the rail they were
-  attached to, nothing gets rewired. Each rail also shows a serial number (the table's row number) and an
-  optional **Group** name - rails sharing a group name are counted in a summary below the table (e.g.
-  "Groups: Core (2 rails), IO (2 rails)"), handy for a load with many similar rails.
+  attached to, nothing gets rewired. Each rail shows a serial number (left of the table).
+* **Group rails fed from the same source**: select 2+ adjacent rails (e.g. several reset/control lines that
+  are really just one shared supply split into named connections) and "Group selected" names them as one
+  group - they then share a single serial number instead of counting separately, with a summary below the
+  table (e.g. "Groups: VRST_HIGH (4 rails)"). "Ungroup selected" undoes it. Move up/down first if the rails
+  to group aren't already adjacent.
 * **Reuse a component across blocks**: select an already-configured block, Edit > Copy properties, then
   select one or more other blocks of the *same kind* and Edit > Paste properties - copies component info,
   electrical/thermal settings and reliability data (not State, name, position or ports/rails/wiring) onto
