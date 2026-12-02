@@ -13,7 +13,7 @@ def fmt_mtbf(h: float | None) -> str:
     return "n/a" if h is None else f"{h:,.0f} h ({h / 8760:.1f} y)"
 
 
-def report(project: Project) -> str:
+def report(project: Project, fmeca: bool = False) -> str:
     a = analyze(project)
     rel = compute(project, a)
     s = a.summary
@@ -38,13 +38,31 @@ def report(project: Project) -> str:
                f"converter+switch loss {s.p_conv_loss:.4f} W (of which Iq {s.p_iq * 1e3:.3f} mW) | "
                f"system efficiency {eff}")
     out.append("")
-    out.append(f"{'Block':<14}{'FIT':>10}{'Tj[C]':>8}{'AF':>7}{'Share':>8}   Note")
-    for r in sorted((r for r in rel.blocks if r.included), key=lambda r: -r.lam_eq):
-        out.append(f"{r.name:<14}{fmt_fit(r.fit):>10}{r.tj:>8.1f}{r.af:>7.2f}{r.share * 100:>7.1f}%   {r.note}")
+    out.append(f"{'Block':<14}{'Sev':<6}{'FIT':>10}{'Tj[C]':>8}{'AF':>7}{'Share':>8}   Note")
+    for r in sorted((r for r in rel.blocks if r.included), key=lambda r: (r.worst_level, -r.share, -r.lam_eq)):
+        share = f"{r.share * 100:>7.1f}%" if r.share > 0 else f"{'-':>8}"
+        sev = r.severity_label + ("!" if r.critical_item else "")
+        out.append(f"{r.name:<14}{sev:<6}{fmt_fit(r.fit):>10}{r.tj:>8.1f}{r.af:>7.2f}{share}   {r.note}")
     out.append("")
     rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f}%"
-    out.append(f"System: {fmt_fit(rel.fit)} FIT | MTBF {fmt_mtbf(rel.mtbf)} | "
+    out.append(f"Loss of mission (severity 1-2): {fmt_fit(rel.fit)} FIT | MTBF {fmt_mtbf(rel.mtbf)} | "
                f"R({rel.mission_label}) = {rm}")
+    for name, r in (("No major degradation (1-3)", rel.no_major), ("Full capability (all)", rel.full)):
+        if r is not None:
+            q = "n/a" if r.r_mission is None else f"{r.r_mission * 100:.3f}%"
+            out.append(f"{name}: {fmt_fit(r.fit)} FIT | MTBF {fmt_mtbf(r.mtbf)} | R({rel.mission_label}) = {q}")
+    n_items = sum(1 for r in rel.blocks if r.critical_item)
+    if n_items:
+        out.append(f"{n_items} dependability critical item(s) (single point, severity 1-3; marked '!')")
+    if fmeca:
+        out.append("")
+        out.append("FMECA (ECSS-Q-ST-30C 6.4.2.2; CN = SN x PN per ECSS-Q-ST-30-02; ! = critical item)")
+        out.append(f"{'Item':<14}{'Failure mode':<28}{'Share':>7}{'FIT':>10}  {'Sev':<5}{'P(mission)':>11}"
+                   f"{'PN':>4}{'CN':>4}  End effect")
+        for m in rel.fmeca:
+            out.append(f"{m.block_name:<14}{m.mode[:27]:<28}{m.share * 100:>6.3g}%{fmt_fit(m.fit):>10}  "
+                       f"{m.severity_label + ('!' if m.critical_item else ''):<5}{m.probability:>11.2e}{m.pn:>4}"
+                       f"{m.cn:>4}  {m.end_effect}")
     if a.issues or rel.notes:
         out.append("")
         for i in a.issues:
@@ -63,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--system-state", help="Active system state/operating mode (e.g. IMAGING); "
                                            "omit for each block's base State")
     ap.add_argument("--ambient", type=float)
+    ap.add_argument("--fmeca", action="store_true", help="Also print the FMECA table (every failure mode)")
     ns = ap.parse_args(argv)
     p = Project.load(ns.project)
     if ns.scenario:
@@ -77,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         p.settings["active_system_state"] = ns.system_state
     if ns.ambient is not None:
         p.settings["ambient_c"] = ns.ambient
-    print(report(p))
+    print(report(p, fmeca=ns.fmeca))
     return 0
 
 

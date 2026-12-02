@@ -791,3 +791,327 @@ def test_global_and_project_part_libraries(tmp_path):
     assert [t.scope for t in load_library(reopened, home)][-1] == "global"
     assert delete_part(g, base=home) and not delete_part(g, base=home)
     assert len(load_library(reopened, home)) == len(BUILTIN)
+
+
+# ------------------------------------------- failure severity (ECSS-Q-ST-30C criticality)
+def _sensor_tree():
+    """12V -> MAIN -> {VDD_TX, PRE_MS -> VLABG_MS} -> SENSOR (3 rails); every block 100 FIT, no derating."""
+    p = Project()
+    s = p.add_block("source", "12V", ports=[{"name": "V", "v": 12.0}])
+    reg = lambda n, v: p.add_block("regulator", n, {"rel_unit": "FIT", "rel_value": 100.0, "ea": 0.0},
+                                   [{"name": "O", "vout": v, "mode": "linear", "dropout": 0.1}])
+    main, tx, pre, labg = reg("MAIN", 5.0), reg("VDD_TX", 2.15), reg("PRE_MS", 4.0), reg("VLABG_MS", 2.85)
+    sensor = p.add_block("load", "SENSOR", {"rel_unit": "FIT", "rel_value": 100.0, "ea": 0.0},
+                         [{"name": n, "vnom": v, "tol": 5, "typ": 0.01, "max": 0.01}
+                          for n, v in (("VDD_TX", 2.15), ("VLABG_MS", 2.85))])
+    p.connect(s.id, 0, main.id, 0)
+    p.connect(main.id, 0, tx.id, 0)
+    p.connect(main.id, 0, pre.id, 0)
+    p.connect(pre.id, 0, labg.id, 0)
+    p.connect(tx.id, 0, sensor.id, 0)
+    p.connect(labg.id, 0, sensor.id, 1)
+    return p, main, tx, pre, labg, sensor
+
+
+MAJOR, MINOR = "3 Major - major mission degradation", "4 Minor - minor degradation / negligible"
+CRITICAL, CATASTROPHIC = "2 Critical - loss of mission", "1 Catastrophic - failure propagation"
+
+
+def test_severity_default_auto_is_loss_of_mission_everywhere():
+    p, *_ = _sensor_tree()
+    rel = compute(p, analyze(p))
+    assert {b.severity_label for b in rel.blocks if b.included} == {"2SP"}
+    assert rel.full is None and rel.no_major is None
+    assert rel.fit == pytest.approx(500.0)
+    assert all(b.critical_item for b in rel.blocks if b.included)  # single point, severity <= 3
+
+
+def test_major_rail_and_its_dedicated_upstream_leave_the_loss_of_mission_figure():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params["severity"] = MAJOR
+    rel = compute(p, analyze(p))
+    by = {b.name: b for b in rel.blocks}
+    assert by["VLABG_MS"].severity == 3
+    assert by["PRE_MS"].severity == 3 and "level 3 from VLABG_MS" in by["PRE_MS"].note  # auto, ECSS 5.4.1f
+    assert [by[n].severity for n in ("MAIN", "VDD_TX", "SENSOR")] == [2, 2, 2]
+    assert rel.fit == pytest.approx(300.0)  # MAIN + VDD_TX + SENSOR
+    assert rel.r_mission == pytest.approx(math.exp(-300e-9 * 8760))
+    assert rel.full is not None and rel.full.fit == pytest.approx(500.0) and rel.no_major is None
+    assert by["VLABG_MS"].share == 0.0 and by["VLABG_MS"].critical_item  # single point, major
+    assert sum(b.share for b in rel.blocks) == pytest.approx(1.0)
+
+
+def test_three_success_levels():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params["severity"] = MINOR
+    pre.params["severity"] = MAJOR  # explicit, and not below VLABG_MS's level, so it stays 3
+    rel = compute(p, analyze(p))
+    assert rel.fit == pytest.approx(300.0)
+    assert rel.no_major.fit == pytest.approx(400.0) and rel.full.fit == pytest.approx(500.0)
+    by = {b.name: b for b in rel.blocks}
+    assert not by["VLABG_MS"].critical_item and by["PRE_MS"].critical_item
+
+
+def test_explicit_level_raised_when_its_loss_takes_out_a_more_severe_block():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    pre.params["severity"] = MINOR  # but it is VLABG_MS's only input, and VLABG_MS is level 2
+    rel = compute(p, analyze(p))
+    pre_row = next(b for b in rel.blocks if b.name == "PRE_MS")
+    assert pre_row.severity == 2 and "takes out VLABG_MS (level 2)" in pre_row.note
+    assert rel.fit == pytest.approx(500.0) and rel.full is None
+
+
+def test_catastrophic_counts_in_mission_but_upstream_inherits_only_level_2():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params["severity"] = CATASTROPHIC  # its failure propagates
+    rel = compute(p, analyze(p))
+    by = {b.name: b for b in rel.blocks}
+    assert by["VLABG_MS"].severity == 1 and by["VLABG_MS"].critical
+    assert by["PRE_MS"].severity == 2  # losing its supply is loss of VLABG_MS, not propagation
+    assert rel.fit == pytest.approx(500.0)
+
+
+def test_redundant_block_is_R_and_a_critical_item_only_through_its_criticality_number():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    tx.params.update(rel_n=2, rel_k=1)
+    rel = compute(p, analyze(p))
+    row = next(b for b in rel.blocks if b.name == "VDD_TX")
+    m = row.modes[0]
+    assert row.severity_label == "2R" and m.severity_label == "2R"
+    assert m.pn == 3 and m.cn == 9 and row.critical_item  # 2 x 100 FIT over 8760 h ~ 1.8e-3: occasional
+    tx.params["rel_value"] = 0.1
+    m = next(b for b in compute(p, analyze(p)).blocks if b.name == "VDD_TX").modes[0]
+    assert m.pn == 1 and m.cn == 3 and not m.critical_item  # extremely remote, redundant: not critical
+
+
+def test_severity_uses_whole_project_for_a_subset():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params["severity"] = MAJOR
+    sub = compute(p, analyze(p), block_ids={pre.id})  # PRE_MS alone: still level 3 - it only feeds VLABG_MS
+    assert next(b for b in sub.blocks if b.name == "PRE_MS").severity == 3
+
+
+# ------------------------------------------------------------- FMEA / FMECA failure modes
+def test_no_failure_modes_is_one_loss_of_function_mode():
+    p, *_ = _sensor_tree()
+    rel = compute(p, analyze(p))
+    main = next(b for b in rel.blocks if b.name == "MAIN")
+    assert [(m.mode, m.share, m.effect) for m in main.modes] == [("Loss of function", 1.0, "loss of output")]
+    assert len(rel.fmeca) == 5 and rel.fit == pytest.approx(500.0)
+
+
+def test_shares_below_100_leave_remainder_as_loss_of_output():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params["failure_modes"] = [{"mode": "Pass element short", "share": 0.3, "effect": "overvoltage on output"}]
+    modes = next(b for b in compute(p, analyze(p)).blocks if b.name == "VLABG_MS").modes
+    assert [(m.effect, round(m.share, 3)) for m in modes] == [("overvoltage on output", 0.3), ("loss of output", 0.7)]
+
+
+def test_short_on_input_of_a_major_rail_collapses_the_shared_rail():
+    """VLABG_MS is level 3, but 20 % of its failures short its input: that pulls PRE_MS's output down -
+    and, with PRE_MS not containing shorts, MAIN's rail too, which also feeds VDD_TX (level 2)."""
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params.update(severity=MAJOR, failure_modes=[
+        {"mode": "Input cap short", "share": 0.2, "effect": "short on input rail", "detection": "OCP telemetry"}])
+    pre.params["contains_faults"] = False
+    rel = compute(p, analyze(p))
+    labg_row = next(b for b in rel.blocks if b.name == "VLABG_MS")
+    short = next(m for m in labg_row.modes if m.effect == "short on input rail")
+    assert short.level == 2 and short.propagates and set(short.hits) == {"MAIN", "PRE_MS", "VDD_TX"}
+    assert short.detection == "OCP telemetry" and short.critical_item
+    assert "takes out MAIN, PRE_MS, VDD_TX (level 2)" in labg_row.note
+    # loss of mission: MAIN, VDD_TX, SENSOR (300) + the propagating 20 % of VLABG_MS (20)
+    assert rel.fit == pytest.approx(320.0)
+    assert rel.full.fit == pytest.approx(500.0)  # nothing fails: all modes counted once
+
+
+def test_a_short_stops_at_a_supplier_that_contains_it():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params.update(severity=MAJOR,
+                       failure_modes=[{"mode": "Short", "share": 0.2, "effect": "short on input rail"}])
+    rel = compute(p, analyze(p))  # PRE_MS is a regulator: contains shorts by default
+    short = next(m for b in rel.blocks if b.name == "VLABG_MS" for m in b.modes if m.effect != "loss of output")
+    assert short.hits == ["PRE_MS"] and short.level == 3  # PRE_MS only feeds the level-3 rail
+    assert rel.fit == pytest.approx(300.0)
+
+
+def test_overvoltage_damages_every_consumer_including_a_multi_rail_load():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    labg.params.update(severity=MAJOR,
+                       failure_modes=[{"mode": "Pass element short", "share": 0.1, "effect": "overvoltage on output"}])
+    rel = compute(p, analyze(p))
+    ov = next(m for b in rel.blocks if b.name == "VLABG_MS" for m in b.modes if m.effect != "loss of output")
+    assert ov.hits == ["SENSOR"] and ov.level == 2
+    assert rel.fit == pytest.approx(310.0)
+
+
+def test_short_defeats_redundancy():
+    """Hot-shared pair feeding one rail: one leg shorting the shared output takes the rail down for both."""
+    p = Project()
+    s = p.add_block("source", "BUS", ports=[{"name": "V", "v": 12.0}])
+    legs = [p.add_block("regulator", f"PSU{i}", {"rel_unit": "FIT", "rel_value": 1000.0, "ea": 0.0},
+                        [{"name": "O", "vout": 5.0, "mode": "switching", "eta": 0.9}]) for i in (1, 2)]
+    load = p.add_block("load", "LOAD", {"rel_unit": "FIT", "rel_value": 0.0},
+                       [{"name": "VIN", "vnom": 5.0, "tol": 5, "typ": 0.1, "max": 0.1, "redundancy": "hot_shared"}])
+    for leg in legs:
+        p.connect(s.id, 0, leg.id, 0)
+        p.connect(leg.id, 0, load.id, 0)
+    t = 8760.0
+    r_leg = math.exp(-1000e-9 * t)
+    assert compute(p, analyze(p)).r_mission == pytest.approx(1 - (1 - r_leg) ** 2)
+    for leg in legs:
+        leg.params["failure_modes"] = [{"mode": "Output short", "share": 0.1, "effect": "short on output rail"}]
+    rel = compute(p, analyze(p))
+    r_open = math.exp(-900e-9 * t)
+    assert rel.r_mission == pytest.approx((1 - (1 - r_open) ** 2) * math.exp(-2 * 100e-9 * t))
+    short = next(m for m in rel.blocks[1].modes if m.effect == "short on output rail")
+    assert short.single_point and short.severity_label == "2SP"
+
+
+def test_degraded_mode_uses_its_own_severity():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    tx.params["failure_modes"] = [{"mode": "Noise above spec", "share": 0.5, "effect": "degraded", "severity": MINOR}]
+    rel = compute(p, analyze(p))
+    assert rel.fit == pytest.approx(450.0) and rel.full.fit == pytest.approx(500.0)
+
+
+def test_fmeca_criticality_numbers_follow_ecss_q_st_30_02():
+    from powertree.reliability import probability_number
+    assert [probability_number(x)[0] for x in (0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-7)] == [4, 3, 3, 2, 2, 1, 1]
+    p, *_ = _sensor_tree()
+    p.settings["mission_h"] = 1e6  # 100 FIT over 1e6 h -> P ~ 0.095: occasional
+    m = compute(p, analyze(p)).fmeca[0]
+    assert (m.sn, m.pn, m.cn) == (3, 3, 9) and m.critical_item
+
+
+def test_failure_modes_shared_by_part_number_are_copies():
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    for b in (tx, labg):
+        b.params["mpn"] = "LT3045"
+    tx.params["failure_modes"] = [{"mode": "Short", "share": 0.2, "effect": "short on input rail"}]
+    p.push_part_reliability(tx.id)
+    assert labg.params["failure_modes"] == tx.params["failure_modes"]
+    assert labg.params["failure_modes"] is not tx.params["failure_modes"]
+
+
+# ------------------------------------------------------------- web part lookup (part_agent)
+LT3045_RESULT = {
+    "part_number": "LT3045", "manufacturer": "Analog Devices",
+    "description": "20 V, 500 mA ultralow-noise LDO", "datasheet_url": "https://www.analog.com/lt3045.pdf",
+    "kind": "regulator",
+    "regulator": {"topology": "linear", "vin_min_v": 1.8, "vin_max_v": 20.0, "iq_a": 0.0022,
+                  "outputs": [{"name": "OUT", "vout_v": None, "vout_min_v": 0.0, "vout_max_v": 15.0,
+                               "imax_a": 0.5, "efficiency": None, "dropout_v": 0.26}]},
+    "switch": {"ron_ohm": None, "imax_a": None, "vdrop_v": None, "iq_a": None, "current_limited": None},
+    "load": {"rails": [], "power_typ_w": None},
+    "thermal": {"theta_ja_c_per_w": 34.0, "tj_max_c": 125.0},
+    "reliability": {"value": 0.24, "unit": "FIT", "reference_temp_c": 55.0, "confidence_level_pct": 60.0,
+                    "activation_energy_ev": 0.7, "method": "BiCMOS life test", "source_url": "https://www.analog.com/rel"},
+    "failure_modes": [{"mode": "Pass element short", "share": 0.15, "effect": "overvoltage on output",
+                       "source": "FMD-2016"}],
+    "sources": [{"field": "reliability.value", "url": "https://www.analog.com/rel", "quote": "FIT Rate (60% CL, 55 C) 0.1"}],
+    "notes": "MSOP package",
+}
+
+
+class _FakeStream:
+    def __init__(self, response, events=()):
+        self.response, self.events = response, events
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        return iter(self.events)
+
+    def get_final_message(self):
+        return self.response
+
+
+class _FakeClient:
+    """Stands in for anthropic.Anthropic(): returns the queued responses in order and records each request."""
+
+    def __init__(self, *responses):
+        from types import SimpleNamespace
+        self.queue, self.calls = list(responses), []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
+
+    def _stream(self, **kw):
+        from types import SimpleNamespace
+        self.calls.append(kw)
+        events = [SimpleNamespace(type="content_block_start",
+                                  content_block=SimpleNamespace(type="server_tool_use", name="web_search"))]
+        return _FakeStream(self.queue.pop(0), events)
+
+
+def _response(stop_reason, text=None, searches=1):
+    from types import SimpleNamespace
+    content = [SimpleNamespace(type="server_tool_use", name="web_search")]
+    if text is not None:
+        content.append(SimpleNamespace(type="text", text=text))
+    usage = SimpleNamespace(input_tokens=10000, output_tokens=2000, cache_read_input_tokens=0,
+                            cache_creation_input_tokens=0, server_tool_use=SimpleNamespace(web_search_requests=searches))
+    return SimpleNamespace(stop_reason=stop_reason, content=content, usage=usage)
+
+
+def test_lookup_resumes_a_paused_turn_and_parses_the_result():
+    import json as _json
+    from powertree.part_agent import MODEL, lookup_part
+    client = _FakeClient(_response("pause_turn"), _response("end_turn", _json.dumps(LT3045_RESULT)))
+    steps = []
+    r = lookup_part("LT3045 https://www.analog.com/lt3045.pdf", client=client, on_progress=steps.append)
+    assert r.ok and r.data["part_number"] == "LT3045" and not r.error
+    assert len(client.calls) == 2
+    first, second = client.calls
+    assert first["model"] == MODEL and first["fallbacks"] == "default"
+    assert first["output_config"]["format"]["type"] == "json_schema"
+    assert {t["name"] for t in first["tools"]} == {"web_search", "web_fetch"}
+    assert "Datasheet URL: https://www.analog.com/lt3045.pdf" in first["messages"][0]["content"]
+    assert second["messages"][1]["role"] == "assistant"  # paused turn sent back as-is, no extra user message
+    assert len(second["messages"]) == 2
+    assert "searching the web" in steps and "continuing research" in steps
+    assert r.web_searches == 2 and r.cost_usd == pytest.approx(2 * (10000 * 4 + 2000 * 20) / 1e6 + 0.02)
+    assert "output OUT is adjustable - set its Vout" in r.warnings
+
+
+def test_lookup_reports_refusal_and_bad_json_instead_of_raising():
+    from powertree.part_agent import lookup_part
+    r = lookup_part("X1", client=_FakeClient(_response("refusal")))
+    assert not r.ok and "declined" in r.error
+    r = lookup_part("X1", client=_FakeClient(_response("end_turn", "not json")))
+    assert not r.ok and "not valid JSON" in r.error
+
+
+def test_lookup_result_maps_to_a_library_part():
+    from powertree.library import instantiate
+    from powertree.part_agent import template_from_lookup
+    t = template_from_lookup(LT3045_RESULT, "LDOs", "project")
+    assert (t.kind, t.key, t.label, t.category, t.scope) == ("regulator", "proj_lt3045", "LT3045 (Analog Devices)",
+                                                             "LDOs", "project")
+    p = t.params
+    assert (p["mpn"], p["rel_unit"], p["rel_value"], p["t_ref"], p["ea"]) == ("LT3045", "FIT", 0.24, 55.0, 0.7)
+    assert "60% CL" in p["rel_source"] and "verify" in p["rel_source"]
+    assert (p["vin_min"], p["vin_max"], p["iq"], p["imax"], p["theta_ja"]) == (1.8, 20.0, 0.0022, 0.5, 34.0)
+    assert p["failure_modes"][0]["effect"] == "overvoltage on output"
+    assert t.ports == [{"name": "OUT", "vout": 0.0, "mode": "linear", "eta": 0.9, "dropout": 0.26, "imax": 0.5}]
+    b = instantiate(Project(), t)  # usable in a project straight away
+    assert b.get("rel_value") == 0.24 and b.ports[0]["dropout"] == 0.26
+
+
+def test_lookup_maps_switch_and_multi_rail_load():
+    from powertree.part_agent import template_from_lookup
+    sw = dict(LT3045_RESULT, kind="switch", part_number="TPS22918",
+              switch={"ron_ohm": 0.052, "imax_a": 2.0, "vdrop_v": None, "iq_a": 8e-6, "current_limited": False})
+    t = template_from_lookup(sw)
+    assert (t.params["ron"], t.params["imax"], t.params["contains_faults"]) == (0.052, 2.0, False) and t.ports == []
+    load = dict(LT3045_RESULT, kind="load", part_number="XC7A35T",
+                load={"power_typ_w": 1.2, "rails": [{"name": "VCCINT", "vnom_v": 1.0, "tol_pct": 3, "i_typ_a": 0.5,
+                                                     "i_max_a": None},
+                                                    {"name": "VCCAUX", "vnom_v": 1.8, "tol_pct": 5, "i_typ_a": 0.1,
+                                                     "i_max_a": 0.2}]})
+    t = template_from_lookup(load)
+    assert [(p["name"], p["vnom"], p["typ"], p["max"]) for p in t.ports] == [("VCCINT", 1.0, 0.5, 0.5),
+                                                                              ("VCCAUX", 1.8, 0.1, 0.2)]

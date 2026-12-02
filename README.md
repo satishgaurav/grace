@@ -49,6 +49,15 @@ uv run pytest tests                        # engine tests (no Qt needed)
   in one go. A row shows *(mixed)* when the selected blocks currently differ.
 * **Part number on the block**: a block with a Part number shows it at the right of its header in place of
   the kind label (View > Show part numbers on blocks toggles this; saved with the project).
+* **Look up parts online** (Parts > Look up parts online…): paste part numbers or datasheet URLs, one per line
+  (or "PART URL"). Claude (`claude-opus-5-5`, with Anthropic's server-side web search/fetch) reads the
+  manufacturer's datasheet and reliability data and returns kind, rails and voltages, Iq, efficiency, dropout,
+  θJA, MTBF/FIT with its reference temperature, confidence level and method, and failure modes when a source
+  gives them - each value with a source URL and quote. Results are shown for review (with a "check" list:
+  adjustable outputs, missing reference temperature, ...) and only the ones you tick are saved, to the global
+  or project library. Missing values are left at the tool's defaults, never guessed. Each part takes ~1-3 min;
+  the estimated cost is shown per part. Needs Anthropic API credentials: `ANTHROPIC_API_KEY`, or
+  `ant auth login`. Batch from the command line: `uv run powertree-parts LT3045 TPS7H4003 --json parts.json`.
 * **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
   unit, data source, reference temperature and Ea - edit them on one block and every other block with that
   part number follows; a block that is given an existing part number picks the data up. Tick *Override shared
@@ -90,6 +99,45 @@ stage above and a source to the stage below.
 | Heat / passed | `Pdiss = Pin - Pout`; loads: all of `Pin` is heat |
 | Tj | `Tamb + Pdiss * theta_JA` |
 | Reliability | lambda = 1/MTBF (h or Mh) or FIT*1e-9; `AF = exp(Ea/k * (1/Tref - 1/Tj))`; series sum; k-of-n groups; loads' quantity |
+
+**Failure severity (ECSS-Q-ST-30C)**: not every block's failure ends the mission - e.g. losing an MS-only
+sensor rail degrades the instrument while the PAN section keeps working. Each block has a *Failure severity*
+(Reliability group, or set it on many blocks at once from a multi-selection) using the Table 5-1 categories:
+1 Catastrophic (its failure propagates), 2 Critical (loss of mission), 3 Major and 4 Minor mission degradation.
+* **Auto** (default) takes the worst level of what the block feeds (ECSS 5.4.1f), so marking the rail
+  regulators of a non-essential section level 3 is enough - a pre-regulator feeding only them becomes level 3
+  too. A block feeding nothing is level 2, so existing projects keep their previous numbers.
+* An explicit level is raised when the block is the input of a more severe regulator/switch/single-rail load
+  (losing it takes that block out); the Note column says so. Supply loss to a level-1 block counts as level 2.
+* The headline **loss-of-mission** MTBF/R(t) counts severity 1-2 blocks only; *no major degradation* (1-3)
+  and *full capability* (all blocks) are shown below it when they differ (ECSS 5.3.1b success levels).
+* Severity ignores redundancy (ECSS 5.3.2b); the Severity column adds **SP** (single point) or **R**
+  (redundant), and ⚠ marks **dependability critical items** - single point with severity 1-3, or any
+  severity 1 (ECSS 6.5a). CSV/Excel exports carry the severity, the critical-item flag and all success levels.
+
+**FMEA / FMECA and failure propagation (ECSS-Q-ST-30C 6.4.2.2)**: a part doesn't only fail "open". In a
+block's Reliability section, *Failure modes (FMEA)* splits its failure rate over modes (shares from e.g.
+FMD-2016 or the manufacturer), each with an effect and its detection / compensating provisions:
+* **loss of output** - the block's own severity; redundancy (k-of-n, source groups) can mask it.
+* **short on input rail / short on output rail** - collapses that whole rail (every supplier and consumer
+  wired to it) and climbs upstream through any regulator/switch that doesn't *contain downstream shorts*
+  (Electrical section: on by default for regulators - current limit/foldback - off for switches, since a
+  plain load switch or ORing diode passes a short straight to its input; sources always stop it).
+* **overvoltage on output** - damages every consumer on the output rail (passed on through switches),
+  multi-rail loads included.
+* **degraded** - the severity you give the mode.
+
+A mode's severity is the worst of the block's own loss and what it takes out, found from the wiring; it's
+counted at that level in the success figures and, being one event, **defeats redundancy** (a shorted leg of
+a hot-shared pair pulls the shared rail down for both). Shares left below 100 % are loss of output; no modes
+at all = one *loss of function* mode, so existing projects are unchanged. Failure modes are part data, so
+blocks with the same Part number share them.
+
+The **FMECA** results tab (and CLI `--fmeca`, CSV/Excel *FMECA* section/sheet) lists every mode: share, mode
+FIT, end effect, severity (SP/R), probability over the mission, probability number PN, criticality number
+CN = SN × PN and the critical-item flag (severity 1, single point with severity 1-3, CN ≥ 6, or failure
+propagation - ECSS-Q-ST-30C 6.5a). SN is 4..1 for severity 1..4 and PN is 4 (P > 1e-1), 3 (> 1e-3),
+2 (> 1e-5) or 1 per ECSS-Q-ST-30-02 - that standard isn't in `standards/`, so check these bands against it.
 
 **Negative-voltage rails** (inverting charge pumps, negative LDOs like the LT3094, negative load
 rails) are supported directly - just enter a negative Voltage/Vout/Vnom. A regulator's own output

@@ -5,8 +5,8 @@ from collections import Counter
 
 from ..analysis import AnalysisResult, status_label, subset_summary
 from ..library import Template
-from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, PART_REL_KEYS, PORT_FIELDS, RELIABILITY_FIELDS, STATE_FIELDS,
-                     Connection, FieldSpec, Project, parse_curve)
+from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, PART_REL_KEYS, PORT_FIELDS, RELIABILITY_FIELDS,
+                     SEVERITY_CHOICES, STATE_FIELDS, Connection, FieldSpec, Project, parse_curve)
 from ..reliability import compute as compute_reliability, fmt_fit
 from .canvas import MIME
 from .qt import QtCore, QtGui, QtWidgets, Signal  # noqa: F401 - imported first so matplotlib picks the same Qt binding
@@ -278,6 +278,107 @@ class PropertiesPanel(QtWidgets.QScrollArea):
                 hint.setWordWrap(True)
                 hint.setStyleSheet("color: gray;")
                 box.layout().insertRow(0, hint)
+        box.layout().addRow(self._failure_modes_box(project, b))
+        return box
+
+    MODE_COLS = ["Failure mode", "Share [%]", "Effect", "Severity (degraded only)",
+                 "Detection / compensating provisions"]
+
+    def _failure_modes_box(self, project: Project, b) -> QtWidgets.QGroupBox:
+        """FMEA failure modes of this part: name, share of its failure rate, effect, provisions."""
+        box = QtWidgets.QGroupBox("Failure modes (FMEA)")
+        v = QtWidgets.QVBoxLayout(box)
+        tip = QtWidgets.QLabel("Split the failure rate over the part's failure modes (e.g. from FMD-2016 or the "
+                               "manufacturer). Shorts and overvoltage take out other blocks through the wiring and "
+                               "defeat redundancy. Any share left below 100 % counts as loss of output.")
+        tip.setWordWrap(True)
+        tip.setStyleSheet("color: gray;")
+        v.addWidget(tip)
+        tbl = QtWidgets.QTableWidget(0, len(self.MODE_COLS))
+        tbl.setHorizontalHeaderLabels(self.MODE_COLS)
+        tbl.horizontalHeader().setStretchLastSection(True)
+        tbl.setMinimumHeight(110)
+        v.addWidget(tbl)
+        total = QtWidgets.QLabel()
+        v.addWidget(total)
+        sev_choices = list(SEVERITY_CHOICES[1:])
+
+        def combo(choices, current):
+            cb = QtWidgets.QComboBox()
+            cb.addItems(choices)
+            cb.setCurrentText(current if current in choices else choices[-1])
+            cb.currentTextChanged.connect(lambda _t: save())
+            return cb
+
+        def add_row(m: dict) -> None:
+            r = tbl.rowCount()
+            tbl.insertRow(r)
+            tbl.setItem(r, 0, QtWidgets.QTableWidgetItem(str(m.get("mode", ""))))
+            tbl.setItem(r, 1, QtWidgets.QTableWidgetItem(f"{float(m.get('share', 0.0)) * 100:g}"))
+            tbl.setCellWidget(r, 2, combo(list(FAILURE_EFFECTS), str(m.get("effect", FAILURE_EFFECTS[0]))))
+            tbl.setCellWidget(r, 3, combo(sev_choices, str(m.get("severity", sev_choices[-1]))))
+            tbl.setItem(r, 4, QtWidgets.QTableWidgetItem(str(m.get("detection", ""))))
+
+        def rows() -> list[dict]:
+            out = []
+            for r in range(tbl.rowCount()):
+                try:
+                    share = float((tbl.item(r, 1).text() if tbl.item(r, 1) else "0").strip() or 0) / 100.0
+                except ValueError:
+                    share = 0.0
+                out.append({"mode": tbl.item(r, 0).text().strip() if tbl.item(r, 0) else "",
+                            "share": max(0.0, share), "effect": tbl.cellWidget(r, 2).currentText(),
+                            "severity": tbl.cellWidget(r, 3).currentText(),
+                            "detection": tbl.item(r, 4).text() if tbl.item(r, 4) else ""})
+            return out
+
+        def show_total(modes: list[dict]) -> None:
+            s = sum(m["share"] for m in modes) * 100
+            if not modes:
+                total.setText("No modes: every failure is loss of output.")
+            elif s > 100.0 + 1e-6:
+                total.setText(f"<span style='color:#d92d20'>Shares sum to {s:g} % - scaled down to 100 %.</span>")
+            else:
+                total.setText(f"Shares sum to {s:g} %" + (f"; remaining {100 - s:g} % = loss of output." if s < 100 - 1e-6
+                                                         else "."))
+
+        def save() -> None:
+            if self._building:
+                return
+            modes = rows()
+            b.params["failure_modes"] = modes
+            show_total(modes)
+            project.push_part_reliability(b.id)  # failure-mode distribution is part data
+            self.changed.emit()
+
+        building = self._building
+        self._building = True
+        for m in b.get("failure_modes") or []:
+            add_row(m)
+        self._building = building
+        show_total(rows())
+        tbl.itemChanged.connect(lambda _it: save())
+        tbl.resizeColumnsToContents()
+
+        btns = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton("+ Add mode")
+        rem = QtWidgets.QPushButton("– Remove selected")
+
+        def on_add():
+            self._building = True
+            add_row({"mode": "", "share": 0.0, "effect": FAILURE_EFFECTS[0]})
+            self._building = False
+            save()
+
+        def on_remove():
+            for r in sorted({i.row() for i in tbl.selectedIndexes()}, reverse=True):
+                tbl.removeRow(r)
+            save()
+        add.clicked.connect(on_add)
+        rem.clicked.connect(on_remove)
+        btns.addWidget(add)
+        btns.addWidget(rem)
+        v.addLayout(btns)
         return box
 
     def show_connection(self, project: Project | None, conn: Connection | None) -> None:
@@ -414,12 +515,14 @@ class PropertiesPanel(QtWidgets.QScrollArea):
 
     def _selection_state_box(self, project: Project, block_ids: set) -> QtWidgets.QGroupBox:
         """Set State (base, and per system state) on every selected block at once."""
-        box = QtWidgets.QGroupBox(f"Set state for all {len(block_ids)} selected blocks")
+        box = QtWidgets.QGroupBox(f"Set for all {len(block_ids)} selected blocks")
         f = QtWidgets.QFormLayout(box)
         blocks = [project.blocks[bid] for bid in block_ids if bid in project.blocks]
         rows = [(None, "State", ["on", "idle", "off"], [str(b.get("state", "on")) for b in blocks])]
         rows += [(name, name, ["base", "on", "idle", "off"], [b.state_overrides.get(name, "base") for b in blocks])
                  for name in project.system_states]
+        rows.append(("severity", "Failure severity", list(SEVERITY_CHOICES),
+                     [str(b.get("severity", "auto")) for b in blocks]))
         for system_state, label, choices, current in rows:
             cb = QtWidgets.QComboBox()
             mixed = len(set(current)) > 1
@@ -428,13 +531,21 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             cb.addItems(choices)
             cb.setCurrentText("(mixed)" if mixed else current[0])
             cb.setToolTip("Applies to every selected block. " + (
+                "ECSS-Q-ST-30 severity of losing the block - see the Reliability field's tooltip."
+                if system_state == "severity" else
                 "'base' = no override - the block's own State is used in this system state."
                 if system_state else "The blocks' base State (used when no system-state override applies)."))
 
             def apply(text, system_state=system_state, cb=cb):
                 if text == "(mixed)":
                     return
-                if project.set_block_states([b.id for b in blocks], text, system_state):
+                if system_state == "severity":
+                    n = sum(1 for b in blocks if b.get("severity", "auto") != text)
+                    for b in blocks:
+                        b.params["severity"] = text
+                else:
+                    n = project.set_block_states([b.id for b in blocks], text, system_state)
+                if n:
                     i = cb.findText("(mixed)")
                     if i >= 0:
                         cb.blockSignals(True)
@@ -754,7 +865,10 @@ class ResultsPanel(QtWidgets.QTabWidget):
 
     POWER_COLS = ["Block", "Kind", "Vin [V]", "Iin [A]", "Pin [W]", "Passed on [W]", "Heat [W]",
                   "…of which Iq [mW]", "Efficiency", "Tj [°C]", "Status"]
-    REL_COLS = ["Block", "FIT (at Tj)", "MTBF [h]", "Tj [°C]", "Accel. factor", "Share of failures", "Note"]
+    REL_COLS = ["Block", "Severity", "FIT (at Tj)", "MTBF [h]", "Tj [°C]", "Accel. factor",
+                "Share of mission losses", "Note"]
+    FMECA_COLS = ["Item", "Failure mode", "Share", "Mode FIT", "End effect", "Severity", "P(mission)", "PN",
+                  "CN", "Critical item", "Detection / compensating provisions"]
 
     def __init__(self):
         super().__init__()
@@ -780,6 +894,17 @@ class ResultsPanel(QtWidgets.QTabWidget):
         h.addLayout(left, 3)
         h.addWidget(self.plot, 2)
         self.addTab(rw, "Reliability")
+        # FMECA
+        fw = QtWidgets.QWidget()
+        fv = QtWidgets.QVBoxLayout(fw)
+        self.f_sum = QtWidgets.QLabel()
+        self.f_sum.setTextFormat(Qt.TextFormat.RichText)
+        self.f_sum.setWordWrap(True)
+        self.f_tbl = self._table(self.FMECA_COLS)
+        self.f_tbl.itemDoubleClicked.connect(self._fmeca_clicked)
+        fv.addWidget(self.f_sum)
+        fv.addWidget(self.f_tbl)
+        self.addTab(fw, "FMECA")
         # issues
         self.issues = QtWidgets.QListWidget()
         self.addTab(self.issues, "Issues")
@@ -796,6 +921,37 @@ class ResultsPanel(QtWidgets.QTabWidget):
         t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         t.horizontalHeader().setStretchLastSection(True)
         return t
+
+    def _fmeca_clicked(self, item) -> None:
+        bid = self.f_tbl.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
+        if bid:
+            self.blockActivated.emit(bid)
+
+    def _update_fmeca(self, rel) -> None:
+        modes = rel.fmeca
+        n_items = sum(1 for m in modes if m.critical_item)
+        n_prop = sum(1 for m in modes if m.propagates)
+        self.f_sum.setText(
+            f"<b>{len(modes)} failure modes</b> over {sum(1 for b in rel.blocks if b.included)} items &nbsp;|&nbsp; "
+            f"<b>{n_items} critical</b> (ECSS-Q-ST-30C 6.5a: severity 1, single point with severity 1-3, "
+            f"CN &ge; 6, or failure propagation) &nbsp;|&nbsp; <b>{n_prop}</b> propagate beyond their item."
+            f"<br><span style='color:gray'>CN = SN &times; PN (ECSS-Q-ST-30-02): SN 4..1 for severity 1..4; PN from "
+            f"the mode's probability over the {rel.mission_label} mission - 4 &gt; 1e-1, 3 &gt; 1e-3, 2 &gt; 1e-5, "
+            f"1 below. Double-click a row to select the block.</span>")
+        t = self.f_tbl
+        t.setRowCount(len(modes))
+        for row, m in enumerate(modes):
+            cells = [m.block_name, m.mode, f"{m.share * 100:.3g} %", fmt_fit(m.fit), m.end_effect, m.severity_label,
+                     f"{m.probability:.2e}", f"{m.pn} ({m.pn_name})", str(m.cn), "yes" if m.critical_item else "",
+                     m.detection]
+            for c, text in enumerate(cells):
+                it = _ro(text, align_right=c in (2, 3, 6, 8))
+                if c == 0:
+                    it.setData(Qt.ItemDataRole.UserRole, m.block_id)
+                if m.critical_item and c in (5, 9):
+                    it.setForeground(QtGui.QColor("#d92d20"))
+                t.setItem(row, c, it)
+        t.resizeColumnsToContents()
 
     def _issue_clicked(self, item) -> None:
         bid = item.data(Qt.ItemDataRole.UserRole)
@@ -836,21 +992,45 @@ class ResultsPanel(QtWidgets.QTabWidget):
         # reliability
         mt = "n/a" if rel.mtbf is None else f"{rel.mtbf:,.0f} h ({rel.mtbf / 8760:.1f} years)"
         rm = "n/a" if rel.r_mission is None else f"{rel.r_mission * 100:.3f} %"
-        self.r_sum.setText(f"<b>System MTBF</b> {mt} &nbsp;|&nbsp; <b>{fmt_fit(rel.fit)} FIT</b> &nbsp;|&nbsp; "
-                           f"<b>R({rel.mission_label})</b> = {rm}")
-        rows = sorted(rel.blocks, key=lambda x: (not x.included, -x.lam_eq))
+        text = (f"<b>Loss of mission</b> (severity 1-2) &nbsp; <b>MTBF</b> {mt} &nbsp;|&nbsp; "
+                f"<b>{fmt_fit(rel.fit)} FIT</b> &nbsp;|&nbsp; <b>R({rel.mission_label})</b> = {rm}")
+
+        def level_line(name, r):
+            m = "n/a" if r.mtbf is None else f"{r.mtbf:,.0f} h ({r.mtbf / 8760:.1f} years)"
+            q = "n/a" if r.r_mission is None else f"{r.r_mission * 100:.3f} %"
+            return f"<br><span style='color:gray'>{name}: MTBF {m}, {fmt_fit(r.fit)} FIT, R({rel.mission_label}) = {q}</span>"
+        if rel.no_major is not None:
+            text += level_line("No major degradation (severity 1-3)", rel.no_major)
+        if rel.full is not None:
+            text += level_line("Full capability (all blocks)", rel.full)
+        items = [b.name for b in rel.blocks if b.critical_item]
+        if items:
+            text += (f"<br><b>{len(items)} dependability critical item(s)</b> (single point, severity 1-3, "
+                     f"ECSS-Q-ST-30C 6.5a)")
+        self.r_sum.setText(text)
+        rows = sorted(rel.blocks, key=lambda x: (not x.included, x.worst_level, -x.share, -x.lam_eq))
         t = self.r_tbl
         t.setRowCount(len(rows))
         for row, b in enumerate(rows):
+            sev = b.severity_label + (f", mode {b.worst_level}" if b.worst_level < b.severity else "") \
+                + (" ⚠" if b.critical_item else "")
             if b.included:
-                cells = [b.name, fmt_fit(b.fit), f"{b.mtbf:,.0f}", f"{b.tj:.1f}", f"{b.af:.2f}",
-                         f"{b.share * 100:.1f} %", b.note]
+                cells = [b.name, sev, fmt_fit(b.fit), f"{b.mtbf:,.0f}", f"{b.tj:.1f}", f"{b.af:.2f}",
+                         f"{b.share * 100:.1f} %" if b.share > 0 else "–", b.note]
             else:
-                cells = [b.name, "–", "–", "–", "–", "–", b.note]
+                cells = [b.name, str(b.severity), "–", "–", "–", "–", "–", b.note]
             for c, text in enumerate(cells):
-                t.setItem(row, c, _ro(text, align_right=0 < c < 6))
+                it = _ro(text, align_right=1 < c < 7)
+                if c == 1:
+                    it.setToolTip("ECSS-Q-ST-30C severity of losing the block: 1 failure propagation, 2 loss of "
+                                  "mission, 3 major / 4 minor degradation; SP = single point, R = redundant; "
+                                  "'mode N' = a failure mode (e.g. a short) is worse; ⚠ = critical item")
+                    if b.worst_level > 2:
+                        it.setForeground(QtGui.QColor("#6b7280"))
+                t.setItem(row, c, it)
         t.resizeColumnsToContents()
         self.plot.set_result(rel)
+        self._update_fmeca(rel)
 
         # issues
         self.issues.clear()

@@ -14,6 +14,14 @@ from ..library import (by_key, copy_to_scope, delete_part, load_library, part_ke
                        template_from_block)
 from ..model import Project
 from ..reliability import HOURS_PER_YEAR, compute
+
+FMECA_HEADER = ["item", "failure_mode", "share", "effect", "mode_fit", "end_effect", "severity", "p_mission",
+                "pn", "sn", "cn", "critical_item", "propagates", "detection_provisions"]
+
+
+def fmeca_row(m) -> list:
+    return [m.block_name, m.mode, m.share, m.effect, m.fit, m.end_effect, m.severity_label, m.probability,
+            m.pn, m.sn, m.cn, m.critical_item, m.propagates, m.detection]
 from .canvas import CanvasView, PowerScene
 from .panels import PalettePanel, PropertiesPanel, ResultsPanel
 from .qt import QtCore, QtGui, QtSvg, QtWidgets
@@ -192,6 +200,9 @@ class MainWindow(QtWidgets.QMainWindow):
         e.addAction(self._act("Reset block si&ze", self.scene.reset_block_size, None))
         e.addSeparator()
         e.addAction(self._act("Save block as &library part…", self._save_library_part, None))
+        pm = mb.addMenu("Pa&rts")
+        pm.addAction(self._act("&Look up parts online…", self._lookup_parts, None))
+        pm.addAction(self._act("Save block as &library part…", self._save_library_part, None))
         a = mb.addMenu("&Analysis")
         a.addAction(self._act("&Run now", self.run_analysis, "F5"))
         v = mb.addMenu("&View")
@@ -484,6 +495,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(f"{verb} '{t.label}' to the {where}.", 5000)
         return True
 
+    def _lookup_parts(self):
+        from .part_lookup import PartLookupDialog  # imports the Anthropic SDK only when used
+        cats = [t.category for t in self.templates if t.scope != "builtin"]
+        PartLookupDialog(lambda t: self._store_part(t, "Saved"), cats, self).exec()
+
     def _save_library_part(self):
         blocks = [i.block for i in self.scene.selectedItems() if hasattr(i, "block")]
         if len(blocks) != 1:
@@ -593,12 +609,21 @@ class MainWindow(QtWidgets.QMainWindow):
                                 e.v, e.i, e.p])
                 w.writerow([])
                 w.writerow(["# Reliability"])
-                w.writerow(["block", "included", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
+                w.writerow(["block", "included", "severity", "critical_item", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
                 for b in rel.blocks:
-                    w.writerow([b.name, b.included, b.fit if b.included else "", b.mtbf or "",
+                    w.writerow([b.name, b.included, b.severity_label, b.critical_item, b.fit if b.included else "", b.mtbf or "",
                                 b.tj if b.included else "", b.af if b.included else "",
                                 b.share if b.included else "", b.note])
-                w.writerow(["SYSTEM", "", rel.fit, rel.mtbf or "", "", "", "", f"R({rel.mission_h:g}h)={rel.r_mission}"])
+                for name, sev, r in (("LOSS_OF_MISSION", "1-2", rel), ("NO_MAJOR_DEGRADATION", "1-3", rel.no_major),
+                                     ("FULL_CAPABILITY", "1-4", rel.full)):
+                    if r is not None:
+                        w.writerow([name, "", sev, "", r.fit, r.mtbf or "", "", "", "",
+                                    f"R({rel.mission_h:g}h)={r.r_mission}"])
+                w.writerow([])
+                w.writerow(["# FMECA"])
+                w.writerow(FMECA_HEADER)
+                for m in rel.fmeca:
+                    w.writerow(fmeca_row(m))
                 w.writerow([])
                 w.writerow(["# Issues"])
                 for i in a.issues:
@@ -634,14 +659,21 @@ class MainWindow(QtWidgets.QMainWindow):
                           e.v, e.i, e.p])
 
             rw = wb.create_sheet("Reliability")
-            rw.append(["block", "included", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
+            rw.append(["block", "included", "severity", "critical_item", "fit", "mtbf_h", "tj_C", "accel_factor", "share", "note"])
             for b in rel.blocks:
-                rw.append([b.name, b.included, b.fit if b.included else None, b.mtbf,
+                rw.append([b.name, b.included, b.severity_label, b.critical_item, b.fit if b.included else None, b.mtbf,
                           b.tj if b.included else None, b.af if b.included else None,
                           b.share if b.included else None, b.note])
-            rw.append(["SYSTEM", None, rel.fit, rel.mtbf, None, None, None,
-                      f"R({rel.mission_h:g}h)={rel.r_mission}"])
+            for name, sev, r in (("LOSS_OF_MISSION", "1-2", rel), ("NO_MAJOR_DEGRADATION", "1-3", rel.no_major),
+                                 ("FULL_CAPABILITY", "1-4", rel.full)):
+                if r is not None:
+                    rw.append([name, None, sev, None, r.fit, r.mtbf, None, None, None,
+                              f"R({rel.mission_h:g}h)={r.r_mission}"])
 
+            fw = wb.create_sheet("FMECA")
+            fw.append(FMECA_HEADER)
+            for m in rel.fmeca:
+                fw.append(fmeca_row(m))
             iw = wb.create_sheet("Issues")
             iw.append(["severity", "message"])
             for i in a.issues:

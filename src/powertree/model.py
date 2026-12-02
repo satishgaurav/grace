@@ -14,6 +14,7 @@ load       - FPGA, NAND, MCU, sensor ...  N input rails, no outputs.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 import uuid
@@ -56,6 +57,13 @@ STATE_FIELDS = [
                   "Idle: uses the Idle current/power value(s) below instead of the typ/max scenario."),
 ]
 
+# FMEA failure-mode effects (see reliability.py): what a mode does beyond losing the block
+FAILURE_EFFECTS = ("loss of output", "short on input rail", "short on output rail", "overvoltage on output",
+                   "degraded")
+
+SEVERITY_CHOICES = ("auto", "1 Catastrophic - failure propagation", "2 Critical - loss of mission",
+                    "3 Major - major mission degradation", "4 Minor - minor degradation / negligible")
+
 RELIABILITY_FIELDS = [
     FieldSpec("in_rel", "Include in reliability", "bool", True,
               tip="Untick for parts outside the system boundary (e.g. the external supply)."),
@@ -76,13 +84,19 @@ RELIABILITY_FIELDS = [
     FieldSpec("rel_own", "Override shared part data", "bool", False,
               tip="Blocks with the same Part number share the reliability data above: editing it on one "
                   "updates them all. Tick to give this block its own values instead."),
+    FieldSpec("severity", "Failure severity (ECSS-Q-ST-30)", "choice", "auto", choices=SEVERITY_CHOICES,
+              tip="Worst consequence of losing this block (ECSS-Q-ST-30C Table 5-1), assigned ignoring redundancy. "
+                  "1 = its failure propagates beyond it, 2 = loss of mission, 3 = major mission degradation, "
+                  "4 = minor degradation or negligible. Only levels 1-2 count in the loss-of-mission figure. "
+                  "Auto = the worst level of what it feeds (ECSS 5.4.1f); a block that feeds nothing is level 2."),
     FieldSpec("rel_n", "Redundancy: units installed (n)", "int", 1, "", 1.0, 1, 100, 0),
     FieldSpec("rel_k", "Redundancy: units required (k)", "int", 1, "", 1.0, 1, 100, 0,
               tip="k-of-n identical units; system works while >= k units work."),
 ]
 
-# datasheet figures that belong to the part (not the block), so blocks with the same Part number share them
-PART_REL_KEYS = ("rel_unit", "rel_value", "rel_source", "t_ref", "ea")
+# datasheet figures that belong to the part (not the block), so blocks with the same Part number share them;
+# failure_modes is a list of {mode, share, effect, severity, detection} (FMEA), edited in the properties panel
+PART_REL_KEYS = ("rel_unit", "rel_value", "rel_source", "t_ref", "ea", "failure_modes")
 
 THERMAL_FIELDS = [
     FieldSpec("theta_ja", "Thermal resistance θJA", "float", 30.0, "degC/W", 1.0, 0, 1000, 2,
@@ -107,6 +121,9 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("vin_redundancy", "Input redundancy", "choice", "single", choices=REDUNDANCY_CHOICES,
                   tip="How multiple sources feeding this block's VIN combine. 'single' keeps the old "
                       "one-driver-only rule."),
+        FieldSpec("contains_faults", "Contains downstream shorts", "bool", True,
+                  tip="Current limit / foldback / OCP: a short on its output collapses that rail but "
+                      "doesn't pull its own input down. Untick if a short passes through to its input."),
     ] + THERMAL_FIELDS,
     "switch": [
         FieldSpec("vdrop", "Fixed voltage drop", "float", 0.0, "V", 1.0, 0, 100, 3,
@@ -119,6 +136,9 @@ BLOCK_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("vin_redundancy", "Input redundancy", "choice", "single", choices=REDUNDANCY_CHOICES,
                   tip="How multiple sources feeding this block's VIN combine. 'single' keeps the old "
                       "one-driver-only rule."),
+        FieldSpec("contains_faults", "Contains downstream shorts", "bool", False,
+                  tip="Tick for a switch with current limit / OCP / eFuse. A plain load switch or ORing "
+                      "diode passes a downstream short straight to its input."),
     ] + THERMAL_FIELDS,
     "load": [
         FieldSpec("quantity", "Quantity (identical devices)", "int", 1, "", 1.0, 1, 1000, 0,
@@ -348,7 +368,7 @@ class Project:
         peers = self.part_peers(bid)
         for p in peers:
             for key in PART_REL_KEYS:
-                p.params[key] = b.get(key)
+                p.params[key] = copy.deepcopy(b.get(key))
         return len(peers)
 
     def link_part_reliability(self, bid: str) -> int:
@@ -362,7 +382,7 @@ class Project:
         if donor is None:
             return self.push_part_reliability(bid) if float(b.get("rel_value", 0.0)) > 0 else 0
         for key in PART_REL_KEYS:
-            b.params[key] = donor.get(key)
+            b.params[key] = copy.deepcopy(donor.get(key))
         return 1
 
     def set_ports(self, bid: str, ports: list[dict]) -> None:

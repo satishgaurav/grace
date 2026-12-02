@@ -172,9 +172,10 @@ def part_key(label: str, scope: str = "global") -> str:
 
 def template_from_block(block, label: str, category: str, scope: str = "global") -> Template:
     """A reusable part from a configured block: its component/electrical/thermal/reliability settings and
-    ports. Project-specific things - State, per-system-state overrides, position, size, wiring - are left out."""
-    state_keys = {f.key for f in STATE_FIELDS}
-    params = {k: copy.deepcopy(v) for k, v in block.params.items() if k not in state_keys}
+    ports. Project-specific things - State, per-system-state overrides, severity, position, size,
+    wiring - are left out."""
+    skip = {f.key for f in STATE_FIELDS} | {"severity"}  # severity is the block's role in a system
+    params = {k: copy.deepcopy(v) for k, v in block.params.items() if k not in skip}
     return Template(part_key(label, scope), category.strip() or "My parts", label.strip(), block.kind, block.name,
                     params, copy.deepcopy(block.ports), scope)
 

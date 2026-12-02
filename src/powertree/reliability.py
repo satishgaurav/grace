@@ -1,4 +1,4 @@
-"""System reliability from component MTBF / FIT data.
+"""System reliability and FMECA from component MTBF / FIT data.
 
 Model
 -----
@@ -16,19 +16,52 @@ Model
   distinct standby-redundancy (hypoexponential/Erlang) formula instead.
 * System MTBF is 1/sum(lambda) when everything is in series; with redundancy
   (k-of-n or a source group) it is the numerical integral of R(t).
+* Failure severity (block field ``severity``, ECSS-Q-ST-30C Table 5-1): 1 catastrophic (failure
+  propagation), 2 critical (loss of mission), 3 major and 4 minor mission degradation - the
+  consequence of *losing* the block. "auto" (default) takes the worst level of what the block feeds
+  (ECSS 5.4.1f: hardware criticality = highest of the functions it implements), a block feeding
+  nothing is level 2, and a level inherited from a level-1 block is capped at 2 (losing its supply
+  doesn't propagate). An explicit level is still raised to that of a regulator/switch/single-rail
+  load it is the input of, since its loss takes that block out. Severity ignores redundancy
+  (ECSS 5.3.2b); the SP/R suffix and critical-item flag (ECSS 6.5a) report it.
+* Failure modes (FMEA/FMECA, ECSS-Q-ST-30C 6.4.2.2; block param ``failure_modes``): a part's rate is
+  apportioned over its modes, each with an effect (FAILURE_EFFECTS). Shares that don't sum to 100 %
+  leave the remainder as "loss of output"; no modes = one "loss of output" mode at 100 %.
+  - loss of output: the block's own severity; redundancy (k-of-n, source groups) can mask it.
+  - short on input / output rail: collapses that whole net (every supplier output and consumer input
+    wired together) and climbs upstream through any supplier that doesn't contain shorts
+    (``contains_faults``; sources always do). Everything on the nets is lost.
+  - overvoltage on output: damages every consumer on the output net (passed on through switches).
+  - degraded: the severity given on the mode.
+  A mode's level is the worst of the block's own loss and what it takes out. Modes other than loss of
+  output defeat redundancy, so each is a single series term ``quantity * n * lambda_unit * share``.
+* Success levels (ECSS 5.3.1b): the headline figure is loss of mission - every mode of level 1-2;
+  ``no_major`` (1-3) and ``full`` (all modes) are given when they differ.
+* FMECA criticality number (ECSS-Q-ST-30-02, cited by ECSS-Q-ST-30C 6.5a.2): CN = SN * PN, with
+  SN = 5 - severity level and PN from the mode's probability over the mission (PROBABILITY_LEVELS).
+  CN >= 6, a single-point mode of level 1-3, or a mode propagating beyond the block marks a
+  dependability critical item (ECSS 6.5a).
 """
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 from .analysis import AnalysisResult
-from .model import Project
+from .model import FAILURE_EFFECTS, Project
 
 K_BOLTZMANN_EV = 8.617333262e-5
 FIT_TO_PER_HOUR = 1e-9
 MTBF_UNIT_HOURS = {"MTBF (h)": 1.0, "MTBF (Mh)": 1e6}
 HOURS_PER_YEAR = 8760.0
+
+LOSS, SHORT_IN, SHORT_OUT, OVERVOLTAGE, DEGRADED = FAILURE_EFFECTS
+PROPAGATING = (SHORT_IN, SHORT_OUT, OVERVOLTAGE)
+# ECSS-Q-ST-30-02 probability numbers: (PN, lower bound of mission probability, name)
+PROBABILITY_LEVELS = ((4, 1e-1, "probable"), (3, 1e-3, "occasional"), (2, 1e-5, "remote"),
+                      (1, 0.0, "extremely remote"))
+CRITICAL_CN = 6  # ECSS-Q-ST-30C 6.5a.2
 
 
 def fmt_mission(hours: float, unit: str = "h") -> str:
@@ -41,6 +74,66 @@ def fmt_fit(fit: float) -> str:
     return f"{fit:,.1f}" if fit >= 1.0 or fit <= 0.0 else f"{fit:.3g}"
 
 
+def probability_number(p: float) -> tuple[int, str]:
+    for pn, lo, name in PROBABILITY_LEVELS:
+        if p > lo:
+            return pn, name
+    return 1, "extremely remote"
+
+
+@dataclass
+class ModeResult:
+    """One FMECA line: a failure mode of one block."""
+    block_id: str
+    block_name: str
+    mode: str
+    share: float  # fraction of the block's failure rate
+    effect: str  # one of FAILURE_EFFECTS
+    level: int  # ECSS severity level of the end effect
+    lam: float  # per hour, for the whole block (quantity * n units)
+    hits: list = field(default_factory=list)  # names of other blocks lost
+    detection: str = ""  # detection / compensating provisions (from the user)
+    single_point: bool = True  # False only for loss of output of a redundant block
+    probability: float = 0.0  # over the mission
+    pn: int = 1
+    pn_name: str = ""
+
+    @property
+    def propagates(self) -> bool:
+        return self.effect in PROPAGATING and bool(self.hits)
+
+    @property
+    def sn(self) -> int:
+        return 5 - self.level
+
+    @property
+    def cn(self) -> int:
+        return self.sn * self.pn
+
+    @property
+    def fit(self) -> float:
+        return self.lam / FIT_TO_PER_HOUR
+
+    @property
+    def severity_label(self) -> str:
+        return f"{self.level}{'SP' if self.single_point else 'R'}"
+
+    @property
+    def critical_item(self) -> bool:
+        return (self.level == 1 or self.cn >= CRITICAL_CN or self.propagates
+                or (self.single_point and self.level <= 3))
+
+    @property
+    def end_effect(self) -> str:
+        if self.effect == DEGRADED:
+            return "degraded performance"
+        if not self.hits:
+            return f"loss of {self.block_name}"
+        shown = ", ".join(self.hits[:4]) + (f" + {len(self.hits) - 4} more" if len(self.hits) > 4 else "")
+        verb = "damages" if self.effect == OVERVOLTAGE else "takes out"
+        return f"loss of {self.block_name}; {verb} {shown}"
+
+
 @dataclass
 class BlockReliability:
     block_id: str
@@ -51,13 +144,56 @@ class BlockReliability:
     tj: float | None = None
     lam_ref: float = 0.0  # per hour, per unit, at reference temperature
     af: float = 1.0
-    lam_unit: float = 0.0  # per hour, per unit, at use temperature
+    lam_unit: float = 0.0  # per hour, per unit, at use temperature (all failure modes)
     quantity: int = 1  # series copies of the group
     n: int = 1
     k: int = 1
-    lam_eq: float = 0.0  # equivalent constant rate of the whole block (per hour)
-    share: float = 0.0  # fraction of system failure rate
+    lam_eq: float = 0.0  # equivalent constant rate of the whole block, all modes (per hour)
+    share: float = 0.0  # fraction of the headline (loss of mission) failure rate
     in_group: bool = False  # part of a cross-block source redundancy group (see SourceGroup)
+    severity: int = 2  # ECSS-Q-ST-30 severity category of losing this block (see criticality())
+    alpha_loss: float = 1.0  # share of failures that are "loss of output" (what redundancy can mask)
+    modes: list[ModeResult] = field(default_factory=list)
+
+    @property
+    def critical(self) -> bool:
+        """Losing it is loss of mission (severity 1-2)."""
+        return self.severity <= 2
+
+    @property
+    def single_point(self) -> bool:
+        return not self.redundant and not self.in_group
+
+    @property
+    def severity_label(self) -> str:
+        """ECSS 5.3.2d style: level + SP (single point) or R (redundant), e.g. '2SP'."""
+        return f"{self.severity}{'SP' if self.single_point else 'R'}"
+
+    @property
+    def propagates(self) -> bool:
+        return any(m.propagates for m in self.modes)
+
+    @property
+    def worst_level(self) -> int:
+        """Worst severity over all its failure modes (e.g. a level-3 block whose short is level 2)."""
+        return min([self.severity] + [m.level for m in self.modes])
+
+    @property
+    def critical_item(self) -> bool:
+        """Dependability critical item per ECSS-Q-ST-30C 6.5a - any of its failure modes qualifies."""
+        if not self.included:
+            return False
+        if self.modes:
+            return any(m.critical_item for m in self.modes)
+        return self.severity == 1 or (self.single_point and self.severity <= 3)
+
+    @property
+    def lam_unit_loss(self) -> float:
+        return self.lam_unit * self.alpha_loss
+
+    @property
+    def lam_eq_loss(self) -> float:
+        return self.quantity * self.lam_unit_loss / _group_mtbf_factor(self.n, self.k)
 
     @property
     def fit(self) -> float:
@@ -104,19 +240,20 @@ def hypoexp_survival(lams: list[float], t: float) -> float:
 
 @dataclass
 class SourceGroup:
-    """Multiple sources feeding one rail/VIN (see ``Project.port_redundancy``)."""
+    """Multiple sources feeding one rail/VIN (see ``Project.port_redundancy``). Only the members' loss-of-output
+    failures are masked by the group; their propagating modes are series terms (see _assemble)."""
     mode: str  # hot_shared | hot_standby | cold_standby
     members: list[BlockReliability]
     rail: str = ""
 
     def reliability_at(self, t: float) -> float:
-        lams = [m.lam_eq for m in self.members]
+        lams = [m.lam_eq_loss for m in self.members]
         if self.mode == "cold_standby":
             return hypoexp_survival(lams, t)
         return 1.0 - math.prod(1.0 - math.exp(-lam * t) for lam in lams)  # hot: active-parallel, >=1 survives
 
     def tail_rate(self) -> float:
-        lams = [m.lam_eq for m in self.members]
+        lams = [m.lam_eq_loss for m in self.members]
         return min(lams) if lams else 0.0
 
     def lam_eq_at(self, t: float) -> float:
@@ -138,6 +275,8 @@ class ReliabilityResult:
     r_mission: float | None
     notes: list[str] = field(default_factory=list)
     mission_unit: str = "h"  # display unit only; mission_h is always hours
+    no_major: "ReliabilityResult | None" = None  # severity 1-3 (no major degradation); None if same as another
+    full: "ReliabilityResult | None" = None  # every failure mode (nothing fails at all); None if same as headline
     _redundant: list[BlockReliability] = field(default_factory=list, repr=False)
     _groups: list[SourceGroup] = field(default_factory=list, repr=False)
     _lam_series: float = 0.0
@@ -149,6 +288,12 @@ class ReliabilityResult:
     @property
     def mission_label(self) -> str:
         return fmt_mission(self.mission_h, self.mission_unit)
+
+    @property
+    def fmeca(self) -> list[ModeResult]:
+        """Every failure mode of every included block, worst first (severity, then criticality number)."""
+        rows = [m for b in self.blocks if b.included for m in b.modes]
+        return sorted(rows, key=lambda m: (m.level, -m.cn, -m.lam))
 
     def reliability(self, t: float) -> float:
         r = math.exp(-self._lam_series * t)
@@ -184,13 +329,221 @@ def k_of_n_reliability(r: float, n: int, k: int) -> float:
 
 
 def block_reliability_at(b: BlockReliability, t: float) -> float:
-    r_unit = math.exp(-b.lam_unit * t)
+    r_unit = math.exp(-b.lam_unit_loss * t)  # redundancy masks loss-of-output failures only
     return k_of_n_reliability(r_unit, b.n, b.k) ** b.quantity
 
 
 def _group_mtbf_factor(n: int, k: int) -> float:
     """MTBF of an identical k-of-n group in units of the single-unit MTBF."""
     return sum(1.0 / i for i in range(k, n + 1))
+
+
+def _single_input(b) -> bool:
+    """Losing its (only) input means the block itself is lost: regulators, switches, single-rail loads."""
+    return b.kind in ("regulator", "switch") or (b.kind == "load" and len(b.ports) == 1)
+
+
+def parse_severity(value) -> int | None:
+    """'2 Critical - loss of mission' -> 2; 'auto' (or anything unrecognised) -> None."""
+    m = re.match(r"\s*([1-4])\b", str(value))
+    return int(m.group(1)) if m else None
+
+
+def criticality(project: Project) -> dict[str, tuple[int, str]]:
+    """Block id -> (ECSS severity level 1-4 of losing it, reason). Always over the whole project: the
+    consequence of a failure depends on what the block feeds, even when only a subset is being evaluated."""
+    consumers: dict[str, list[str]] = {bid: [] for bid in project.blocks}
+    for c in project.connections:
+        if c.src in consumers and c.dst in project.blocks and c.dst not in consumers[c.src]:
+            consumers[c.src].append(c.dst)
+    out: dict[str, tuple[int, str]] = {}
+    visiting: set[str] = set()
+
+    def inherited(d: str) -> int:
+        return max(level(d), 2)  # losing a level-1 block's supply is loss of it, not propagation
+
+    def level(bid: str) -> int:
+        if bid in out:
+            return out[bid][0]
+        if bid in visiting:  # wiring loop - be conservative
+            return 2
+        visiting.add(bid)
+        b = project.blocks[bid]
+        explicit = parse_severity(b.get("severity", "auto"))
+        kids = consumers[bid]
+        if explicit is None:  # auto: worst of what it feeds
+            if not kids:
+                res = (2, "")
+            else:
+                worst = min(kids, key=inherited)
+                lv = inherited(worst)
+                res = (lv, "" if lv == 2 else f"level {lv} from {project.blocks[worst].name}")
+        else:
+            takes_out = [d for d in kids if _single_input(project.blocks[d]) and inherited(d) < explicit]
+            if takes_out:
+                worst = min(takes_out, key=inherited)
+                lv = inherited(worst)
+                res = (lv, f"set level {explicit}, but losing it takes out {project.blocks[worst].name} (level {lv})")
+            else:
+                res = (explicit, "")
+        visiting.discard(bid)
+        out[bid] = res
+        return res[0]
+
+    for bid in project.blocks:
+        level(bid)
+    return out
+
+
+def _nets(project: Project) -> dict[tuple, int]:
+    """Port -> net id. A net is every supplier output and consumer input wired together (one electrical rail),
+    keyed ('o', block, port) / ('i', block, port)."""
+    parent: dict[tuple, tuple] = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for c in project.connections:
+        a, b = find(("o", c.src, c.src_port)), find(("i", c.dst, c.dst_port))
+        if a != b:
+            parent[a] = b
+    roots: dict[tuple, int] = {}
+    return {k: roots.setdefault(find(k), len(roots)) for k in list(parent)}
+
+
+def mode_effect(project: Project, bid: str, effect: str, crit: dict[str, tuple[int, str]],
+                nets: dict[tuple, int] | None = None) -> tuple[int | None, list[str]]:
+    """What a failure mode of block ``bid`` takes out beyond the block itself: (worst severity level of the
+    blocks lost, their names), or (None, []) when nothing else is affected."""
+    if effect not in PROPAGATING:
+        return None, []
+    nets = _nets(project) if nets is None else nets
+    members: dict[int, list[tuple]] = {}
+    for key, n in nets.items():
+        members.setdefault(n, []).append(key)
+    level = lambda x: crit.get(x, (2, ""))[0]
+    hit: dict[str, int] = {}
+
+    def lose(blk: str) -> None:
+        hit[blk] = min(hit.get(blk, 4), max(level(blk), 2))  # losing a level-1 block isn't propagation by us
+
+    if effect == OVERVOLTAGE:  # damages every consumer downstream, passed on through switches
+        todo = [n for (d, blk, _p), n in nets.items() if d == "o" and blk == bid]
+        seen = set(todo)
+        while todo:
+            for d, blk, _p in members[todo.pop()]:
+                if d != "i" or blk == bid:
+                    continue
+                lose(blk)
+                if project.blocks[blk].kind == "switch":
+                    for (d2, blk2, _p2), n2 in nets.items():
+                        if d2 == "o" and blk2 == blk and n2 not in seen:
+                            seen.add(n2)
+                            todo.append(n2)
+    else:  # a short: collapses the net, and climbs through suppliers that don't contain it
+        side = "i" if effect == SHORT_IN else "o"
+        todo = [n for (d, blk, _p), n in nets.items() if d == side and blk == bid]
+        seen = set(todo)
+        while todo:
+            for d, blk, _p in members[todo.pop()]:
+                if blk == bid:
+                    continue
+                other = project.blocks[blk]
+                if d == "o":  # a supplier whose output is pulled down: losing that output
+                    lose(blk)
+                    if other.kind != "source" and not bool(other.get("contains_faults")):
+                        for (d2, blk2, _p2), n2 in nets.items():  # the short passes through to its input
+                            if d2 == "i" and blk2 == blk and n2 not in seen:
+                                seen.add(n2)
+                                todo.append(n2)
+                elif _single_input(other):  # a consumer that loses its only input is lost
+                    lose(blk)
+                # a multi-rail load losing one rail: that rail's consequence is its supplier's level, counted above
+    if not hit:
+        return None, []
+    return min(hit.values()), sorted(project.blocks[x].name for x in hit)
+
+
+def block_modes(b) -> list[dict]:
+    """The block's failure modes as entered, made consistent: unknown effects become loss of output, shares
+    are clamped to 0..1, and any share left below 100 % is an implied "loss of output" mode."""
+    out = []
+    for m in b.get("failure_modes") or []:
+        if not isinstance(m, dict):
+            continue
+        share = min(max(float(m.get("share", 0.0) or 0.0), 0.0), 1.0)
+        if share <= 0:
+            continue
+        effect = m.get("effect") if m.get("effect") in FAILURE_EFFECTS else LOSS
+        out.append({"mode": str(m.get("mode", "")).strip() or effect, "share": share, "effect": effect,
+                    "severity": m.get("severity", "4"), "detection": str(m.get("detection", ""))})
+    total = sum(m["share"] for m in out)
+    if total > 1.0 + 1e-9:
+        for m in out:
+            m["share"] /= total
+    elif total < 1.0 - 1e-9:
+        out.append({"mode": "Loss of function" if not out else "Other / unspecified (loss of output)",
+                    "share": 1.0 - total, "effect": LOSS, "severity": "", "detection": ""})
+    return out
+
+
+def _assemble(rows: list[BlockReliability], groups: list[SourceGroup], mission: float, unit: str,
+              notes: list[str], max_level: int) -> ReliabilityResult:
+    """System figure for one success level: every failure mode with severity <= ``max_level``. Loss-of-output
+    modes of redundant blocks / source-group members go through the redundancy math; every other counted mode
+    is a series term."""
+    counts_loss = lambda r: r.severity <= max_level and r.lam_unit_loss > 0
+    groups = [g for g in groups if any(counts_loss(m) for m in g.members)]
+    grouped = {id(m) for g in groups for m in g.members}
+    red_rows = [r for r in rows if r.included and r.redundant and id(r) not in grouped and counts_loss(r)]
+    masked = {id(r) for r in red_rows} | grouped  # their loss-of-output modes are handled by redundancy
+
+    series: dict[int, float] = {}
+    for r in rows:
+        if not r.included:
+            continue
+        lam = sum(m.lam for m in r.modes if m.level <= max_level and not (m.effect == LOSS and id(r) in masked))
+        if lam > 0:
+            series[id(r)] = lam
+    lam_series = sum(series.values())
+    group_lam = {id(g): g.lam_eq_at(mission) for g in groups}
+    lam_total = lam_series + sum(r.lam_eq_loss for r in red_rows) + sum(group_lam.values())
+
+    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, unit, None, None, red_rows, groups,
+                            lam_series)
+    for r in rows:
+        r.share = 0.0
+    if not (series or red_rows or groups):
+        return res
+    if lam_total > 0:
+        for r in rows:
+            r.share = series.get(id(r), 0.0) / lam_total
+        for r in red_rows:
+            r.share += r.lam_eq_loss / lam_total
+        for g in groups:
+            wsum = sum(m.lam_eq_loss for m in g.members) or 1.0
+            for m in g.members:
+                m.share += (group_lam[id(g)] * (m.lam_eq_loss / wsum)) / lam_total
+
+    if not red_rows and not groups:
+        res.mtbf = 1.0 / lam_series
+    else:
+        # tail decay rate of a k-of-n group is k*lambda, of a source group its slowest member; integrate
+        # far enough out to capture effectively all of the remaining probability mass
+        tail = (lam_series + sum(r.quantity * r.k * r.lam_unit_loss for r in red_rows)
+                + sum(g.tail_rate() for g in groups))
+        t_max, steps = 60.0 / tail, 20000
+        h, acc, prev = t_max / steps, 0.0, 1.0
+        for i in range(1, steps + 1):
+            cur = res.reliability(i * h)
+            acc += 0.5 * (prev + cur) * h
+            prev = cur
+        res.mtbf = acc
+    res.r_mission = res.reliability(mission)
+    return res
 
 
 def compute(project: Project, analysis: AnalysisResult | None = None,
@@ -268,42 +621,52 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
             m.in_group = True
             m.note = f"{mode.replace('_', ' ')} source for {rail}"
 
-    series_rows = [r for r in rows if r.included and not r.redundant and not r.in_group]
-    red_rows = [r for r in rows if r.included and r.redundant and not r.in_group]
-    lam_series = sum(r.lam_eq for r in series_rows)
-    lam_redundant = sum(r.lam_eq for r in red_rows)
-    group_lam = {id(g): g.lam_eq_at(mission) for g in groups}
-    lam_groups = sum(group_lam.values())
-    lam_total = lam_series + lam_redundant + lam_groups
+    # -- severity of losing each block, then its failure modes (FMEA) and their end effects
+    crit = criticality(project)
+    nets = _nets(project)
+    for r in rows:
+        r.severity, why = crit.get(r.block_id, (2, ""))
+        if r.included and why:
+            r.note = f"{r.note}; {why}" if r.note else why
+        if not r.included:
+            continue
+        b = project.blocks[r.block_id]
+        whole = r.quantity * r.n * r.lam_unit  # every installed unit can fail in any mode
+        r.alpha_loss = 0.0
+        for m in block_modes(b):
+            if m["effect"] == LOSS:
+                level, hits = r.severity, []
+                r.alpha_loss += m["share"]
+            elif m["effect"] == DEGRADED:
+                level, hits = parse_severity(m["severity"]) or 4, []
+            else:
+                hit_level, hits = mode_effect(project, r.block_id, m["effect"], crit, nets)
+                level = min(r.severity, hit_level) if hit_level is not None else r.severity
+            single = not (m["effect"] == LOSS and not r.single_point)
+            mr = ModeResult(r.block_id, r.name, m["mode"], m["share"], m["effect"], level, whole * m["share"],
+                            hits, m["detection"], single)
+            mr.probability = 1.0 - math.exp(-mr.lam * mission)
+            mr.pn, mr.pn_name = probability_number(mr.probability)
+            r.modes.append(mr)
+            if mr.propagates:
+                shown = ", ".join(hits[:3]) + (" ..." if len(hits) > 3 else "")
+                why = f"{m['mode']} ({m['share'] * 100:g}%): takes out {shown} (level {level})"
+                r.note = f"{r.note}; {why}" if r.note else why
+    unit = str(st.get("mission_unit", "h"))
 
-    for r in series_rows + red_rows:
-        if lam_total > 0:
-            r.share = r.lam_eq / lam_total
-    for g in groups:
-        gl = group_lam[id(g)]
-        wsum = sum(m.lam_eq for m in g.members) or 1.0
-        for m in g.members:
-            m.share = (gl * (m.lam_eq / wsum)) / lam_total if lam_total > 0 else 0.0
-
-    res = ReliabilityResult(rows, lam_total, None, mission, None, notes, str(st.get("mission_unit", "h")),
-                            red_rows, groups, lam_series)
-    if not (series_rows or red_rows or groups):
-        notes.append("no components with reliability data")
-        return res
-
-    if not red_rows and not groups:
-        res.mtbf = 1.0 / lam_series
-    else:
-        # tail decay rate of a k-of-n group is k*lambda, of a source group its slowest member; integrate
-        # far enough out to capture effectively all of the remaining probability mass
-        tail = (lam_series + sum(r.quantity * r.k * r.lam_unit for r in red_rows)
-                + sum(g.tail_rate() for g in groups))
-        t_max, steps = 60.0 / tail, 20000
-        h, acc, prev = t_max / steps, 0.0, 1.0
-        for i in range(1, steps + 1):
-            cur = res.reliability(i * h)
-            acc += 0.5 * (prev + cur) * h
-            prev = cur
-        res.mtbf = acc
-    res.r_mission = res.reliability(mission)
+    # the wider success levels first, so the headline (loss of mission) pass leaves its shares on the rows
+    wider = any(m.level >= 3 for r in rows for m in r.modes)
+    full = _assemble(rows, groups, mission, unit, notes, 4) if wider else None
+    no_major = _assemble(rows, groups, mission, unit, notes, 3) if wider else None
+    res = _assemble(rows, groups, mission, unit, notes, 2)
+    same = lambda x, y: (x is not None and y is not None and math.isclose(x.lam_sys, y.lam_sys, rel_tol=1e-12)
+                         and x._redundant == y._redundant and len(x._groups) == len(y._groups))
+    if same(no_major, res) or same(no_major, full):
+        no_major = None  # identical to a level that's already reported
+    if same(full, res):
+        full = None
+    res.no_major, res.full = no_major, full
+    if not (res._lam_series or res._redundant or res._groups):
+        notes.append("no loss-of-mission (severity 1-2) failure modes with reliability data" if full is not None
+                     else "no components with reliability data")
     return res
