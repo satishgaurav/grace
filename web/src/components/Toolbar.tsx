@@ -1,6 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BookmarkPlus,
+  ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
   AlignHorizontalDistributeCenter,
   Cpu,
   Info,
@@ -12,6 +15,7 @@ import {
   PanelRight,
   FilePlus2,
   FileSpreadsheet,
+  FileText,
   FolderOpen,
   Globe,
   Redo2,
@@ -20,35 +24,98 @@ import {
   Sparkles,
   Undo2,
 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { api } from "../api";
 import { canWriteFiles, exportResults, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
 import { newProject } from "../project";
 import { useStore, useView, type Pane } from "../store";
+import { Tip, TipProvider } from "./Tip";
 
 const btn =
   "flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-700 hover:bg-slate-200 disabled:opacity-40";
 const field = "rounded border border-slate-300 bg-white px-1 py-0.5 text-xs";
 
+/** Whether toolbar buttons show their labels (false when the toolbar is folded to icons). */
+const Labels = createContext(true);
+
 function ToolButton({
   icon,
   label,
+  name = label,
   onClick,
   disabled,
   title,
 }: {
   icon: ReactNode;
+  /** text on the button (hidden when the toolbar is folded) */
   label?: string;
+  /** the operation's name in the tooltip; defaults to the label */
+  name?: string;
   onClick: () => void;
   disabled?: boolean;
+  /** what it does, after the name in the tooltip */
   title: string;
 }) {
+  const labels = useContext(Labels);
   return (
-    <button className={btn} onClick={onClick} disabled={disabled} title={title}>
-      {icon}
-      {label && <span className="hidden xl:inline">{label}</span>}
-    </button>
+    <Tip name={(name ?? "").replace(/…$/, "")} detail={title}>
+      <button className={btn} onClick={onClick} disabled={disabled} aria-label={name}>
+        {icon}
+        {label && labels && <span>{label}</span>}
+      </button>
+    </Tip>
+  );
+}
+
+interface Action {
+  icon: ReactNode;
+  label: string;
+  title: string;
+  run: () => void;
+}
+
+/** A labelled toolbar button opening a menu of actions (each with its name and what it does). */
+function ToolMenu({ icon, label, actions }: { icon: ReactNode; label: string; actions: Action[] }) {
+  return (
+    <DropdownMenu.Root>
+      <Tip name={label} detail={actions.map((a) => a.label.replace(/…$/, "")).join(", ")}>
+        <DropdownMenu.Trigger className={btn} aria-label={label}>
+          {icon}
+          <span>{label}</span>
+          <ChevronDown size={12} className="text-slate-500" />
+        </DropdownMenu.Trigger>
+      </Tip>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={4}
+          className="z-50 min-w-56 rounded-md border border-slate-200 bg-white p-1 text-xs text-slate-700 shadow-lg"
+        >
+          {actions.map((a) => (
+            <DropdownMenu.Item
+              key={a.label}
+              onSelect={a.run}
+              className="flex cursor-default items-start gap-2 rounded px-2 py-1.5 outline-none data-[highlighted]:bg-slate-100"
+            >
+              <span className="mt-px text-slate-500">{a.icon}</span>
+              <span>
+                <span className="block font-medium text-slate-800">{a.label}</span>
+                <span className="block max-w-64 text-[11px] text-slate-500">{a.title}</span>
+              </span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
@@ -73,28 +140,30 @@ function ViewToggles() {
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label="Show or hide panes">
       {PANES.map(({ pane, icon, label }) => (
-        <button
-          key={pane}
-          aria-pressed={shown[pane]}
-          title={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}
-          onClick={() => toggle(pane)}
-          className={
-            shown[pane]
-              ? "rounded bg-slate-200 p-1 text-slate-800 hover:bg-slate-300"
-              : "rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-          }
-        >
-          {icon}
-        </button>
+        <Tip key={pane} name={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}>
+          <button
+            aria-pressed={shown[pane]}
+            aria-label={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}
+            onClick={() => toggle(pane)}
+            className={
+              shown[pane]
+                ? "rounded bg-slate-200 p-1 text-slate-800 hover:bg-slate-300"
+                : "rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+            }
+          >
+            {icon}
+          </button>
+        </Tip>
       ))}
-      <button
-        title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-        aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-        onClick={toggleTheme}
-        className="ml-1 rounded p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
-      >
-        {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-      </button>
+      <Tip name={theme === "light" ? "Dark mode" : "Light mode"} detail="Switch the colour theme">
+        <button
+          aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+          onClick={toggleTheme}
+          className="ml-1 rounded p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+        >
+          {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -123,11 +192,17 @@ export function Toolbar({
   const selected = useStore((s) => s.selected);
   const { edit, load, undo, redo } = useStore.getState();
   const qc = useQueryClient();
-  const fileInput = useRef<HTMLInputElement>(null);
   const s = project.settings;
   const set = (key: string, v: unknown) =>
     edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }));
   const confirmDiscard = () => !dirty || confirm("Discard unsaved changes to the current project?");
+
+  // where the browser has no file picker API: a temporary file input
+  const chooseFile = () => {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json" });
+    input.onchange = () => void openFile(input.files?.[0]);
+    input.click();
+  };
 
   const openFile = async (f: File | undefined) => {
     if (!f) return;
@@ -168,219 +243,298 @@ export function Toolbar({
     );
   };
 
+  // The toolbar shrinks in stages so names stay visible as long as possible: every button labelled ->
+  // file and export actions grouped into labelled menus -> icons only. A stage is skipped while its row
+  // would wrap; the width where that happened is remembered, so it comes back once there is room again.
+  // The fold button forces icons only.
+  const fold = useView((v) => v.foldToolbar);
+  const toggleFold = useView((v) => v.toggleFoldToolbar);
+  const header = useRef<HTMLElement>(null);
+  const lastButton = useRef<HTMLDivElement>(null);
+  const [wrapsAt, setWrapsAt] = useState<[number, number]>([0, 0]); // widths at which stage 0 / 1 wrapped
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = header.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const stage: 0 | 1 | 2 = fold ? 2 : width > wrapsAt[0] ? 0 : width > wrapsAt[1] ? 1 : 2;
+  useLayoutEffect(() => {
+    const el = header.current;
+    const last = lastButton.current;
+    if (stage === 2 || !el || !last) return;
+    // wrapped: the last button of the first row sits lower than the logo
+    const first = el.firstElementChild as HTMLElement | null;
+    if (first && last.offsetTop > first.offsetTop + first.offsetHeight / 2)
+      setWrapsAt((w) => (stage === 0 ? [el.clientWidth, w[1]] : [w[0], el.clientWidth]));
+  }, [stage, width]);
+
+  const fileActions: Action[] = [
+    {
+      icon: <FilePlus2 size={14} />,
+      label: "New",
+      title: "Start an empty project",
+      run: () => confirmDiscard() && load(newProject()),
+    },
+    {
+      icon: <FolderOpen size={14} />,
+      label: "Open",
+      title: "Open a project .json",
+      run: () => confirmDiscard() && void openWithPicker().then((used) => used || chooseFile()),
+    },
+    {
+      icon: <Save size={14} />,
+      label: "Save",
+      title: !canWriteFiles()
+        ? "This browser can only download the project .json (Ctrl/⌘+S)"
+        : fileHandle
+          ? `Write to ${fileHandle.name} (Ctrl/⌘+S)`
+          : "Not a file yet, so the first Save asks where (Ctrl/⌘+S)",
+      run: () => void saveProject(),
+    },
+    {
+      icon: <SaveAll size={14} />,
+      label: "Save as…",
+      title: "Save to a new file (Ctrl/⌘+Shift+S)",
+      run: () => void saveProject({ as: true }),
+    },
+    {
+      icon: <Sparkles size={14} />,
+      label: "Example",
+      title: "Load the example project",
+      run: () => confirmDiscard() && void api.example().then((p) => load(p, "example.json")),
+    },
+  ];
+  const exportActions: Action[] = [
+    {
+      icon: <FileSpreadsheet size={14} />,
+      label: "CSV",
+      title:
+        "Export every results table (power, connections, reliability, FMECA, issues) as one CSV file",
+      run: () => void exportResults("csv"),
+    },
+    {
+      icon: <FileSpreadsheet size={14} />,
+      label: "Excel",
+      title: "Export the results as an Excel workbook - a sheet per table",
+      run: () => void exportResults("xlsx"),
+    },
+  ];
+  const button = (a: Action) => (
+    <ToolButton key={a.label} icon={a.icon} label={a.label} title={a.title} onClick={a.run} />
+  );
+  const save = fileActions[2];
+
   const missionYears = s.mission_unit === "y";
   const mission = Number(s.mission_h ?? 8760) / (missionYears ? 8760 : 1);
   return (
-    <header className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1">
-      <div className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800">
-        <img src="/favicon.svg" alt="" className="h-5 w-5" /> PowerTree
-        <span
-          className="max-w-40 truncate text-xs font-normal text-slate-500"
-          title={fileName ?? "untitled"}
+    <TipProvider>
+      <Labels.Provider value={stage < 2}>
+        <header
+          ref={header}
+          className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1"
         >
-          {fileName ?? "untitled"}
-          {dirty && " *"}
-        </span>
-      </div>
-      <ToolButton
-        icon={<FilePlus2 size={14} />}
-        label="New"
-        title="New project"
-        onClick={() => confirmDiscard() && load(newProject())}
-      />
-      <ToolButton
-        icon={<FolderOpen size={14} />}
-        label="Open"
-        title="Open a project .json"
-        onClick={() =>
-          confirmDiscard() &&
-          void openWithPicker().then((used) => used || fileInput.current?.click())
-        }
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".json"
-        className="hidden"
-        onChange={(e) => void openFile(e.target.files?.[0]).finally(() => (e.target.value = ""))}
-      />
-      <ToolButton
-        icon={<Save size={14} />}
-        label="Save"
-        title={
-          !canWriteFiles()
-            ? "Save - this browser can only download the project .json (Ctrl/⌘+S)"
-            : fileHandle
-              ? `Save to ${fileHandle.name} (Ctrl/⌘+S)`
-              : "Save - not a file yet, so the first Save asks where (Ctrl/⌘+S)"
-        }
-        onClick={() => void saveProject()}
-      />
-      <ToolButton
-        icon={<SaveAll size={14} />}
-        label="Save as…"
-        title="Save as a new file (Ctrl/⌘+Shift+S)"
-        onClick={() => void saveProject({ as: true })}
-      />
-      <ToolButton
-        icon={<Sparkles size={14} />}
-        label="Example"
-        title="Load the example project"
-        onClick={() => confirmDiscard() && void api.example().then((p) => load(p, "example.json"))}
-      />
-      <ToolButton
-        icon={<FileSpreadsheet size={14} />}
-        label="CSV"
-        title="Export every results table (power, connections, reliability, FMECA, issues) as one CSV file"
-        onClick={() => void exportResults("csv")}
-      />
-      <ToolButton
-        icon={<FileSpreadsheet size={14} />}
-        label="Excel"
-        title="Export the results as an Excel workbook - a sheet per table"
-        onClick={() => void exportResults("xlsx")}
-      />
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <ToolButton
-        icon={<Cpu size={14} />}
-        label="Import KiCad"
-        title="Build the power tree from a KiCad schematic"
-        onClick={onImportKicad}
-      />
-      <ToolButton
-        icon={<Globe size={14} />}
-        label="Look up parts"
-        title="Look up part data online (Claude)"
-        onClick={onLookup}
-      />
-      <ToolButton
-        icon={<BookmarkPlus size={14} />}
-        label="Save part"
-        title="Save the selected block as a library part"
-        onClick={() => void saveToLibrary()}
-        disabled={selected.length !== 1}
-      />
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <ToolButton
-        icon={<Undo2 size={14} />}
-        title="Undo (Ctrl+Z)"
-        onClick={undo}
-        disabled={!past}
-      />
-      <ToolButton
-        icon={<Redo2 size={14} />}
-        title="Redo (Ctrl+Shift+Z)"
-        onClick={redo}
-        disabled={!future}
-      />
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <ViewToggles />
-      <ToolButton
-        icon={<Info size={14} />}
-        label="About"
-        title="About PowerTree - version and open-source software"
-        onClick={onAbout}
-      />
-      <div
-        className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
-        style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding
-      >
-        <label className="flex items-center gap-1">
-          Scenario
-          <select
-            className={field}
-            value={text(s.scenario, "typ")}
-            onChange={(e) => set("scenario", e.target.value)}
-          >
-            <option value="typ">typical</option>
-            <option value="max">max</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1" title="Voltage uncontrolled sources output">
-          Source corner
-          <select
-            className={field}
-            value={text(s.source_corner, "typ")}
-            onChange={(e) => set("source_corner", e.target.value)}
-          >
-            <option>min</option>
-            <option>typ</option>
-            <option>max</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1">
-          System state
-          <select
-            className={field}
-            value={text(s.active_system_state)}
-            onChange={(e) => {
-              if (e.target.value === "__add") {
-                const n = prompt("New system state (operating mode), e.g. STANDBY")?.trim();
-                if (n && !project.system_states.includes(n))
-                  edit((p) => ({
-                    ...p,
-                    system_states: [...p.system_states, n],
-                    settings: { ...p.settings, active_system_state: n },
-                  }));
-              } else set("active_system_state", e.target.value || null);
-            }}
-          >
-            <option value="">Base</option>
-            {project.system_states.map((st) => (
-              <option key={st}>{st}</option>
-            ))}
-            <option value="__add">+ Add state…</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1">
-          Ambient
-          <input
-            className={`${field} w-14 text-right`}
-            type="number"
-            step="1"
-            value={Number(s.ambient_c ?? 25)}
-            onChange={(e) => set("ambient_c", Number(e.target.value))}
+          <div className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800">
+            <img src="/favicon.svg" alt="" className="h-5 w-5" /> PowerTree
+            <span
+              className="max-w-40 truncate text-xs font-normal text-slate-500"
+              title={fileName ?? "untitled"}
+            >
+              {fileName ?? "untitled"}
+              {dirty && " *"}
+            </span>
+          </div>
+          {stage === 1 ? (
+            <>
+              <ToolMenu
+                icon={<FileText size={14} />}
+                label="File"
+                actions={fileActions.filter((a) => a !== save)}
+              />
+              {button(save)}
+              <ToolMenu
+                icon={<FileSpreadsheet size={14} />}
+                label="Export"
+                actions={exportActions}
+              />
+            </>
+          ) : (
+            [...fileActions, ...exportActions].map(button)
+          )}
+          <span className="mx-1 h-5 w-px bg-slate-300" />
+          <ToolButton
+            icon={<Cpu size={14} />}
+            label="Import KiCad"
+            title="Build the power tree from a KiCad schematic"
+            onClick={onImportKicad}
           />
-          °C
-        </label>
-        <label className="flex items-center gap-1">
-          Mission
-          <input
-            className={`${field} w-20 text-right`}
-            type="number"
-            step={missionYears ? 0.5 : 100}
-            value={Number(mission.toFixed(missionYears ? 2 : 0))}
-            onChange={(e) =>
-              set("mission_h", Math.max(Number(e.target.value), 0.01) * (missionYears ? 8760 : 1))
-            }
+          <ToolButton
+            icon={<Globe size={14} />}
+            label="Look up parts"
+            title="Look up part data online (Claude)"
+            onClick={onLookup}
           />
-          <select
-            className={field}
-            value={missionYears ? "y" : "h"}
-            onChange={(e) => set("mission_unit", e.target.value)}
+          <ToolButton
+            icon={<BookmarkPlus size={14} />}
+            label="Save part"
+            title="Save the selected block as a library part"
+            onClick={() => void saveToLibrary()}
+            disabled={selected.length !== 1}
+          />
+          <span className="mx-1 h-5 w-px bg-slate-300" />
+          <ToolButton
+            icon={<Undo2 size={14} />}
+            name="Undo"
+            title="Ctrl/⌘+Z"
+            onClick={undo}
+            disabled={!past}
+          />
+          <ToolButton
+            icon={<Redo2 size={14} />}
+            name="Redo"
+            title="Ctrl/⌘+Shift+Z"
+            onClick={redo}
+            disabled={!future}
+          />
+          <span className="mx-1 h-5 w-px bg-slate-300" />
+          <ViewToggles />
+          <div ref={lastButton} className="flex items-center gap-0.5">
+            <ToolButton
+              icon={<Info size={14} />}
+              label="About"
+              title="Version, licence and the open-source software PowerTree uses"
+              onClick={onAbout}
+            />
+            <Tip
+              name={fold ? "Unfold toolbar" : "Fold toolbar"}
+              detail={
+                fold
+                  ? "Show the button labels"
+                  : stage === 2
+                    ? "Icons only - folded for now because the labels don't fit"
+                    : "Icons only; hover a button for its name"
+              }
+            >
+              <button
+                className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                aria-pressed={fold}
+                aria-label={fold ? "Unfold toolbar" : "Fold toolbar"}
+                onClick={toggleFold}
+              >
+                {fold ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+              </button>
+            </Tip>
+          </div>
+          <div
+            className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
+            style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding
           >
-            <option value="h">hours</option>
-            <option value="y">years</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1" title="Thermal derating of MTBF/FIT (Arrhenius)">
-          <input
-            type="checkbox"
-            checked={s.thermal_derating !== false}
-            onChange={(e) => set("thermal_derating", e.target.checked)}
-          />
-          Arrhenius
-        </label>
-        <label className="flex items-center gap-1" title="Show part numbers on blocks">
-          <input
-            type="checkbox"
-            checked={s.show_mpn !== false}
-            onChange={(e) => set("show_mpn", e.target.checked)}
-          />
-          Part nos.
-        </label>
-        <div className="ml-auto pl-4">{summary}</div>
-      </div>
-    </header>
+            <label className="flex items-center gap-1">
+              Scenario
+              <select
+                className={field}
+                value={text(s.scenario, "typ")}
+                onChange={(e) => set("scenario", e.target.value)}
+              >
+                <option value="typ">typical</option>
+                <option value="max">max</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1" title="Voltage uncontrolled sources output">
+              Source corner
+              <select
+                className={field}
+                value={text(s.source_corner, "typ")}
+                onChange={(e) => set("source_corner", e.target.value)}
+              >
+                <option>min</option>
+                <option>typ</option>
+                <option>max</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1">
+              System state
+              <select
+                className={field}
+                value={text(s.active_system_state)}
+                onChange={(e) => {
+                  if (e.target.value === "__add") {
+                    const n = prompt("New system state (operating mode), e.g. STANDBY")?.trim();
+                    if (n && !project.system_states.includes(n))
+                      edit((p) => ({
+                        ...p,
+                        system_states: [...p.system_states, n],
+                        settings: { ...p.settings, active_system_state: n },
+                      }));
+                  } else set("active_system_state", e.target.value || null);
+                }}
+              >
+                <option value="">Base</option>
+                {project.system_states.map((st) => (
+                  <option key={st}>{st}</option>
+                ))}
+                <option value="__add">+ Add state…</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1">
+              Ambient
+              <input
+                className={`${field} w-14 text-right`}
+                type="number"
+                step="1"
+                value={Number(s.ambient_c ?? 25)}
+                onChange={(e) => set("ambient_c", Number(e.target.value))}
+              />
+              °C
+            </label>
+            <label className="flex items-center gap-1">
+              Mission
+              <input
+                className={`${field} w-20 text-right`}
+                type="number"
+                step={missionYears ? 0.5 : 100}
+                value={Number(mission.toFixed(missionYears ? 2 : 0))}
+                onChange={(e) =>
+                  set(
+                    "mission_h",
+                    Math.max(Number(e.target.value), 0.01) * (missionYears ? 8760 : 1),
+                  )
+                }
+              />
+              <select
+                className={field}
+                value={missionYears ? "y" : "h"}
+                onChange={(e) => set("mission_unit", e.target.value)}
+              >
+                <option value="h">hours</option>
+                <option value="y">years</option>
+              </select>
+            </label>
+            <label
+              className="flex items-center gap-1"
+              title="Thermal derating of MTBF/FIT (Arrhenius)"
+            >
+              <input
+                type="checkbox"
+                checked={s.thermal_derating !== false}
+                onChange={(e) => set("thermal_derating", e.target.checked)}
+              />
+              Arrhenius
+            </label>
+            <label className="flex items-center gap-1" title="Show part numbers on blocks">
+              <input
+                type="checkbox"
+                checked={s.show_mpn !== false}
+                onChange={(e) => set("show_mpn", e.target.checked)}
+              />
+              Part nos.
+            </label>
+            <div className="ml-auto pl-4">{summary}</div>
+          </div>
+        </header>
+      </Labels.Provider>
+    </TipProvider>
   );
 }

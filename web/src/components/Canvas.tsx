@@ -17,6 +17,7 @@ import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from
 import { edgeId, useStore, useView } from "../store";
 import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
 import { ArrangeBar } from "./ArrangeBar";
+import { ReactFlowCredit } from "./ReactFlowCredit";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 
 export const PALETTE_MIME = "application/x-powertree-part";
@@ -245,7 +246,7 @@ export function Canvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        // React Flow (MIT) is credited in the About dialog instead of a badge on the canvas
+        // the default badge is replaced by our own React Flow credit (ReactFlowCredit) and the About dialog
         proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -271,7 +272,11 @@ export function Canvas({
         <GroupOutlines at={boxAt} results={groupResults} />
         <ArrangeBar sizes={measured} />
         <Controls showInteractive={false} />
-        {showMinimap && <MiniMap pannable zoomable nodeStrokeWidth={3} />}
+        {showMinimap && (
+          // leave room for the React Flow credit at the right edge
+          <MiniMap pannable zoomable nodeStrokeWidth={3} style={{ marginRight: 36 }} />
+        )}
+        <ReactFlowCredit />
       </ReactFlow>
       {toast && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded bg-slate-900 px-3 py-2 text-xs text-white shadow">

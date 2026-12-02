@@ -96,8 +96,11 @@ export type Theme = "light" | "dark";
 interface ViewState {
   shown: Record<Pane, boolean>;
   theme: Theme;
+  /** toolbar folded to icons only (labels in the tooltips) */
+  foldToolbar: boolean;
   toggle: (pane: Pane) => void;
   toggleTheme: () => void;
+  toggleFoldToolbar: () => void;
 }
 
 /** Which panes are visible - a per-browser preference, kept apart from the project. */
@@ -106,8 +109,10 @@ export const useView = create<ViewState>()(
     (set) => ({
       shown: { minimap: true, palette: true, results: true, properties: true, arrange: true },
       theme: "light",
+      foldToolbar: false,
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
       toggleTheme: () => set((v) => ({ theme: v.theme === "light" ? "dark" : "light" })),
+      toggleFoldToolbar: () => set((v) => ({ foldToolbar: !v.foldToolbar })),
     }),
     {
       name: "powertree-view",
