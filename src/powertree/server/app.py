@@ -53,6 +53,11 @@ class LookupIn(BaseModel):
     query: str
 
 
+class SelectionIn(BaseModel):
+    project: dict
+    block_ids: list[str]
+
+
 def _project(data: dict) -> Project:
     try:
         return Project.from_dict(data)
@@ -81,6 +86,13 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         project = _project(data)
         a = run_analysis(project)
         return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a))}
+
+    @app.post("/api/selection")
+    def selection(body: SelectionIn) -> dict:
+        """Power, heat, thermal margin and reliability of one section (a multi-block selection)."""
+        project = _project(body.project)
+        a = run_analysis(project)
+        return serialize.selection(project, a, compute(project, a), set(body.block_ids))
 
     # -- part library (built-in, global, and the project's own) -------------------------------------
     @app.get("/api/library")

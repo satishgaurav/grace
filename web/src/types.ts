@@ -214,3 +214,58 @@ export interface LookupResult {
   cost_usd: number;
   template?: PartTemplate;
 }
+
+export interface Crossing {
+  from: string;
+  to: string;
+  rail: string;
+  v: number | null;
+  i: number;
+  p: number;
+}
+
+export interface SelectionRow {
+  block_id: string;
+  name: string;
+  kind: Kind;
+  state: string;
+  pin: number;
+  pdiss: number;
+  p_iq: number;
+  eff: number | null;
+  tj: number | null;
+  headroom: number | null;
+  included: boolean;
+  fit: number | null;
+  share: number;
+  severity_label: string;
+  critical_item: boolean;
+  severity: "ok" | "warn" | "error";
+}
+
+export interface SelectionMetrics {
+  power: {
+    n_blocks: number;
+    p_in_external: number;
+    p_in_internal: number;
+    p_out_external: number;
+    p_heat: number;
+    p_load: number;
+    eff: number | null;
+    p_iq: number;
+    p_in_total: number;
+    share_of_source: number | null;
+    share_of_heat: number | null;
+  };
+  kinds: Record<Kind, number>;
+  inputs: Crossing[];
+  outputs: Crossing[];
+  thermal: {
+    hottest: { name: string; tj: number } | null;
+    min_headroom: { name: string; headroom: number; tj_max: number } | null;
+  };
+  issues: Issue[];
+  reliability: Reliability;
+  share_of_system_fit: number | null;
+  blocks: SelectionRow[];
+}

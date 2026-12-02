@@ -113,7 +113,7 @@ class SubsetSummary:
     p_out_external: float = 0.0  # power leaving the subset to outside it
     p_heat: float = 0.0  # heat dissipated by blocks inside the subset
     p_load: float = 0.0  # power consumed by load blocks inside the subset
-    eff: float | None = None  # p_out_external or p_load, whichever applies, over total power in
+    eff: float | None = None  # useful power (passed on + used by loads inside) over total power in
 
 
 def subset_summary(analysis: AnalysisResult, project: Project, block_ids: set[str]) -> SubsetSummary:
@@ -138,11 +138,9 @@ def subset_summary(analysis: AnalysisResult, project: Project, block_ids: set[st
         if r.kind == "load":
             s.p_load += r.pin
     total_in = s.p_in_external + s.p_in_internal
-    if total_in > 0:
-        if s.p_out_external > 0:
-            s.eff = s.p_out_external / total_in
-        elif s.p_load > 0:
-            s.eff = s.p_load / total_in
+    useful = s.p_out_external + s.p_load  # what the section delivers: rails handed on and its own loads
+    if total_in > 0 and useful > 0:
+        s.eff = useful / total_in
     return s
 
 

@@ -1,0 +1,3402 @@
+{
+  "version": 1,
+  "settings": {
+    "ambient_c": 55,
+    "scenario": "typ",
+    "source_corner": "typ",
+    "mission_h": 43800,
+    "mission_unit": "y",
+    "thermal_derating": true,
+    "show_mpn": true,
+    "active_system_state": "FOCUS CALIBRATION"
+  },
+  "system_states": [
+    "IMGAING",
+    "DATA TRANSFER",
+    "FOCUS CALIBRATION"
+  ],
+  "blocks": [
+    {
+      "id": "421b80f9",
+      "kind": "regulator",
+      "name": "MAIN DC DC",
+      "x": -1329.9533981586853,
+      "y": -616.9830650542449,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 16,
+        "vin_max": 50,
+        "imax": 20,
+        "vin_redundancy": "cold_standby",
+        "theta_ja": 12,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 5,
+          "mode": "switching",
+          "eta": 0.86,
+          "dropout": 0,
+          "imax": 20,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "940dc27c",
+      "kind": "load",
+      "name": "Sensor",
+      "x": 2526.2446065319405,
+      "y": -582.2445420493486,
+      "scale": 3,
+      "state_overrides": {
+        "IMGAING": "on",
+        "DATA TRANSFER": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 12,
+        "tj_max": 100,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.24,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VDD_TX",
+          "group": "",
+          "vnom": 2.15,
+          "tol": 3,
+          "model": "current",
+          "typ": 1.131,
+          "max": 3,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDD",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.856,
+          "max": 0.45,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDA_1V8",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.357,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDQ_1V8",
+          "group": "",
+          "vnom": 1.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_IO_3V3",
+          "group": "",
+          "vnom": 4.35,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.003,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_PIX",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.261,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDA_3V3",
+          "group": "",
+          "vnom": 3.05,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.034,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LH_MS",
+          "group": "",
+          "vnom": 3.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LH_PAN",
+          "group": "",
+          "vnom": 3.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS12",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS34",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_MS56",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_HIGH_PAN",
+          "group": "VRST_HIGH_",
+          "vnom": 4.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VRST_LOW",
+          "group": "",
+          "vnom": 0.9,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABG_MS",
+          "group": "",
+          "vnom": 2.85,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABG_PAN",
+          "group": "",
+          "vnom": 2.75,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_SEL_MS",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_SEL_PAN",
+          "group": "",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS12",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS34",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_MS56",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VLABD_PAN",
+          "group": "VLABD_",
+          "vnom": 4.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VSET_MS",
+          "group": "",
+          "vnom": 3.1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VSET_PAN",
+          "group": "",
+          "vnom": 3.1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_DIST",
+          "group": "",
+          "vnom": 1.9,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.696,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDD_RAMP",
+          "group": "",
+          "vnom": 2.4,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_HIGH_MS",
+          "group": "",
+          "vnom": 3.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.018,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_HIGH_PAN",
+          "group": "",
+          "vnom": 3.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.007,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LOW_MS",
+          "group": "",
+          "vnom": -1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.018,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LOW_PAN",
+          "group": "",
+          "vnom": -1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.007,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LL_MS",
+          "group": "",
+          "vnom": -0.6,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCI_LL_PAN",
+          "group": "",
+          "vnom": -0.6,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.001,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "e30f20f5",
+      "kind": "regulator",
+      "name": "VDD_TX",
+      "x": 1781.222291648437,
+      "y": -1119.3943486926325,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "ADI",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 45,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 410728616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.17,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 3,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "94a311c1",
+      "kind": "regulator",
+      "name": "SEN_3V",
+      "x": 945.1859067614357,
+      "y": 1184.765658047596,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 18,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 18,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "89925d4c",
+      "kind": "regulator",
+      "name": "VDD_PIX",
+      "x": 1789.3651102154158,
+      "y": -541.9553131291332,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 410728616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.2,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "d0ad0709",
+      "kind": "regulator",
+      "name": "VDD_IO_3V3",
+      "x": 1787.9518972367734,
+      "y": -664.008079598338,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.35,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 0.5,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0d2ae004",
+      "kind": "regulator",
+      "name": "VDDQ_1V8",
+      "x": 1787.6741389287404,
+      "y": -782.5478786533535,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 0.5,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "62cdd5bd",
+      "kind": "regulator",
+      "name": "VDDA_3V3",
+      "x": 1794.7201658241715,
+      "y": -423.9612523321946,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.05,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "bbb4ea7a",
+      "kind": "regulator",
+      "name": "VCI_LH_PAN",
+      "x": 1792.3593869167464,
+      "y": -205.5537267068514,
+      "scale": 0.996,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.4,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0bea6b9e",
+      "kind": "regulator",
+      "name": "VRST_HIGH_",
+      "x": 1790.8958502102732,
+      "y": -93.00144462944823,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.4,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "f4f0b5e2",
+      "kind": "regulator",
+      "name": "VCI_LH_MS",
+      "x": 1793.8996582076522,
+      "y": -313.7900830021458,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.4,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "2076e922",
+      "kind": "regulator",
+      "name": "VRST_LOW",
+      "x": 1799.3278570394182,
+      "y": 26.582780026694877,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "AD8029",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.9,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "8aabe447",
+      "kind": "regulator",
+      "name": "VLABG_MS",
+      "x": 1800.7410700180603,
+      "y": 146.85626467758595,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "dc5e21a3",
+      "kind": "switch",
+      "name": "LOAD_SW_STP_1",
+      "x": 40,
+      "y": -1640,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0,
+        "ron": 0.04,
+        "iq": 0.000001,
+        "iq_idle": 0,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 80,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 10,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    },
+    {
+      "id": "083efec0",
+      "kind": "regulator",
+      "name": "Driver",
+      "x": 552.8886477355973,
+      "y": -1640.2299084461035,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.00015,
+        "iq_idle": 0,
+        "vin_min": 2.7,
+        "vin_max": 5.5,
+        "imax": 5,
+        "vin_redundancy": "single",
+        "theta_ja": 35,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 80,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "BUCK1",
+          "group": "",
+          "vout": 2,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0,
+          "imax": 2,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "87119c8e",
+      "kind": "load",
+      "name": "Motor N",
+      "x": 1044.0081221800297,
+      "y": -1637.0692561252501,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 2,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.9,
+          "max": 1.8,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "2c4dbb30",
+      "kind": "load",
+      "name": "Motor S",
+      "x": 1039.1747001264937,
+      "y": -1475.4966429333424,
+      "scale": 1,
+      "state_overrides": {
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "idle",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 2,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.9,
+          "max": 1.8,
+          "idle": 0,
+          "redundancy": "cold_standby"
+        }
+      ]
+    },
+    {
+      "id": "aa7e2a90",
+      "kind": "load",
+      "name": "Encoder N",
+      "x": 1042.149780849326,
+      "y": -1741.962349569378,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.025,
+          "max": 0.025,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "cc1c3074",
+      "kind": "load",
+      "name": "Encoder S",
+      "x": 1039.866375098982,
+      "y": -1369.6919326228888,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.025,
+          "max": 0.025,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "672e3adb",
+      "kind": "regulator",
+      "name": "1V2_RAIL",
+      "x": -921.0685080691643,
+      "y": -53.958757127142775,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.2,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "db3d14b7",
+      "kind": "regulator",
+      "name": "3V0_RAIL",
+      "x": -921.8586986559784,
+      "y": 62.25990248996911,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "3f48aa0e",
+      "kind": "regulator",
+      "name": "1V8_RAIL",
+      "x": -924.8218485809448,
+      "y": -186.31641411672655,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.8,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "892c067c",
+      "kind": "regulator",
+      "name": "0V85_RAIL",
+      "x": -919.2599245148627,
+      "y": -419.09425043946635,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 87,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "17c4f124",
+      "kind": "regulator",
+      "name": "0V85_RAIL_2",
+      "x": -917.2738208883812,
+      "y": -317.49148636568384,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "8cae4722",
+      "kind": "regulator",
+      "name": "VLABG_PAN",
+      "x": 1804.3896803218245,
+      "y": 269.5846704595473,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.75,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "e55d79d0",
+      "kind": "regulator",
+      "name": "VCI_LOW_PAN",
+      "x": 1800.504567695875,
+      "y": 1304.326797121591,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "153638a4",
+      "kind": "regulator",
+      "name": "VLABD_",
+      "x": 1794.7910218245765,
+      "y": 618.4743125330172,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.2,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "0bab8ad1",
+      "kind": "regulator",
+      "name": "VDD_RAMP",
+      "x": 1799.2278003521246,
+      "y": 1089.803746298653,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.2,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "124ef017",
+      "kind": "regulator",
+      "name": "VSET_MS",
+      "x": 1793.2800393812463,
+      "y": 739.2156638390263,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.1,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "77cdcb4b",
+      "kind": "regulator",
+      "name": "VCI_HIGH_MS",
+      "x": 1798.4291225508518,
+      "y": 1196.8463349103686,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "f708f2af",
+      "kind": "regulator",
+      "name": "VDD_DIST",
+      "x": 1800.0483079686442,
+      "y": 978.4388092850246,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 2.05,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "6f75c3e5",
+      "kind": "regulator",
+      "name": "VDD_SEL_PAN",
+      "x": 1790.0595666362115,
+      "y": 507.2931636140147,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.2,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "624e8729",
+      "kind": "regulator",
+      "name": "VSET_PAN",
+      "x": 1794.6932523598884,
+      "y": 859.7031549984523,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.1,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "927b1ad7",
+      "kind": "regulator",
+      "name": "VDD_SEL_MS",
+      "x": 1808.3765188227699,
+      "y": 392.90812691470785,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3045",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 4.2,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "d5c76320",
+      "kind": "regulator",
+      "name": "VDDD",
+      "x": 1783.187600704974,
+      "y": -1004.8989773151937,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 45,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 410728616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 3,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "465c7c5c",
+      "kind": "regulator",
+      "name": "VDDA_1V8",
+      "x": 1787.1924043855886,
+      "y": -901.1917543864504,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 410728616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 3,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "046d8b19",
+      "kind": "switch",
+      "name": "LOAD SWITCH",
+      "x": 381.37590446363606,
+      "y": -940.0847701079595,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0,
+        "ron": 0.019,
+        "iq": 0,
+        "iq_idle": 0,
+        "imax": 5,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 8,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    },
+    {
+      "id": "536f8763",
+      "kind": "regulator",
+      "name": "VCI_LL_MS",
+      "x": 1797.319497619277,
+      "y": 1698.9545265325369,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3094",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": -0.6,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "190d8cd2",
+      "kind": "regulator",
+      "name": "VCI_LL_PAN",
+      "x": 1796.6043231367341,
+      "y": 1815.8202593956696,
+      "scale": 1.013,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3094",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": -0.6,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "c919df52",
+      "kind": "regulator",
+      "name": "VCI_LOW_PAN",
+      "x": 1795.3840385922329,
+      "y": 1558.4470133927473,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3094",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": -1,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "cbea36b4",
+      "kind": "regulator",
+      "name": "VCI_LOW_MS",
+      "x": 1796.2045462087517,
+      "y": 1435.7104729308976,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3094",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 4107286616,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": -1,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "224b9b3d",
+      "kind": "regulator",
+      "name": "NEG CHARGE PUMP",
+      "x": 1380.716050259538,
+      "y": 1620.2165660782205,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 3,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": -2.7,
+          "mode": "switching",
+          "eta": 0.7,
+          "dropout": 0,
+          "imax": 0.2,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "8c5d53f0",
+      "kind": "source",
+      "name": "28V_BUS",
+      "x": -2100,
+      "y": -620,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "in_rel": false,
+        "rel_unit": "MTBF (h)",
+        "rel_value": null,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "28V",
+          "group": "",
+          "regulation": "uncontrolled",
+          "v": 28,
+          "v_min": 22,
+          "v_typ": 28,
+          "v_max": 38,
+          "imax": 10
+        }
+      ]
+    },
+    {
+      "id": "38d01006",
+      "kind": "load",
+      "name": "LOAD",
+      "x": -538.643361648756,
+      "y": -384.5213282042972,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 0.9,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "power",
+          "typ": 15.609,
+          "max": 20,
+          "idle": 0,
+          "redundancy": "hot_shared"
+        }
+      ]
+    },
+    {
+      "id": "a30622ff",
+      "kind": "switch",
+      "name": "EMI FILTER",
+      "x": -1742.1246230249178,
+      "y": -616.6042811322735,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0,
+        "ron": 0.05,
+        "iq": 0.000001,
+        "iq_idle": 0,
+        "imax": 19,
+        "vin_redundancy": "single",
+        "theta_ja": 80,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 10,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    },
+    {
+      "id": "37ad861c",
+      "kind": "load",
+      "name": "CLOCK BUFFER",
+      "x": 1880,
+      "y": 2000,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 30,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.3,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "fb10e7c2",
+      "kind": "regulator",
+      "name": "VDDD_2",
+      "x": 1440,
+      "y": 2000,
+      "scale": 1,
+      "state_overrides": {
+        "FOCUS CALIBRATION": "on",
+        "DATA TRANSFER": "off"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "LT3033",
+        "datasheet_url": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "theta_ja": 45,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "MTBF (h)",
+        "rel_value": 410728616,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "2 Critical - loss of mission",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 1.85,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 3,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "c3ac2f1a",
+      "kind": "load",
+      "name": "LOAD_2",
+      "x": -546.6349323091983,
+      "y": -186.32898104030838,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "power",
+          "typ": 1.824,
+          "max": 3,
+          "idle": 0,
+          "redundancy": "hot_shared"
+        }
+      ]
+    },
+    {
+      "id": "4c987302",
+      "kind": "load",
+      "name": "LOAD_2_2",
+      "x": -550.7100100470086,
+      "y": -55.11834309092943,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "power",
+          "typ": 5.18,
+          "max": 10,
+          "idle": 0,
+          "redundancy": "hot_shared"
+        }
+      ]
+    },
+    {
+      "id": "f0e1b473",
+      "kind": "load",
+      "name": "LOAD_2_2_2",
+      "x": -548.2527242378881,
+      "y": 61.61957826384946,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 5,
+          "tol": 10,
+          "model": "power",
+          "typ": 1.926,
+          "max": 10,
+          "idle": 0,
+          "redundancy": "hot_shared"
+        }
+      ]
+    },
+    {
+      "id": "c35191eb",
+      "kind": "regulator",
+      "name": "Driver_2",
+      "x": 551.7325876396376,
+      "y": -1474.9230128028844,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "IMGAING": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "iq": 0.00015,
+        "iq_idle": 0,
+        "vin_min": 2.7,
+        "vin_max": 5.5,
+        "imax": 5,
+        "vin_redundancy": "single",
+        "theta_ja": 35,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 80,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "BUCK1",
+          "group": "",
+          "vout": 2,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0,
+          "imax": 2,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "730892aa",
+      "kind": "switch",
+      "name": "LOAD_SW_STP_2",
+      "x": 39.13790921105533,
+      "y": -1467.0066723205196,
+      "scale": 1,
+      "state_overrides": {
+        "DATA TRANSFER": "off",
+        "FOCUS CALIBRATION": "on"
+      },
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "vdrop": 0,
+        "ron": 0.04,
+        "iq": 0.000001,
+        "iq_idle": 0,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "theta_ja": 80,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 10,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": []
+    }
+  ],
+  "connections": [
+    {
+      "src": "e30f20f5",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "e30f20f5",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0d2ae004",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 3,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "d0ad0709",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 4,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "89925d4c",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 5,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "0d2ae004",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "62cdd5bd",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 6,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f4f0b5e2",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 7,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "bbb4ea7a",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 8,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "dc5e21a3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "dc5e21a3",
+      "src_port": 0,
+      "dst": "083efec0",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "083efec0",
+      "src_port": 0,
+      "dst": "87119c8e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "dc5e21a3",
+      "src_port": 0,
+      "dst": "aa7e2a90",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "d5c76320",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "465c7c5c",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "d5c76320",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "465c7c5c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "046d8b19",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "94a311c1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 9,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 10,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 11,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0bea6b9e",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 12,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "2076e922",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 13,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "8aabe447",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 14,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "8cae4722",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 15,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "927b1ad7",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 16,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "6f75c3e5",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 17,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 18,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 19,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 20,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "153638a4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 21,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "124ef017",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 22,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "624e8729",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 23,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f708f2af",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 24,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "0bab8ad1",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 25,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "77cdcb4b",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 26,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "e55d79d0",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 27,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "cbea36b4",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 28,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "c919df52",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 29,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "536f8763",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 30,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "190d8cd2",
+      "src_port": 0,
+      "dst": "940dc27c",
+      "dst_port": 31,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "f708f2af",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "0bab8ad1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "224b9b3d",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "cbea36b4",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "c919df52",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "536f8763",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "224b9b3d",
+      "src_port": 0,
+      "dst": "190d8cd2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "d0ad0709",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "89925d4c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "62cdd5bd",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "f4f0b5e2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "bbb4ea7a",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "0bea6b9e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "2076e922",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "8aabe447",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "8cae4722",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "927b1ad7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "6f75c3e5",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "153638a4",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "124ef017",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "624e8729",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "77cdcb4b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "046d8b19",
+      "src_port": 0,
+      "dst": "e55d79d0",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "8c5d53f0",
+      "src_port": 0,
+      "dst": "a30622ff",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "a30622ff",
+      "src_port": 0,
+      "dst": "421b80f9",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "94a311c1",
+      "src_port": 0,
+      "dst": "fb10e7c2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "fb10e7c2",
+      "src_port": 0,
+      "dst": "37ad861c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "892c067c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "17c4f124",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "3f48aa0e",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "672e3adb",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "db3d14b7",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "892c067c",
+      "src_port": 0,
+      "dst": "38d01006",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "17c4f124",
+      "src_port": 0,
+      "dst": "38d01006",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "3f48aa0e",
+      "src_port": 0,
+      "dst": "c3ac2f1a",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "672e3adb",
+      "src_port": 0,
+      "dst": "4c987302",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "db3d14b7",
+      "src_port": 0,
+      "dst": "f0e1b473",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "c35191eb",
+      "src_port": 0,
+      "dst": "2c4dbb30",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "730892aa",
+      "src_port": 0,
+      "dst": "c35191eb",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "730892aa",
+      "src_port": 0,
+      "dst": "cc1c3074",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "421b80f9",
+      "src_port": 0,
+      "dst": "730892aa",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    }
+  ],
+  "id": "e2b391ee61134ba6883042e77ea7d406"
+}

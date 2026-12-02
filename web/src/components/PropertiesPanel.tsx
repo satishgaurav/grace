@@ -1,32 +1,11 @@
 import { Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
 import { fieldLabel, text } from "../format";
 import { PART_REL_KEYS, pushPartReliability, setPorts, updateBlock } from "../project";
 import { edgeId, useStore } from "../store";
 import type { Block, Port, Schema } from "../types";
 import { FieldInput, FieldRows } from "./Field";
-
-export function Section({
-  title,
-  children,
-  right,
-}: {
-  title: string;
-  children: ReactNode;
-  right?: ReactNode;
-}) {
-  return (
-    <section className="border-b border-slate-200 px-3 py-2">
-      <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-          {title}
-        </h3>
-        {right}
-      </div>
-      {children}
-    </section>
-  );
-}
+import { Section } from "./Section";
+import { SelectionSummary } from "./SelectionSummary";
 
 export function PropertiesPanel({ schema }: { schema?: Schema }) {
   const project = useStore((s) => s.project);
@@ -35,7 +14,14 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
   if (!schema)
     return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
   if (selectedEdge) return <EdgeProps />;
-  if (selected.length > 1) return <MultiProps schema={schema} ids={selected} />;
+  if (selected.length > 1)
+    return (
+      <>
+        <SelectionSummary ids={selected} />
+        <MultiProps schema={schema} ids={selected} />
+        <SelectionSummary ids={selected} part="details" />
+      </>
+    );
   const b = project.blocks.find((x) => x.id === selected[0]);
   if (!b)
     return (

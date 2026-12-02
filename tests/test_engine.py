@@ -596,6 +596,15 @@ def test_subset_power_summary_matches_block_results():
     )  # no source, no edges leaving the subset
 
 
+def test_subset_efficiency_counts_power_passed_on_and_loads_inside():
+    p, src, buck, ldo, l1, l2 = fanout_tree()
+    a = analyze(p)
+    s = subset_summary(a, p, {buck.id, l1.id})  # buck feeds L1 inside and the LDO outside
+    assert s.p_out_external == pytest.approx(a.blocks[ldo.id].pin) and s.p_load == pytest.approx(a.blocks[l1.id].pin)
+    assert s.eff == pytest.approx((s.p_out_external + s.p_load) / s.p_in_external)
+    assert s.eff == pytest.approx(a.blocks[buck.id].eff)  # the section's only loss is the buck's
+
+
 def test_subset_reliability_equals_sum_of_member_fit():
     p, src, buck, ldo, l1, l2 = fanout_tree()
     a = analyze(p)
@@ -1306,3 +1315,24 @@ def test_api_part_lookup_can_be_turned_off(tmp_path, monkeypatch):
     assert off.get("/api/health").json()["lookup"] is False
     r = off.post("/api/parts/lookup", json={"query": "LT3045"})
     assert r.status_code == 403 and "turned off" in r.json()["detail"]
+
+
+
+def test_api_selection_metrics(api):
+    from powertree.example import build_example
+    proj = build_example()
+    names = {b.name: b.id for b in proj.blocks.values()}
+    sel = [names["PMIC"], names["FPGA"]]
+    out = api.post("/api/selection", json={"project": proj.to_dict(), "block_ids": sel}).json()
+    a = analyze(proj)
+    s = subset_summary(a, proj, set(sel))
+    assert out["power"]["p_in_external"] == pytest.approx(s.p_in_external)
+    assert out["power"]["p_heat"] == pytest.approx(a.blocks[names["PMIC"]].pdiss + a.blocks[names["FPGA"]].pdiss)
+    assert out["kinds"] == {"source": 0, "regulator": 1, "switch": 0, "load": 1}
+    assert [i["from"] for i in out["inputs"]] == ["BUCK"]  # what feeds the section
+    assert {o["to"] for o in out["outputs"]} >= {"LOAD_SW"}  # what it hands on (PMIC's LDO1 rail)
+    sub_rel = compute(proj, a, block_ids=set(sel))
+    assert out["reliability"]["loss_of_mission"]["fit"] == pytest.approx(sub_rel.fit)
+    assert out["share_of_system_fit"] == pytest.approx(sub_rel.fit / compute(proj, a).fit)
+    assert out["thermal"]["hottest"]["name"] == "FPGA"
+    assert [r["name"] for r in out["blocks"]] == ["PMIC", "FPGA"]

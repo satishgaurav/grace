@@ -28,6 +28,13 @@ uv run powertree-web --reload          # API on http://127.0.0.1:8765
 cd web && vp install && vp dev         # UI with hot reload; /api is proxied to the server
 ```
 
+**Section metrics**: select several blocks (drag a box on the canvas, or Shift/Cmd-click) and the right panel
+shows that section on its own - power in (and its share of the system's input), power passed on and used by
+loads inside, heat and its share of system heat, section efficiency, Iq loss, the hottest block and the smallest
+margin below Tj max, the rails crossing into and out of the section, its loss-of-mission MTBF / FIT / R(mission)
+and share of the system's failure rate, critical items, its issues, and a per-block table - above the controls
+that set State / severity for all selected blocks.
+
 Checks: `cd web && vp check && vp test` (format, lint, type-check, unit tests) and `uv run pytest`.
 
 Production: `cd web && vp build`, then `uv run powertree-web --host 0.0.0.0 --port 8080` serves the API

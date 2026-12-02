@@ -113,13 +113,14 @@ export function Canvas({
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<Edge>) => {
+      // Edge "select" changes are ignored on purpose: a box selection also reports the wires inside the box,
+      // which would replace the selected blocks with one connection. A wire is selected by clicking it.
       for (const ch of changes) {
-        if (ch.type === "select") selectEdge(ch.selected ? ch.id : null);
         if (ch.type === "remove")
           edit((p) => ({ ...p, connections: p.connections.filter((c) => edgeId(c) !== ch.id) }));
       }
     },
-    [edit, selectEdge],
+    [edit],
   );
 
   const toConn = (c: FlowConnection) => ({
@@ -165,6 +166,7 @@ export function Canvas({
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onEdgeClick={(_e, edge) => selectEdge(edge.id)}
         onConnect={onConnect}
         isValidConnection={(c) =>
           connectError(useStore.getState().project, toConn(c as FlowConnection)) === null
@@ -181,7 +183,6 @@ export function Canvas({
         minZoom={0.05}
         maxZoom={3}
         fitView
-        proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Lines} gap={20} color="#e2e8f0" />
         <Controls showInteractive={false} />

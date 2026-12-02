@@ -61,7 +61,11 @@ export default function App() {
   return (
     <ReactFlowProvider>
       <div className="flex h-screen flex-col bg-white text-slate-900">
-        <Toolbar onImportKicad={() => setKicadOpen(true)} onLookup={() => setLookup("")} />
+        <Toolbar
+          onImportKicad={() => setKicadOpen(true)}
+          onLookup={() => setLookup("")}
+          canvasLeft={left + 4} // palette width + its resize handle
+        />
         {schema.isError && (
           <div className="bg-red-50 px-3 py-1 text-xs text-red-700">
             Cannot reach the PowerTree server ({schema.error.message}). Start it with{" "}

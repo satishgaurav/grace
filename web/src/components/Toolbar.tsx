@@ -45,9 +45,12 @@ function ToolButton({
 export function Toolbar({
   onImportKicad,
   onLookup,
+  canvasLeft,
 }: {
   onImportKicad: () => void;
   onLookup: () => void;
+  /** x of the canvas's left edge: the settings row lines up with it */
+  canvasLeft: number;
 }) {
   const project = useStore((s) => s.project);
   const fileName = useStore((s) => s.fileName);
@@ -121,7 +124,7 @@ export function Toolbar({
   return (
     <header className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1">
       <div className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800">
-        <Cpu size={16} className="text-blue-600" /> PowerTree
+        <img src="/favicon.svg" alt="" className="h-5 w-5" /> PowerTree
         <span
           className="max-w-40 truncate text-xs font-normal text-slate-500"
           title={fileName ?? "untitled"}
@@ -194,7 +197,10 @@ export function Toolbar({
         onClick={redo}
         disabled={!future}
       />
-      <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-slate-600">
+      <div
+        className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
+        style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding
+      >
         <label className="flex items-center gap-1">
           Scenario
           <select

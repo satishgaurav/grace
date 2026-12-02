@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from ..analysis import AnalysisResult
+from ..analysis import AnalysisResult, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, KINDS, PORT_FIELDS, REDUNDANCY_CHOICES,
                      RELIABILITY_FIELDS, SEVERITY_CHOICES, STATE_FIELDS, FieldSpec, default_params, default_ports)
-from ..reliability import ReliabilityResult
+from ..reliability import ReliabilityResult, compute
 
 
 def field_spec(f: FieldSpec) -> dict:
@@ -75,4 +75,61 @@ def reliability(r: ReliabilityResult) -> dict:
         "mission_h": r.mission_h, "mission_label": r.mission_label, "notes": r.notes,
         "loss_of_mission": _level(r, curve=True), "no_major": _level(r.no_major), "full": _level(r.full),
         "blocks": blocks, "fmeca": fmeca,
+    }
+
+
+def selection(project, a: AnalysisResult, system_rel: ReliabilityResult, block_ids: set[str]) -> dict:
+    """Metrics for one section of the design (an on-canvas multi-selection): power balance across its
+    boundary, heat and thermal margin, its reliability on its own and its share of the system's."""
+    ids = {b for b in block_ids if b in project.blocks}
+    s = subset_summary(a, project, ids)
+    rel = compute(project, a, block_ids=ids)
+    edges = {(e.conn.src, e.conn.src_port, e.conn.dst, e.conn.dst_port): e for e in a.edges}
+
+    def crossing(c, inward: bool) -> dict:
+        e = edges.get((c.src, c.src_port, c.dst, c.dst_port))
+        src, dst = project.blocks[c.src], project.blocks[c.dst]
+        return {"from": src.name, "to": dst.name, "rail": src.out_label(c.src_port) if inward else dst.in_label(c.dst_port),
+                "v": e.v if e else None, "i": e.i if e else 0.0, "p": e.p if e else 0.0}
+    inputs = [crossing(c, True) for c in project.connections if c.dst in ids and c.src not in ids]
+    outputs = [crossing(c, False) for c in project.connections if c.src in ids and c.dst not in ids]
+
+    rel_rows = {r.block_id: r for r in rel.blocks}
+    rows, kinds = [], {k: 0 for k in ("source", "regulator", "switch", "load")}
+    hottest = margin = None
+    for bid in sorted(ids, key=lambda b: a.order.index(b) if b in a.order else 0):
+        b, r, rr = project.blocks[bid], a.blocks.get(bid), rel_rows.get(bid)
+        kinds[b.kind] += 1
+        tj_max = float(b.get("tj_max") or 0) if b.kind != "source" else 0.0
+        tj = r.tj if r is not None and b.kind != "source" else None
+        headroom = tj_max - tj if tj is not None and tj_max > 0 else None
+        if tj is not None and (hottest is None or tj > hottest["tj"]):
+            hottest = {"name": b.name, "tj": tj}
+        if headroom is not None and (margin is None or headroom < margin["headroom"]):
+            margin = {"name": b.name, "headroom": headroom, "tj_max": tj_max}
+        rows.append({
+            "block_id": bid, "name": b.name, "kind": b.kind, "state": r.state if r else "on",
+            "pin": r.pin if r else 0.0, "pdiss": r.pdiss if r else 0.0, "p_iq": r.p_iq if r else 0.0,
+            "eff": r.eff if r else None, "tj": tj, "headroom": headroom,
+            "included": bool(rr and rr.included), "fit": rr.fit if rr and rr.included else None,
+            "share": rr.share if rr else 0.0, "severity_label": rr.severity_label if rr else "",
+            "critical_item": bool(rr and rr.critical_item), "severity": r.severity if r else "ok",
+        })
+    p_heat_system = sum(r.pdiss for r in a.blocks.values())
+    sys_fit = system_rel.fit
+    issues = [{"severity": i.severity, "block_id": i.block_id, "message": i.message}
+              for i in a.issues if i.block_id in ids]
+    return {
+        "power": {**asdict(s), "p_iq": sum(r["p_iq"] for r in rows), "p_in_total": s.p_in_external + s.p_in_internal,
+                  "share_of_source": (s.p_in_external + s.p_in_internal) / a.summary.p_source
+                  if a.summary.p_source > 0 else None,
+                  "share_of_heat": s.p_heat / p_heat_system if p_heat_system > 0 else None},
+        "kinds": kinds,
+        "inputs": inputs,
+        "outputs": outputs,
+        "thermal": {"hottest": hottest, "min_headroom": margin},
+        "issues": issues,
+        "reliability": reliability(rel),
+        "share_of_system_fit": rel.fit / sys_fit if sys_fit > 0 else None,
+        "blocks": rows,
     }

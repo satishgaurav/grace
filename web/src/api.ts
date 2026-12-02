@@ -1,5 +1,6 @@
 import type {
   AnalyzeResponse,
+  SelectionMetrics,
   ImportReport,
   LookupResult,
   PartTemplate,
@@ -43,6 +44,11 @@ export const api = {
   example: () => request<Project>("/api/example"),
   analyze: (project: Project, signal?: AbortSignal) =>
     request<AnalyzeResponse>("/api/analyze", { ...json(project), signal }),
+  selection: (project: Project, blockIds: string[], signal?: AbortSignal) =>
+    request<SelectionMetrics>("/api/selection", {
+      ...json({ project, block_ids: blockIds }),
+      signal,
+    }),
   library: (projectId?: string) =>
     request<PartTemplate[]>(`/api/library${projectId ? `?project_id=${projectId}` : ""}`),
   savePart: (part: Omit<PartTemplate, "key">, projectId?: string) =>

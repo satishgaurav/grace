@@ -33,3 +33,19 @@ export function useAnalysis() {
     retry: false,
   });
 }
+
+/** Section metrics for the current multi-block selection (power, heat, thermal margin, reliability). */
+export function useSelectionMetrics(ids: string[]) {
+  const project = useDebounced(
+    useStore((s) => s.project),
+    150,
+  );
+  const sorted = [...ids].sort();
+  return useQuery({
+    queryKey: ["selection", project, sorted],
+    queryFn: ({ signal }) => api.selection(project, sorted, signal),
+    enabled: sorted.length > 1,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
