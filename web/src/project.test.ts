@@ -1,0 +1,166 @@
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  blockFromTemplate,
+  connect,
+  connectError,
+  nIn,
+  nOut,
+  newProject,
+  pushPartReliability,
+  setPorts,
+  uniqueName,
+} from "./project";
+import { useStore } from "./store";
+import type { Block, Kind, Project, Schema } from "./types";
+
+const block = (
+  id: string,
+  kind: Kind,
+  ports: Block["ports"] = [{ name: "P" }],
+  params = {},
+): Block => ({
+  id,
+  kind,
+  name: id,
+  x: 0,
+  y: 0,
+  scale: 1,
+  state_overrides: {},
+  params,
+  ports,
+});
+
+function tree(): Project {
+  return {
+    ...newProject(),
+    blocks: [
+      block("S", "source"),
+      block("R", "regulator", [{ name: "A" }, { name: "B" }]),
+      block("L", "load", [
+        { name: "VDD", redundancy: "single" },
+        { name: "VIO", redundancy: "hot_shared" },
+      ]),
+    ],
+  };
+}
+
+describe("ports and connections follow the engine's rules", () => {
+  it("counts ports per kind like model.Block", () => {
+    const [s, r, l] = tree().blocks;
+    expect([nIn(s), nOut(s)]).toEqual([0, 1]);
+    expect([nIn(r), nOut(r)]).toEqual([1, 2]);
+    expect([nIn(l), nOut(l)]).toEqual([2, 0]);
+    expect([nIn(block("W", "switch")), nOut(block("W", "switch"))]).toEqual([1, 1]);
+  });
+
+  it("allows one driver per input unless the input has a redundancy mode", () => {
+    let p = connect(tree(), { src: "S", src_port: 0, dst: "R", dst_port: 0 });
+    p = connect(p, { src: "R", src_port: 0, dst: "L", dst_port: 0 });
+    expect(connectError(p, { src: "R", src_port: 1, dst: "L", dst_port: 0 })).toMatch(
+      /already driven/,
+    );
+    p = connect(p, { src: "R", src_port: 0, dst: "L", dst_port: 1 });
+    expect(connectError(p, { src: "R", src_port: 1, dst: "L", dst_port: 1 })).toBeNull(); // hot_shared
+    expect(connectError(p, { src: "R", src_port: 0, dst: "L", dst_port: 1 })).toMatch(
+      /already connected/,
+    );
+  });
+
+  it("rejects self-connections, missing ports and loops", () => {
+    const p = connect(tree(), { src: "S", src_port: 0, dst: "R", dst_port: 0 });
+    expect(connectError(p, { src: "R", src_port: 0, dst: "R", dst_port: 0 })).toMatch(/itself/);
+    expect(connectError(p, { src: "R", src_port: 5, dst: "L", dst_port: 0 })).toMatch(
+      /no such output/,
+    );
+    expect(connectError(p, { src: "S", src_port: 0, dst: "L", dst_port: 9 })).toMatch(
+      /no such input/,
+    );
+    const withSwitch = { ...p, blocks: [...p.blocks, block("W", "switch")] };
+    const looped = connect(withSwitch, { src: "R", src_port: 0, dst: "W", dst_port: 0 });
+    expect(connectError(looped, { src: "W", src_port: 0, dst: "R", dst_port: 0 })).toMatch(
+      /loop|already driven/,
+    );
+  });
+
+  it("removing a port drops only the wires to it", () => {
+    let p = connect(tree(), { src: "S", src_port: 0, dst: "R", dst_port: 0 });
+    p = connect(p, { src: "R", src_port: 0, dst: "L", dst_port: 0 });
+    p = connect(p, { src: "R", src_port: 1, dst: "L", dst_port: 1 });
+    p = setPorts(p, "R", [{ name: "A" }]);
+    expect(p.connections.map((c) => `${c.src}${c.src_port}->${c.dst}${c.dst_port}`)).toEqual([
+      "S0->R0",
+      "R0->L0",
+    ]);
+  });
+});
+
+describe("blocks", () => {
+  it("names are made unique and templates merge onto the kind's defaults", () => {
+    const p = tree();
+    expect(uniqueName(p, "R")).toBe("R_2");
+    const schema = {
+      defaults: {
+        regulator: { params: { iq: 5e-5, rel_n: 1 }, ports: [{ name: "VOUT", vout: 3.3 }] },
+      },
+      port_fields: {
+        regulator: [
+          { key: "vout", default: 3.3 },
+          { key: "mode", default: "switching" },
+        ],
+      },
+    } as unknown as Schema;
+    const b = blockFromTemplate(
+      p,
+      schema,
+      {
+        key: "k",
+        category: "c",
+        label: "LDO",
+        kind: "regulator",
+        name: "R",
+        params: { iq: 1e-6 },
+        ports: [{ name: "OUT", vout: 1.8 }],
+        scope: "builtin",
+      },
+      33,
+      47,
+    );
+    expect(b.name).toBe("R_2");
+    expect([b.x, b.y]).toEqual([40, 40]); // snapped to the 20 px grid
+    expect(b.params).toEqual({ iq: 1e-6, rel_n: 1 });
+    expect(b.ports).toEqual([{ name: "OUT", vout: 1.8, mode: "switching" }]);
+  });
+
+  it("same part number shares reliability data unless a block opts out", () => {
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("A", "regulator", [{}], { mpn: "LT3045", rel_value: 0.24, t_ref: 55 }),
+        block("B", "regulator", [{}], { mpn: " lt3045 ", rel_value: 1 }),
+        block("C", "regulator", [{}], { mpn: "LT3045", rel_value: 2, rel_own: true }),
+        block("D", "regulator", [{}], { mpn: "LT3042", rel_value: 3 }),
+      ],
+    };
+    const out = pushPartReliability(p, "A").blocks;
+    expect(out.map((b) => b.params.rel_value)).toEqual([0.24, 0.24, 2, 3]);
+    expect(out[1].params.t_ref).toBe(55);
+  });
+});
+
+describe("undo / redo", () => {
+  beforeEach(() => useStore.getState().load(newProject()));
+
+  it("restores earlier projects and clears redo on a new edit", () => {
+    const { edit, undo, redo } = useStore.getState();
+    edit((p) => ({ ...p, system_states: ["A"] }));
+    edit((p) => ({ ...p, system_states: ["A", "B"] }));
+    undo();
+    expect(useStore.getState().project.system_states).toEqual(["A"]);
+    redo();
+    expect(useStore.getState().project.system_states).toEqual(["A", "B"]);
+    undo();
+    edit((p) => ({ ...p, system_states: ["C"] }));
+    expect(useStore.getState().future).toHaveLength(0);
+    expect(useStore.getState().dirty).toBe(true);
+  });
+});

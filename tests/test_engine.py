@@ -1232,3 +1232,77 @@ def test_kicad_bom_script_launches_powertree_on_the_netlist(tmp_path, monkeypatc
     assert bom.main(["powertree_bom.py", str(xml), str(tmp_path / "out")]) == 0
     assert launched == [["/venv/python", "-m", "powertree", str(xml)]]
     assert bom.main(["powertree_bom.py"]) == 2
+
+
+# ------------------------------------------------------------------------------ web API
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import powertree.library as library
+    from powertree.server.app import create_app
+    monkeypatch.setattr(library, "library_dir", lambda base=None: base or str(tmp_path / "library"))
+    return TestClient(create_app(web_dist=None))
+
+
+def test_api_schema_and_example(api):
+    s = api.get("/api/schema").json()
+    assert s["kinds"] == ["source", "regulator", "switch", "load"]
+    assert any(f["key"] == "severity" for f in s["reliability_fields"])
+    assert s["defaults"]["regulator"]["ports"][0]["name"] == "VOUT"
+    assert len(api.get("/api/example").json()["blocks"]) > 3
+
+
+def test_api_analyze_matches_the_engine(api):
+    from powertree.example import build_example
+    proj = build_example()
+    out = api.post("/api/analyze", json=proj.to_dict()).json()
+    a = analyze(proj)
+    rel = compute(proj, a)
+    assert out["analysis"]["summary"]["p_source"] == pytest.approx(a.summary.p_source)
+    assert set(out["analysis"]["blocks"]) == set(proj.blocks)
+    assert out["reliability"]["loss_of_mission"]["fit"] == pytest.approx(rel.fit)
+    assert len(out["reliability"]["loss_of_mission"]["curve"]) == 161
+    assert len(out["reliability"]["fmeca"]) == len(rel.fmeca)
+    assert api.post("/api/analyze", json={"blocks": [{"kind": "nope"}]}).status_code == 422
+
+
+def test_api_library_round_trip(api):
+    n0 = len(api.get("/api/library").json())
+    r = api.post("/api/library", json={"label": "LT3045 1V8", "kind": "regulator", "name": "LDO",
+                                         "params": {"mpn": "LT3045"}, "ports": []}).json()
+    assert r == {"key": "user_lt3045_1v8", "replaced": False}
+    lib = api.get("/api/library").json()
+    assert len(lib) == n0 + 1 and lib[-1]["scope"] == "global"
+    r = api.post("/api/library?project_id=" + "a" * 32, json={"label": "Local", "kind": "load", "name": "L",
+                                                               "scope": "project"}).json()
+    assert r["key"] == "proj_local"
+    assert any(t["key"] == "proj_local" for t in api.get("/api/library?project_id=" + "a" * 32).json())
+    assert api.delete("/api/library/user_lt3045_1v8").json() == {"deleted": "user_lt3045_1v8"}
+    assert api.delete("/api/library/user_lt3045_1v8").status_code == 404
+
+
+def test_api_kicad_import_from_files_and_zip(api):
+    import io
+    import zipfile
+    folder = os.path.dirname(KICAD_MINI)
+    names = ["mini.kicad_pro", "mini.kicad_sch", "load.kicad_sch"]
+    files = [("files", (n, open(os.path.join(folder, n), "rb").read())) for n in names]
+    out = api.post("/api/kicad/import", files=files).json()
+    assert sorted(b["name"] for b in out["project"]["blocks"]) == ["+12V", "U2 CIS125", "VDD_TX"]
+    assert out["report"]["merged"] == ["R1 20mR"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in names[1:]:  # no .kicad_pro: the root is the sheet nothing else includes
+            z.write(os.path.join(folder, n), f"mini/{n}")
+    out = api.post("/api/kicad/import", files=[("files", ("mini.zip", buf.getvalue()))]).json()
+    assert len(out["project"]["connections"]) == 2
+    assert api.post("/api/kicad/import", files=[("files", ("a.txt", b"x"))]).status_code == 422
+
+
+def test_api_part_lookup_can_be_turned_off(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from powertree.server.app import create_app
+    off = TestClient(create_app(web_dist=None, lookup_enabled=False))
+    assert off.get("/api/health").json()["lookup"] is False
+    r = off.post("/api/parts/lookup", json={"query": "LT3045"})
+    assert r.status_code == 403 and "turned off" in r.json()["detail"]

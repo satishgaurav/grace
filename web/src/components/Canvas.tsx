@@ -1,0 +1,202 @@
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  useReactFlow,
+  type Connection as FlowConnection,
+  type Edge,
+  type EdgeChangeset,
+  type NodeChangeset,
+} from "@xyflow/react";
+import { useCallback, useMemo, useState, type DragEvent } from "react";
+import { num } from "../format";
+import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from "../project";
+import { edgeId, useStore } from "../store";
+import type { Analysis, PartTemplate, Schema } from "../types";
+import { BlockNode, type BlockNodeType } from "./BlockNode";
+
+export const PALETTE_MIME = "application/x-powertree-part";
+const nodeTypes = { block: BlockNode };
+
+const parseHandle = (h: string | null | undefined) => Number((h ?? "").split("-")[1] ?? 0);
+
+export function Canvas({
+  analysis,
+  schema,
+  library,
+}: {
+  analysis?: Analysis;
+  schema?: Schema;
+  library?: PartTemplate[];
+}) {
+  const project = useStore((s) => s.project);
+  const selected = useStore((s) => s.selected);
+  const selectedEdge = useStore((s) => s.selectedEdge);
+  const edit = useStore((s) => s.edit);
+  const select = useStore((s) => s.select);
+  const selectEdge = useStore((s) => s.selectEdge);
+  const { screenToFlowPosition } = useReactFlow();
+  const [toast, setToast] = useState<string | null>(null);
+  const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
+  // controlled mode: React Flow shows a node only once its measured size is handed back to it
+  const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
+
+  const showMpn = project.settings.show_mpn !== false;
+  const ambient = Number(project.settings.ambient_c ?? 25);
+  const nodes: BlockNodeType[] = useMemo(
+    () =>
+      project.blocks.map((b) => ({
+        id: b.id,
+        type: "block",
+        position: dragPos[b.id] ?? { x: b.x, y: b.y },
+        measured: measured[b.id],
+        selected: selected.includes(b.id),
+        data: { block: b, result: analysis?.blocks[b.id], showMpn, ambient },
+      })),
+    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured],
+  );
+  const edges: Edge[] = useMemo(() => {
+    const byKey = new Map((analysis?.edges ?? []).map((e) => [edgeId(e), e]));
+    return project.connections.map((c) => {
+      const id = edgeId(c);
+      const r = byKey.get(id);
+      return {
+        id,
+        source: c.src,
+        sourceHandle: `out-${c.src_port}`,
+        target: c.dst,
+        targetHandle: `in-${c.dst_port}`,
+        selected: selectedEdge === id,
+        label: r && r.v !== null ? `${num(r.v)} V · ${num(r.i)} A · ${num(r.p)} W` : undefined,
+        labelStyle: { fontSize: 10, fill: "#334155" },
+        labelBgStyle: { fill: "#f8fafc", fillOpacity: 0.85 },
+        style: { strokeWidth: r ? Math.min(1.2 + r.p, 5) : 1.2, stroke: "#475569" },
+      };
+    });
+  }, [project.connections, analysis, selectedEdge]);
+
+  const onNodesChange = useCallback(
+    (changes: NodeChangeset<BlockNodeType>) => {
+      const moving: Record<string, { x: number; y: number }> = {};
+      const done: Record<string, { x: number; y: number }> = {};
+      let sel: string[] | null = null;
+      const removed = new Set<string>();
+      const sizes: Record<string, { width: number; height: number }> = {};
+      for (const ch of changes) {
+        if (ch.type === "dimensions" && ch.dimensions) sizes[ch.id] = ch.dimensions;
+        if (ch.type === "position" && ch.position)
+          (ch.dragging ? moving : done)[ch.id] = ch.position;
+        if (ch.type === "select") {
+          sel = sel ?? [...useStore.getState().selected];
+          sel = ch.selected ? [...new Set([...sel, ch.id])] : sel.filter((id) => id !== ch.id);
+        }
+        if (ch.type === "remove") removed.add(ch.id);
+      }
+      if (Object.keys(sizes).length) setMeasured((m) => ({ ...m, ...sizes }));
+      if (Object.keys(moving).length) setDragPos((d) => ({ ...d, ...moving }));
+      if (Object.keys(done).length) {
+        edit((p) => ({
+          ...p,
+          blocks: p.blocks.map((b) =>
+            done[b.id] ? { ...b, x: done[b.id].x, y: done[b.id].y } : b,
+          ),
+        }));
+        setDragPos({});
+      }
+      if (removed.size) edit((p) => removeBlocks(p, removed));
+      if (sel) select(sel);
+    },
+    [edit, select],
+  );
+
+  const onEdgesChange = useCallback(
+    (changes: EdgeChangeset<Edge>) => {
+      for (const ch of changes) {
+        if (ch.type === "select") selectEdge(ch.selected ? ch.id : null);
+        if (ch.type === "remove")
+          edit((p) => ({ ...p, connections: p.connections.filter((c) => edgeId(c) !== ch.id) }));
+      }
+    },
+    [edit, selectEdge],
+  );
+
+  const toConn = (c: FlowConnection) => ({
+    src: c.source,
+    src_port: parseHandle(c.sourceHandle),
+    dst: c.target,
+    dst_port: parseHandle(c.targetHandle),
+  });
+
+  const onConnect = useCallback(
+    (c: FlowConnection) => {
+      const conn = toConn(c);
+      const err = connectError(useStore.getState().project, conn);
+      if (err) {
+        setToast(err);
+        setTimeout(() => setToast(null), 3500);
+        return;
+      }
+      edit((p) => (p.connections.some((x) => sameConn(x, conn)) ? p : connect(p, conn)));
+    },
+    [edit],
+  );
+
+  const onDrop = useCallback(
+    (e: DragEvent) => {
+      e.preventDefault();
+      const key = e.dataTransfer.getData(PALETTE_MIME);
+      const t = library?.find((x) => x.key === key);
+      if (!t || !schema) return;
+      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const b = blockFromTemplate(useStore.getState().project, schema, t, pos.x, pos.y);
+      edit((p) => ({ ...p, blocks: [...p.blocks, b] }));
+      select([b.id]);
+    },
+    [library, schema, screenToFlowPosition, edit, select],
+  );
+
+  return (
+    <div className="relative h-full w-full" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        isValidConnection={(c) =>
+          connectError(useStore.getState().project, toConn(c as FlowConnection)) === null
+        }
+        onPaneClick={() => select([])}
+        deleteKeyCode={["Backspace", "Delete"]}
+        multiSelectionKeyCode={["Meta", "Shift", "Control"]}
+        selectionOnDrag
+        panOnDrag={[1, 2]}
+        panOnScroll
+        zoomOnPinch
+        snapToGrid
+        snapGrid={[20, 20]}
+        minZoom={0.05}
+        maxZoom={3}
+        fitView
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Lines} gap={20} color="#e2e8f0" />
+        <Controls showInteractive={false} />
+        <MiniMap pannable zoomable nodeStrokeWidth={3} />
+      </ReactFlow>
+      {toast && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded bg-slate-900 px-3 py-2 text-xs text-white shadow">
+          {toast}
+        </div>
+      )}
+      {!project.blocks.length && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+          Drag parts from the palette, load the example, or import a KiCad schematic.
+        </div>
+      )}
+    </div>
+  );
+}

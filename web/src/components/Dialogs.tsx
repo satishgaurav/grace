@@ -1,0 +1,386 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { api } from "../api";
+import { useStore } from "../store";
+import type { ImportReport, LookupResult, Project } from "../types";
+
+export function Modal({
+  open,
+  onOpenChange,
+  title,
+  children,
+  wide,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  title: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-900/30" />
+        <Dialog.Content
+          className={`fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-white shadow-xl ${wide ? "max-w-5xl" : "max-w-2xl"}`}
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
+            <Dialog.Title className="text-sm font-semibold">{title}</Dialog.Title>
+            <Dialog.Close
+              className="rounded p-1 text-slate-500 hover:bg-slate-100"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </Dialog.Close>
+          </div>
+          <Dialog.Description className="sr-only">{title}</Dialog.Description>
+          <div className="min-h-0 flex-1 overflow-auto p-4 text-xs">{children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+const btn =
+  "rounded border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40";
+const primary =
+  "rounded bg-blue-600 px-3 py-1 text-xs text-white hover:bg-blue-700 disabled:opacity-40";
+
+export function KiCadImportDialog({
+  open,
+  onOpenChange,
+  onLookup,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onLookup: (parts: string[]) => void;
+}) {
+  const load = useStore((s) => s.load);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ project: Project; report: ImportReport } | null>(null);
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      setResult(
+        await api.importKicad(
+          [...files].filter((f) => /\.(kicad_pro|kicad_sch|net|xml|zip)$/i.test(f.name)),
+        ),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const open_ = (lookup: boolean) => {
+    if (!result) return;
+    if (
+      useStore.getState().dirty &&
+      !confirm("Replace the current project? Unsaved changes are lost.")
+    )
+      return;
+    load(result.project, null);
+    onOpenChange(false);
+    if (lookup) onLookup(result.report.lookup_candidates);
+    setResult(null);
+  };
+
+  const r = result?.report;
+  const sections: [string, string[]][] = r
+    ? [
+        [`Check (${r.warnings.length})`, r.warnings],
+        [`Regulators (${r.regulators.length})`, r.regulators],
+        [`Switches / diodes (${r.switches.length})`, r.switches],
+        [`Loads (${r.loads.length})`, r.loads],
+        [`Sources (${r.sources.length})`, r.sources],
+        [`Passed through - inductors, ferrites, shunts, 0R links (${r.merged.length})`, r.merged],
+        [`Filled from your part library (${r.from_library.length})`, r.from_library],
+      ]
+    : [];
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Import KiCad schematic" wide>
+      <p className="mb-2 text-slate-600">
+        Choose the project's <b>.kicad_pro and every .kicad_sch</b> (or the whole project folder, or
+        a .zip of it), or a KiCad netlist (.net / .xml). The power tree is built from the schematic:
+        regulators, switches, loads per rail, sources - KiCad 6-10.
+      </p>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className={btn}>
+          Choose files…
+          <input
+            type="file"
+            multiple
+            accept=".kicad_pro,.kicad_sch,.net,.xml,.zip"
+            className="hidden"
+            onChange={(e) => void upload(e.target.files)}
+          />
+        </label>
+        <label className={btn}>
+          Choose project folder…
+          <input
+            type="file"
+            className="hidden"
+            {...({ webkitdirectory: "" } as object)}
+            onChange={(e) => void upload(e.target.files)}
+          />
+        </label>
+        {busy && <Loader2 size={14} className="animate-spin text-slate-500" />}
+        {error && <span className="text-red-700">{error}</span>}
+      </div>
+      {r && (
+        <>
+          <p className="mb-2 font-medium">{r.summary}</p>
+          {sections
+            .filter(([, items]) => items.length)
+            .map(([title, items], i) => (
+              <details key={title} open={i === 0} className="mb-1 rounded border border-slate-200">
+                <summary className="cursor-pointer bg-slate-50 px-2 py-1 font-medium">
+                  {title}
+                </summary>
+                <ul className="list-disc space-y-0.5 py-1 pr-2 pl-6">
+                  {items.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          <p className="my-2 text-slate-500">
+            Currents, efficiencies, θJA and MTBF/FIT aren't in a schematic: they start at the
+            defaults unless a part with the same part number is in your library.
+          </p>
+          <div className="flex justify-end gap-2">
+            {r.lookup_candidates.length > 0 && (
+              <button className={btn} onClick={() => open_(true)}>
+                Open and look up {r.lookup_candidates.length} part(s) online
+              </button>
+            )}
+            <button className={primary} onClick={() => open_(false)}>
+              Open as new project
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+export function PartLookupDialog({
+  open,
+  onOpenChange,
+  initial,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  initial: string;
+}) {
+  const qc = useQueryClient();
+  const projectId = useStore((s) => s.project.id);
+  const [text, setText] = useState(initial);
+  const [rows, setRows] = useState<
+    { query: string; status: "queued" | "running" | "done"; result?: LookupResult; save: boolean }[]
+  >([]);
+  const [scope, setScope] = useState<"global" | "project">("global");
+  const [category, setCategory] = useState("Looked up");
+  const [message, setMessage] = useState("");
+  const [shown, setShown] = useState<number | null>(null);
+  const running = rows.some((r) => r.status !== "done");
+
+  const run = async () => {
+    const queries = [
+      ...new Set(
+        text
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    ];
+    setRows(queries.map((q) => ({ query: q, status: "queued", save: false })));
+    setMessage("");
+    let next = 0;
+    const worker = async () => {
+      while (next < queries.length) {
+        const i = next++;
+        setRows((rs) => rs.map((r, j) => (j === i ? { ...r, status: "running" } : r)));
+        let result: LookupResult;
+        try {
+          result = await api.lookupPart(queries[i]);
+        } catch (e) {
+          result = {
+            query: queries[i],
+            ok: false,
+            error: (e as Error).message,
+            data: null,
+            warnings: [],
+            cost_usd: 0,
+          };
+        }
+        setRows((rs) =>
+          rs.map((r, j) => (j === i ? { ...r, status: "done", result, save: result.ok } : r)),
+        );
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]); // three lookups in flight
+  };
+
+  const save = async () => {
+    let n = 0;
+    for (const r of rows) {
+      const t = r.result?.template;
+      if (!r.save || !t) continue;
+      const { key: _key, ...rest } = t;
+      void _key;
+      await api.savePart({ ...rest, category, scope }, projectId);
+      n++;
+    }
+    await qc.invalidateQueries({ queryKey: ["library"] });
+    setRows((rs) => rs.map((r) => ({ ...r, save: false })));
+    setMessage(`Saved ${n} part(s) to the ${scope} library - they're in the palette.`);
+  };
+
+  const cost = rows.reduce((s, r) => s + (r.result?.cost_usd ?? 0), 0);
+  const detail = shown !== null ? rows[shown]?.result : undefined;
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Look up parts online" wide>
+      <p className="mb-2 text-slate-600">
+        One part per line: a part number, a datasheet URL, or both. Claude reads the manufacturer's
+        datasheet and reliability data and returns rails, Iq, efficiency, θJA and MTBF/FIT with
+        sources. <b>Check every value</b> - nothing is saved until you choose to. ~1-3 min and
+        typically a few tens of cents per part (runs on the server's Anthropic account).
+      </p>
+      <textarea
+        className="mb-2 h-20 w-full rounded border border-slate-300 p-1 font-mono"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={"LT3045\nTPS7H4003"}
+      />
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button className={primary} disabled={running || !text.trim()} onClick={() => void run()}>
+          {running ? "Looking up…" : "Look up"}
+        </button>
+        <span className="ml-auto">Save to</span>
+        <select
+          className="rounded border border-slate-300 px-1"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as "global" | "project")}
+        >
+          <option value="global">Global library</option>
+          <option value="project">Project library</option>
+        </select>
+        <input
+          className="w-32 rounded border border-slate-300 px-1"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        />
+        <button
+          className={btn}
+          disabled={running || !rows.some((r) => r.save)}
+          onClick={() => void save()}
+        >
+          Save selected
+        </button>
+      </div>
+      {rows.length > 0 && (
+        <table className="mb-2 w-full text-left">
+          <thead className="text-slate-500">
+            <tr>
+              <th />
+              <th>Query</th>
+              <th>Status</th>
+              <th>Part</th>
+              <th>Kind</th>
+              <th>Checks</th>
+              <th>Est. cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const d = r.result?.data as Record<string, string> | null | undefined;
+              return (
+                <tr
+                  key={r.query}
+                  className={`cursor-pointer border-t border-slate-100 ${shown === i ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                  onClick={() => setShown(i)}
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      disabled={!r.result?.ok}
+                      checked={r.save}
+                      onChange={(e) =>
+                        setRows((rs) =>
+                          rs.map((x, j) => (j === i ? { ...x, save: e.target.checked } : x)),
+                        )
+                      }
+                    />
+                  </td>
+                  <td>{r.query}</td>
+                  <td className={r.result && !r.result.ok ? "text-red-700" : ""}>
+                    {r.status === "done" ? (
+                      r.result?.ok ? (
+                        "done"
+                      ) : (
+                        r.result?.error
+                      )
+                    ) : r.status === "running" ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      "queued"
+                    )}
+                  </td>
+                  <td>{d ? `${d.manufacturer ?? ""} ${d.part_number ?? ""}` : ""}</td>
+                  <td>{d?.kind ?? ""}</td>
+                  <td>
+                    {r.result?.ok
+                      ? r.result.warnings.length
+                        ? `${r.result.warnings.length} to check`
+                        : "ok"
+                      : ""}
+                  </td>
+                  <td>{r.result ? `$${r.result.cost_usd.toFixed(2)}` : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {detail?.ok && detail.template && (
+        <div className="rounded border border-slate-200 bg-slate-50 p-2">
+          {detail.warnings.length > 0 && (
+            <p className="mb-1 text-amber-700">Check: {detail.warnings.join("; ")}</p>
+          )}
+          <p className="mb-1">
+            <b>Will be saved as:</b>{" "}
+            {Object.entries(detail.template.params)
+              .filter(([k]) => k !== "failure_modes")
+              .map(([k, v]) => `${k} = ${String(v)}`)
+              .join(", ")}
+          </p>
+          {(
+            detail.data?.sources as { field: string; url: string; quote: string }[] | undefined
+          )?.map((s) => (
+            <p key={s.field + s.url}>
+              <b>{s.field}</b>: “{s.quote}” -{" "}
+              <a className="text-blue-700 underline" href={s.url} target="_blank" rel="noreferrer">
+                {s.url}
+              </a>
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-slate-600">
+        {message ||
+          (rows.length
+            ? `${rows.filter((r) => r.result?.ok).length} of ${rows.length} found · estimated cost $${cost.toFixed(2)}`
+            : "")}
+      </p>
+    </Modal>
+  );
+}

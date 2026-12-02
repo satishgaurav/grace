@@ -1,0 +1,211 @@
+"""PowerTree web API: the same engine as the desktop app, over HTTP, for the web UI in web/.
+
+The UI keeps the project (the same JSON the desktop app saves) and sends it here to analyse; the server
+holds no project state. Part libraries are the same files as the desktop app's (see library.py), and the
+Anthropic credentials for part lookup stay on the server.
+
+    powertree-web                 # http://127.0.0.1:8765 - also serves the built UI (web/dist) if present
+    powertree-web --host 0.0.0.0 --port 8080
+
+Environment: POWERTREE_LIBRARY_DIR (part library folder), POWERTREE_WEB_DIST (built UI folder),
+POWERTREE_LOOKUP=0 (turn the paid online part lookup off), ANTHROPIC_API_KEY (for part lookup).
+The API has no authentication of its own: put a hosted instance behind your platform's login or an
+authenticating proxy.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import tempfile
+import zipfile
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .. import __version__
+from ..analysis import analyze as run_analysis
+from ..example import build_example
+from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
+from ..model import Project
+from ..reliability import compute
+from . import serialize
+
+WEB_DIST = os.environ.get("POWERTREE_WEB_DIST") or str(TOOL_DIR / "web" / "dist")
+KICAD_SUFFIXES = (".kicad_pro", ".kicad_sch", ".net", ".xml")
+# a public deployment can turn the (paid) online part lookup off: POWERTREE_LOOKUP=0
+LOOKUP_ENABLED = os.environ.get("POWERTREE_LOOKUP", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+class PartIn(BaseModel):
+    label: str
+    category: str = "My parts"
+    kind: str
+    name: str
+    params: dict = {}
+    ports: list = []
+    scope: str = "global"  # global | project
+
+
+class LookupIn(BaseModel):
+    query: str
+
+
+def _project(data: dict) -> Project:
+    try:
+        return Project.from_dict(data)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"not a valid project: {exc}") from exc
+
+
+def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_ENABLED) -> FastAPI:
+    app = FastAPI(title="PowerTree", version=__version__)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"ok": True, "version": __version__, "lookup": lookup_enabled}
+
+    @app.get("/api/schema")
+    def schema() -> dict:
+        return serialize.schema()
+
+    @app.get("/api/example")
+    def example() -> dict:
+        return build_example().to_dict()
+
+    @app.post("/api/analyze")
+    def analyze(data: dict) -> dict:
+        """Power/heat analysis, reliability at every success level and the FMECA for one project."""
+        project = _project(data)
+        a = run_analysis(project)
+        return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a))}
+
+    # -- part library (built-in, global, and the project's own) -------------------------------------
+    @app.get("/api/library")
+    def library(project_id: str | None = None) -> list[dict]:
+        proj = None
+        if project_id:
+            proj = Project()
+            proj.id = project_id
+        return [serialize.template(t) for t in load_library(proj)]
+
+    @app.post("/api/library")
+    def add_part(part: PartIn, project_id: str | None = None) -> dict:
+        if part.scope not in ("global", "project") or (part.scope == "project" and not project_id):
+            raise HTTPException(422, "scope must be 'global', or 'project' with a project_id")
+        proj = None
+        if project_id:
+            proj = Project()
+            proj.id = project_id
+        t = Template(part_key(part.label, part.scope), part.category, part.label, part.kind, part.name,
+                     part.params, part.ports, part.scope)
+        replaced = save_part(t, proj)
+        return {"key": t.key, "replaced": replaced}
+
+    @app.delete("/api/library/{key}")
+    def remove_part(key: str, project_id: str | None = None) -> dict:
+        proj = None
+        if project_id:
+            proj = Project()
+            proj.id = project_id
+        t = next((t for t in load_library(proj) if t.key == key and t.scope != "builtin"), None)
+        if t is None:
+            raise HTTPException(404, "no such saved part")
+        delete_part(t, proj)
+        return {"deleted": key}
+
+    # -- KiCad import --------------------------------------------------------------------------------
+    @app.post("/api/kicad/import")
+    async def kicad_import(files: list[UploadFile] = File(...)) -> dict:
+        """Upload a KiCad project's files (.kicad_pro + every .kicad_sch, or a .zip of the folder) or a
+        netlist (.net / .xml): returns the imported project and the import report."""
+        from ..kicad.importer import import_schematic
+        with tempfile.TemporaryDirectory(prefix="powertree-kicad-") as tmp:
+            for f in files:
+                data = await f.read()
+                name = os.path.basename(f.filename or "upload")
+                if name.lower().endswith(".zip"):
+                    with zipfile.ZipFile(io.BytesIO(data)) as z:
+                        for member in z.namelist():
+                            base = os.path.basename(member)
+                            if base.lower().endswith(KICAD_SUFFIXES) and not member.startswith(("__MACOSX", "/")):
+                                with open(os.path.join(tmp, base), "wb") as out:
+                                    out.write(z.read(member))
+                elif name.lower().endswith(KICAD_SUFFIXES):
+                    with open(os.path.join(tmp, name), "wb") as out:
+                        out.write(data)
+            root = _kicad_root(tmp)
+            if root is None:
+                raise HTTPException(422, "no KiCad project, schematic or netlist in the upload")
+            try:
+                proj, rep = import_schematic(root, load_library())
+            except Exception as exc:  # noqa: BLE001 - report any parse problem to the user
+                raise HTTPException(422, f"could not import {os.path.basename(root)}: {exc}") from exc
+        return {"project": proj.to_dict(), "report": {
+            "source": rep.source, "summary": rep.summary(), "warnings": rep.warnings, "regulators": rep.regulators,
+            "switches": rep.switches, "loads": rep.loads, "sources": rep.sources, "merged": rep.merged,
+            "from_library": rep.from_library, "lookup_candidates": rep.lookup_candidates}}
+
+    # -- online part lookup (Claude) -------------------------------------------------------------------
+    @app.post("/api/parts/lookup")
+    def lookup(body: LookupIn) -> dict:
+        if not lookup_enabled:
+            raise HTTPException(403, "online part lookup is turned off on this server (POWERTREE_LOOKUP=0)")
+        from ..part_agent import lookup_part, template_from_lookup
+        res = lookup_part(body.query)
+        out = {"query": res.query, "ok": res.ok, "error": res.error, "data": res.data, "warnings": res.warnings,
+               "cost_usd": res.cost_usd}
+        if res.ok:
+            out["template"] = serialize.template(template_from_lookup(res.data))
+        return out
+
+    # -- the built UI -----------------------------------------------------------------------------------
+    if web_dist and os.path.isfile(os.path.join(web_dist, "index.html")):
+        app.mount("/assets", StaticFiles(directory=os.path.join(web_dist, "assets")), name="assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str):
+            full = os.path.realpath(os.path.join(web_dist, path))
+            if path and full.startswith(os.path.realpath(web_dist) + os.sep) and os.path.isfile(full):
+                return FileResponse(full)
+            return FileResponse(os.path.join(web_dist, "index.html"))
+    return app
+
+
+def _kicad_root(folder: str) -> str | None:
+    """The .kicad_pro, else the schematic no other sheet includes, else a netlist."""
+    names = os.listdir(folder)
+    pro = [n for n in names if n.endswith(".kicad_pro")]
+    if pro:
+        return os.path.join(folder, pro[0])
+    sch = [n for n in names if n.endswith(".kicad_sch")]
+    if sch:
+        referenced = set()
+        for n in sch:
+            with open(os.path.join(folder, n), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            referenced |= {s for s in sch if s != n and f'"{s}"' in text}
+        roots = [s for s in sch if s not in referenced] or sch
+        return os.path.join(folder, sorted(roots)[0])
+    nets = [n for n in names if n.endswith((".net", ".xml"))]
+    return os.path.join(folder, nets[0]) if nets else None
+
+
+app = create_app()
+
+
+def main(argv=None) -> int:
+    import uvicorn
+    ap = argparse.ArgumentParser(description="PowerTree web server (API + built UI).")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--reload", action="store_true", help="restart on code changes (development)")
+    ns = ap.parse_args(argv)
+    uvicorn.run("powertree.server.app:app", host=ns.host, port=ns.port, reload=ns.reload)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,7 +1,9 @@
 # PowerTree
 
-Python + Qt desktop tool for (1) steady-state power / heat estimation of an electronics power
-architecture and (2) system reliability (MTBF) from component MTBF/FIT data.
+Tool for (1) steady-state power / heat estimation of an electronics power architecture and
+(2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data.
+Two front ends share one Python engine and the same project files: a Qt desktop app and a web app
+(React + React Flow, built with Vite+, served by a FastAPI server - see [Web app](#web-app)).
 
 ```
 uv sync                                    # install deps into .venv
@@ -9,6 +11,39 @@ uv run powertree                           # GUI  (File > Load example to start)
 uv run powertree-cli examples/example_project.json --scenario max --ambient 70   # headless
 uv run pytest tests                        # engine tests (no Qt needed)
 ```
+
+## Web app
+
+The browser UI in `web/` (React 19, TypeScript, React Flow, TanStack Query/Table, Radix UI, Tailwind,
+ECharts; toolchain: Vite+) talks to `powertree.server` (FastAPI), which runs the same engine as the
+desktop app. The project lives in the browser (autosaved locally; Open/Save use the same `.json` as the
+desktop app) and is sent to the server for every analysis; part libraries and the Anthropic key for part
+lookup stay on the server.
+
+Development (two terminals):
+
+```
+uv sync --extra web
+uv run powertree-web --reload          # API on http://127.0.0.1:8765
+cd web && vp install && vp dev         # UI with hot reload; /api is proxied to the server
+```
+
+Checks: `cd web && vp check && vp test` (format, lint, type-check, unit tests) and `uv run pytest`.
+
+Production: `cd web && vp build`, then `uv run powertree-web --host 0.0.0.0 --port 8080` serves the API
+and the built UI from one process. Or as a container (two-stage `Dockerfile`: Node builds the UI, a slim
+Python image runs the server - without Qt):
+
+```
+docker build -t powertree .
+docker run -p 8080:8080 -v powertree-data:/data -e ANTHROPIC_API_KEY=... powertree
+```
+
+Environment: `POWERTREE_LIBRARY_DIR` (part library folder; `/data/library` in the container),
+`POWERTREE_WEB_DIST` (built UI), `POWERTREE_LOOKUP=0` (turn the paid online part lookup off),
+`ANTHROPIC_API_KEY`. The server has no login of its own - put a hosted instance behind your platform's
+authentication or an authenticating proxy, or anyone who can reach it can use (and pay for) part lookup
+and edit the shared global part library.
 
 ## Using the GUI
 * Drag parts from **Parts** onto the canvas (or double-click). Drag from a round port to another port to wire

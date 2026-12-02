@@ -1,0 +1,176 @@
+// Pure project edits. Mirrors the rules in powertree/model.py so the server never rejects what the UI built.
+import { text } from "./format";
+import type { Block, Connection, Kind, PartTemplate, Project, Schema } from "./types";
+
+export const randomId = (bytes: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+export function newProject(): Project {
+  return {
+    version: 1,
+    id: randomId(16),
+    settings: {
+      ambient_c: 25,
+      scenario: "typ",
+      source_corner: "typ",
+      mission_h: 8760,
+      mission_unit: "h",
+      thermal_derating: true,
+      show_mpn: true,
+      active_system_state: null,
+    },
+    system_states: [],
+    blocks: [],
+    connections: [],
+  };
+}
+
+export const nIn = (b: Block) => (b.kind === "source" ? 0 : b.kind === "load" ? b.ports.length : 1);
+export const nOut = (b: Block) =>
+  b.kind === "load" ? 0 : b.kind === "switch" ? 1 : b.ports.length;
+export const inLabel = (b: Block, i: number) =>
+  b.kind === "load" ? text(b.ports[i]?.name, `IN${i}`) : "VIN";
+export const outLabel = (b: Block, i: number) =>
+  b.kind === "switch" ? "VOUT" : text(b.ports[i]?.name, `OUT${i}`);
+
+export function portRedundancy(b: Block, port: number): string {
+  if (b.kind === "load") return text(b.ports[port]?.redundancy, "single");
+  return text(b.params.vin_redundancy, "single");
+}
+
+export function uniqueName(project: Project, base: string): string {
+  const taken = new Set(project.blocks.map((b) => b.name));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+  return name;
+}
+
+export function blockFromTemplate(
+  project: Project,
+  schema: Schema,
+  t: PartTemplate,
+  x: number,
+  y: number,
+): Block {
+  const defaults = schema.defaults[t.kind];
+  const portDefaults = Object.fromEntries(
+    schema.port_fields[t.kind].map((f) => [f.key, f.default]),
+  );
+  const ports = (t.ports.length ? t.ports : defaults.ports).map((p) => ({
+    ...portDefaults,
+    ...structuredClone(p),
+  }));
+  return {
+    id: randomId(4),
+    kind: t.kind,
+    name: uniqueName(project, t.name),
+    x: Math.round(x / 20) * 20,
+    y: Math.round(y / 20) * 20,
+    scale: 1,
+    state_overrides: {},
+    params: { ...structuredClone(defaults.params), ...structuredClone(t.params) },
+    ports,
+  };
+}
+
+function reaches(project: Project, from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur === to) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    for (const c of project.connections) if (c.src === cur) stack.push(c.dst);
+  }
+  return false;
+}
+
+/** Why a connection is not allowed, or null if it is (same checks as Project.connect). */
+export function connectError(
+  project: Project,
+  c: Omit<Connection, "priority" | "share">,
+): string | null {
+  const src = project.blocks.find((b) => b.id === c.src);
+  const dst = project.blocks.find((b) => b.id === c.dst);
+  if (!src || !dst) return "unknown block";
+  if (src.id === dst.id) return "cannot connect a block to itself";
+  if (c.src_port < 0 || c.src_port >= nOut(src)) return "source has no such output port";
+  if (c.dst_port < 0 || c.dst_port >= nIn(dst)) return "destination has no such input port";
+  const existing = project.connections.filter((x) => x.dst === c.dst && x.dst_port === c.dst_port);
+  if (existing.some((x) => x.src === c.src && x.src_port === c.src_port))
+    return "that output is already connected to this input";
+  if (existing.length && portRedundancy(dst, c.dst_port) === "single")
+    return "that input is already driven - set a redundancy mode on it to allow more than one";
+  if (reaches(project, c.dst, c.src)) return "connection would create a loop";
+  return null;
+}
+
+export function connect(project: Project, c: Omit<Connection, "priority" | "share">): Project {
+  const err = connectError(project, c);
+  if (err) throw new Error(err);
+  return { ...project, connections: [...project.connections, { ...c, priority: 0, share: 1 }] };
+}
+
+export const sameConn = (
+  a: Omit<Connection, "priority" | "share">,
+  b: Omit<Connection, "priority" | "share">,
+) => a.src === b.src && a.src_port === b.src_port && a.dst === b.dst && a.dst_port === b.dst_port;
+
+export function removeBlocks(project: Project, ids: Set<string>): Project {
+  return {
+    ...project,
+    blocks: project.blocks.filter((b) => !ids.has(b.id)),
+    connections: project.connections.filter((c) => !ids.has(c.src) && !ids.has(c.dst)),
+  };
+}
+
+export function updateBlock(project: Project, id: string, fn: (b: Block) => Block): Project {
+  return { ...project, blocks: project.blocks.map((b) => (b.id === id ? fn(b) : b)) };
+}
+
+/** Replace a block's ports, dropping connections to ports that no longer exist (Project.set_ports). */
+export function setPorts(project: Project, id: string, ports: Block["ports"]): Project {
+  const p = updateBlock(project, id, (b) => ({ ...b, ports }));
+  const b = p.blocks.find((x) => x.id === id)!;
+  return {
+    ...p,
+    connections: p.connections.filter(
+      (c) => !((c.src === id && c.src_port >= nOut(b)) || (c.dst === id && c.dst_port >= nIn(b))),
+    ),
+  };
+}
+
+/** Same part number = same reliability data (Project.push_part_reliability), unless the block opted out. */
+export const PART_REL_KEYS = [
+  "rel_unit",
+  "rel_value",
+  "rel_source",
+  "t_ref",
+  "ea",
+  "failure_modes",
+];
+
+export function pushPartReliability(project: Project, id: string): Project {
+  const b = project.blocks.find((x) => x.id === id);
+  const mpn = text(b?.params.mpn).trim().toLowerCase();
+  if (!b || !mpn || b.params.rel_own) return project;
+  const shared = Object.fromEntries(PART_REL_KEYS.map((k) => [k, structuredClone(b.params[k])]));
+  return {
+    ...project,
+    blocks: project.blocks.map((o) =>
+      o.id !== id && !o.params.rel_own && text(o.params.mpn).trim().toLowerCase() === mpn
+        ? { ...o, params: { ...o.params, ...shared } }
+        : o,
+    ),
+  };
+}
+
+export const kindLabel: Record<Kind, string> = {
+  source: "Source",
+  regulator: "Regulator",
+  switch: "Switch",
+  load: "Load",
+};

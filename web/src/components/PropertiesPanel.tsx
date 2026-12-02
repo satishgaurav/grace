@@ -1,0 +1,437 @@
+import { Plus, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { fieldLabel, text } from "../format";
+import { PART_REL_KEYS, pushPartReliability, setPorts, updateBlock } from "../project";
+import { edgeId, useStore } from "../store";
+import type { Block, Port, Schema } from "../types";
+import { FieldInput, FieldRows } from "./Field";
+
+export function Section({
+  title,
+  children,
+  right,
+}: {
+  title: string;
+  children: ReactNode;
+  right?: ReactNode;
+}) {
+  return (
+    <section className="border-b border-slate-200 px-3 py-2">
+      <div className="mb-1.5 flex items-center justify-between">
+        <h3 className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+          {title}
+        </h3>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function PropertiesPanel({ schema }: { schema?: Schema }) {
+  const project = useStore((s) => s.project);
+  const selected = useStore((s) => s.selected);
+  const selectedEdge = useStore((s) => s.selectedEdge);
+  if (!schema)
+    return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
+  if (selectedEdge) return <EdgeProps />;
+  if (selected.length > 1) return <MultiProps schema={schema} ids={selected} />;
+  const b = project.blocks.find((x) => x.id === selected[0]);
+  if (!b)
+    return (
+      <div className="space-y-2 p-3 text-xs text-slate-500">
+        <p>Select a block to edit it.</p>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Drag parts from the palette onto the canvas</li>
+          <li>Drag from an output dot to an input dot to wire them</li>
+          <li>Drag on empty canvas to select several blocks; Delete removes</li>
+        </ul>
+      </div>
+    );
+  return <BlockProps key={b.id} schema={schema} block={b} />;
+}
+
+function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
+  const project = useStore((s) => s.project);
+  const edit = useStore((s) => s.edit);
+  const setParam = (key: string, v: unknown) =>
+    edit((p) => {
+      const next = updateBlock(p, b.id, (x) => ({ ...x, params: { ...x.params, [key]: v } }));
+      return PART_REL_KEYS.includes(key) ? pushPartReliability(next, b.id) : next;
+    });
+  const peers = project.blocks.filter(
+    (o) =>
+      o.id !== b.id &&
+      b.params.mpn &&
+      !o.params.rel_own &&
+      text(o.params.mpn).trim().toLowerCase() === text(b.params.mpn).trim().toLowerCase(),
+  ).length;
+  return (
+    <div className="text-xs">
+      <Section title={b.kind}>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] items-center gap-x-2 gap-y-1">
+          <span className="text-slate-600">Name</span>
+          <FieldInput
+            spec={{
+              key: "name",
+              label: "Name",
+              type: "str",
+              default: "",
+              unit: "",
+              scale: 1,
+              lo: 0,
+              hi: 0,
+              decimals: 0,
+              choices: [],
+              tip: "",
+            }}
+            value={b.name}
+            onChange={(v) =>
+              edit((p) => updateBlock(p, b.id, (x) => ({ ...x, name: String(v).trim() || x.name })))
+            }
+          />
+        </div>
+        <div className="mt-1">
+          <FieldRows specs={schema.state_fields} values={b.params} onChange={setParam} />
+        </div>
+      </Section>
+      {project.system_states.length > 0 && (
+        <Section title="Per-state overrides">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] items-center gap-x-2 gap-y-1">
+            {project.system_states.map((s) => (
+              <label key={s} className="contents">
+                <span className="truncate text-slate-600">{s}</span>
+                <select
+                  className="rounded border border-slate-300 px-1 py-0.5"
+                  value={b.state_overrides[s] ?? "base"}
+                  onChange={(e) =>
+                    edit((p) =>
+                      updateBlock(p, b.id, (x) => {
+                        const o = { ...x.state_overrides };
+                        if (e.target.value === "base") delete o[s];
+                        else o[s] = e.target.value;
+                        return { ...x, state_overrides: o };
+                      }),
+                    )
+                  }
+                >
+                  {["base", "on", "idle", "off"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </Section>
+      )}
+      <Section title="Component">
+        <FieldRows specs={schema.component_fields} values={b.params} onChange={setParam} />
+      </Section>
+      {schema.block_fields[b.kind].length > 0 && (
+        <Section title="Electrical / thermal">
+          <FieldRows specs={schema.block_fields[b.kind]} values={b.params} onChange={setParam} />
+        </Section>
+      )}
+      {schema.port_fields[b.kind].length > 0 && <PortsEditor schema={schema} block={b} />}
+      <Section title="Reliability">
+        {peers > 0 && !b.params.rel_own && (
+          <p className="mb-1 text-[11px] text-slate-500">
+            MTBF/FIT data is shared with {peers} other {text(b.params.mpn)} block(s) - edits here
+            update them too.
+          </p>
+        )}
+        <FieldRows specs={schema.reliability_fields} values={b.params} onChange={setParam} />
+      </Section>
+      <FailureModes
+        schema={schema}
+        block={b}
+        onChange={(modes) => setParam("failure_modes", modes)}
+      />
+    </div>
+  );
+}
+
+function PortsEditor({ schema, block: b }: { schema: Schema; block: Block }) {
+  const edit = useStore((s) => s.edit);
+  const specs = schema.port_fields[b.kind];
+  const defaults = Object.fromEntries(specs.map((f) => [f.key, f.default]));
+  const title = {
+    source: "Output rails",
+    regulator: "Outputs",
+    load: "Input rails",
+    switch: "Ports",
+  }[b.kind];
+  const update = (ports: Port[]) => edit((p) => setPorts(p, b.id, ports));
+  return (
+    <Section
+      title={title}
+      right={
+        <button
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-blue-700 hover:bg-blue-50"
+          onClick={() =>
+            update([
+              ...b.ports,
+              { ...defaults, name: `${b.kind === "load" ? "VIN" : "VOUT"}${b.ports.length + 1}` },
+            ])
+          }
+        >
+          <Plus size={12} /> Add
+        </button>
+      }
+    >
+      <div className="overflow-x-auto">
+        <table className="text-[11px]">
+          <thead>
+            <tr className="text-left text-slate-500">
+              {specs.map((f) => (
+                <th key={f.key} className="pr-1 font-normal whitespace-nowrap" title={f.tip}>
+                  {fieldLabel(f)}
+                </th>
+              ))}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {b.ports.map((port, i) => (
+              <tr key={i}>
+                {specs.map((f) => (
+                  <td key={f.key} className="min-w-20 pr-1 pb-0.5">
+                    <FieldInput
+                      spec={f}
+                      value={port[f.key]}
+                      onChange={(v) =>
+                        update(b.ports.map((q, j) => (j === i ? { ...q, [f.key]: v } : q)))
+                      }
+                    />
+                  </td>
+                ))}
+                <td>
+                  <button
+                    className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                    disabled={b.ports.length <= 1}
+                    title="Remove (wires to it are removed too)"
+                    onClick={() => update(b.ports.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
+type Mode = { mode: string; share: number; effect: string; severity: string; detection: string };
+
+function FailureModes({
+  schema,
+  block: b,
+  onChange,
+}: {
+  schema: Schema;
+  block: Block;
+  onChange: (m: Mode[]) => void;
+}) {
+  const modes = (Array.isArray(b.params.failure_modes) ? b.params.failure_modes : []) as Mode[];
+  const total = modes.reduce((s, m) => s + (Number(m.share) || 0), 0) * 100;
+  const sev = schema.severity_choices.slice(1);
+  const set = (i: number, patch: Partial<Mode>) =>
+    onChange(modes.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  return (
+    <Section
+      title="Failure modes (FMEA)"
+      right={
+        <button
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-blue-700 hover:bg-blue-50"
+          onClick={() =>
+            onChange([
+              ...modes,
+              {
+                mode: "",
+                share: 0,
+                effect: schema.failure_effects[0],
+                severity: sev[sev.length - 1],
+                detection: "",
+              },
+            ])
+          }
+        >
+          <Plus size={12} /> Add mode
+        </button>
+      }
+    >
+      <p className="mb-1 text-[11px] text-slate-500">
+        Shorts and overvoltage take out other blocks through the wiring and defeat redundancy.
+        {modes.length
+          ? ` Shares sum to ${total.toFixed(3).replace(/\.?0+$/, "")} %${total < 100 ? ` - the remaining ${(100 - total).toFixed(1)} % counts as loss of output.` : "."}`
+          : " No modes: every failure is loss of output."}
+      </p>
+      {modes.map((m, i) => (
+        <div
+          key={i}
+          className="mb-1 grid grid-cols-[1fr_4rem_auto] gap-1 rounded border border-slate-200 p-1"
+        >
+          <input
+            className="rounded border border-slate-300 px-1"
+            placeholder="Failure mode"
+            value={m.mode}
+            onChange={(e) => set(i, { mode: e.target.value })}
+          />
+          <input
+            className="rounded border border-slate-300 px-1 text-right"
+            title="Share of the part's failure rate [%]"
+            value={String(Math.round(Number(m.share) * 1e5) / 1e3)}
+            onChange={(e) => set(i, { share: Math.max(0, Number(e.target.value) || 0) / 100 })}
+          />
+          <button
+            className="rounded p-0.5 text-slate-400 hover:text-red-600"
+            onClick={() => onChange(modes.filter((_, j) => j !== i))}
+          >
+            <Trash2 size={12} />
+          </button>
+          <select
+            className="col-span-3 rounded border border-slate-300"
+            value={m.effect}
+            onChange={(e) => set(i, { effect: e.target.value })}
+          >
+            {schema.failure_effects.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          {m.effect === "degraded" && (
+            <select
+              className="col-span-3 rounded border border-slate-300"
+              value={m.severity}
+              onChange={(e) => set(i, { severity: e.target.value })}
+            >
+              {sev.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          )}
+          <input
+            className="col-span-3 rounded border border-slate-300 px-1"
+            placeholder="Detection / compensating provisions"
+            value={m.detection}
+            onChange={(e) => set(i, { detection: e.target.value })}
+          />
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+function MultiProps({ schema, ids }: { schema: Schema; ids: string[] }) {
+  const project = useStore((s) => s.project);
+  const edit = useStore((s) => s.edit);
+  const blocks = project.blocks.filter((b) => ids.includes(b.id));
+  const rows: {
+    label: string;
+    choices: string[];
+    get: (b: Block) => string;
+    set: (b: Block, v: string) => Block;
+  }[] = [
+    {
+      label: "State",
+      choices: ["on", "idle", "off"],
+      get: (b) => text(b.params.state, "on"),
+      set: (b, v) => ({ ...b, params: { ...b.params, state: v } }),
+    },
+    ...project.system_states.map((s) => ({
+      label: s,
+      choices: ["base", "on", "idle", "off"],
+      get: (b: Block) => b.state_overrides[s] ?? "base",
+      set: (b: Block, v: string) => {
+        const o = { ...b.state_overrides };
+        if (v === "base") delete o[s];
+        else o[s] = v;
+        return { ...b, state_overrides: o };
+      },
+    })),
+    {
+      label: "Failure severity",
+      choices: schema.severity_choices,
+      get: (b) => text(b.params.severity, "auto"),
+      set: (b, v) => ({ ...b, params: { ...b.params, severity: v } }),
+    },
+  ];
+  return (
+    <Section title={`Set for all ${blocks.length} selected blocks`}>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)] items-center gap-x-2 gap-y-1 text-xs">
+        {rows.map((r) => {
+          const values = new Set(blocks.map(r.get));
+          return (
+            <label key={r.label} className="contents">
+              <span className="truncate text-slate-600">{r.label}</span>
+              <select
+                className="rounded border border-slate-300 px-1 py-0.5"
+                value={values.size === 1 ? [...values][0] : "(mixed)"}
+                onChange={(e) =>
+                  e.target.value !== "(mixed)" &&
+                  edit((p) => ({
+                    ...p,
+                    blocks: p.blocks.map((b) =>
+                      ids.includes(b.id) ? r.set(b, e.target.value) : b,
+                    ),
+                  }))
+                }
+              >
+                {values.size > 1 && <option>(mixed)</option>}
+                {r.choices.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+function EdgeProps() {
+  const project = useStore((s) => s.project);
+  const selectedEdge = useStore((s) => s.selectedEdge);
+  const edit = useStore((s) => s.edit);
+  const c = project.connections.find((x) => edgeId(x) === selectedEdge);
+  if (!c) return null;
+  const src = project.blocks.find((b) => b.id === c.src);
+  const dst = project.blocks.find((b) => b.id === c.dst);
+  const set = (patch: Partial<typeof c>) =>
+    edit((p) => ({
+      ...p,
+      connections: p.connections.map((x) => (edgeId(x) === selectedEdge ? { ...x, ...patch } : x)),
+    }));
+  return (
+    <Section title="Connection">
+      <p className="mb-2 text-xs text-slate-600">
+        {src?.name} → {dst?.name}
+      </p>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,7rem)] items-center gap-x-2 gap-y-1 text-xs">
+        <span className="text-slate-600" title="Cold standby: lower number takes the load first">
+          Priority
+        </span>
+        <input
+          className="rounded border border-slate-300 px-1 text-right"
+          type="number"
+          value={c.priority}
+          onChange={(e) => set({ priority: Math.round(Number(e.target.value) || 0) })}
+        />
+        <span className="text-slate-600" title="Hot shared: relative share of the load current">
+          Share
+        </span>
+        <input
+          className="rounded border border-slate-300 px-1 text-right"
+          type="number"
+          step="0.1"
+          min="0"
+          value={c.share}
+          onChange={(e) => set({ share: Math.max(0, Number(e.target.value) || 0) })}
+        />
+      </div>
+    </Section>
+  );
+}

@@ -21,9 +21,18 @@ powertree-cli = "powertree.cli:main"
 powertree-parts = "powertree.part_agent:main"
 powertree-kicad = "powertree.kicad.plugin:main"
 powertree-import = "powertree.kicad.importer:main"
+powertree-web = "powertree.server.app:main"
+
+[project.optional-dependencies]
+web = [
+    "fastapi>=0.120",
+    "python-multipart>=0.0.9",
+    "uvicorn[standard]>=0.30",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.27",
     "pytest>=7",
 ]
 
