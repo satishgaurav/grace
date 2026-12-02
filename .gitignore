@@ -6,3 +6,4 @@ __pycache__/
 .DS_Store
 .scratch/
 .pytest_tmp/
+standards/ECSS-Q-ST-30C-Rev.1(15February2017).pdf

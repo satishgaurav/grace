@@ -47,6 +47,8 @@ COMPONENT_FIELDS = [
     FieldSpec("manufacturer", "Manufacturer", "str", ""),
     FieldSpec("mpn", "Part number", "str", ""),
     FieldSpec("datasheet_url", "Datasheet URL", "str", ""),
+    FieldSpec("ref", "Schematic reference", "str", "",
+              tip="Reference designator in the schematic (e.g. U23) - set by the KiCad import."),
 ]
 
 REDUNDANCY_CHOICES = ("single", "hot_shared", "hot_standby", "cold_standby")

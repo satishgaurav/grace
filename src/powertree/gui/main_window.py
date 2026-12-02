@@ -94,6 +94,54 @@ class ManageSystemStatesDialog(QtWidgets.QDialog):
         self.list.takeItem(self.list.row(item))
 
 
+class KiCadImportDialog(QtWidgets.QDialog):
+    """What the KiCad import found, and what needs checking, before it replaces the current project."""
+
+    def __init__(self, rep, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Import {rep.source}")
+        self.resize(780, 560)
+        v = QtWidgets.QVBoxLayout(self)
+        head = QtWidgets.QLabel(f"<b>{rep.summary()}</b>")
+        head.setWordWrap(True)
+        v.addWidget(head)
+        tree = QtWidgets.QTreeWidget()
+        tree.setHeaderHidden(True)
+        for title, items in ((f"Check ({len(rep.warnings)})", rep.warnings),
+                             (f"Regulators ({len(rep.regulators)})", rep.regulators),
+                             (f"Switches / diodes ({len(rep.switches)})", rep.switches),
+                             (f"Loads ({len(rep.loads)})", rep.loads),
+                             (f"Sources ({len(rep.sources)})", rep.sources),
+                             (f"Passed through - inductors, ferrites, shunts, 0R links ({len(rep.merged)})", rep.merged),
+                             (f"Filled from your part library ({len(rep.from_library)})", rep.from_library)):
+            if not items:
+                continue
+            top = QtWidgets.QTreeWidgetItem([title])
+            for it in items:
+                child = QtWidgets.QTreeWidgetItem([it])
+                child.setToolTip(0, it)
+                top.addChild(child)
+            tree.addTopLevelItem(top)
+            top.setExpanded(title.startswith("Check"))
+        v.addWidget(tree, 1)
+        note = QtWidgets.QLabel("Currents, efficiencies, θJA and MTBF/FIT aren't in a schematic: they start at the tool's "
+                                "defaults unless a part with the same part number is in your library.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: gray;")
+        v.addWidget(note)
+        self.lookup = QtWidgets.QCheckBox(f"Then look up the {len(rep.lookup_candidates)} part number(s) without library "
+                                          "data online")
+        self.lookup.setVisible(bool(rep.lookup_candidates))
+        self.lookup.setToolTip(", ".join(rep.lookup_candidates))
+        v.addWidget(self.lookup)
+        bb = QtWidgets.QDialogButtonBox()
+        bb.addButton("Open as new project", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, path: str | None = None):
         super().__init__()
@@ -176,7 +224,8 @@ class MainWindow(QtWidgets.QMainWindow):
         f = mb.addMenu("&File")
         for text, slot, sc in [
             ("&New", self.new_project, "Ctrl+N"), ("&Open…", self.open_dialog, "Ctrl+O"),
-            ("Load &example", self.load_example, None), (None, None, None),
+            ("Load &example", self.load_example, None),
+            ("&Import KiCad schematic…", self.import_kicad, "Ctrl+I"), (None, None, None),
             ("&Save", self.save, "Ctrl+S"), ("Save &as…", self.save_as, "Ctrl+Shift+S"), (None, None, None),
             ("Export results (&CSV)…", self.export_csv, None),
             ("Export results (&Excel)…", self.export_excel, None), (None, None, None),
@@ -370,6 +419,32 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._confirm_discard():
             self._set_project(Project())
 
+    def import_kicad(self, path: str | None = None):
+        """Build a new project from a KiCad schematic (File > Import KiCad schematic, or --kicad on start)."""
+        if not self._confirm_discard():
+            return
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, "Import KiCad schematic", "",
+                "KiCad project, schematic or netlist (*.kicad_pro *.kicad_sch *.net *.xml)")
+            if not path:
+                return
+        from ..kicad.importer import import_schematic
+        try:
+            proj, rep = import_schematic(path, load_library())
+        except Exception as ex:  # noqa: BLE001 - show any parse problem to the user
+            QtWidgets.QMessageBox.critical(self, "Cannot import", f"{path}\n\n{type(ex).__name__}: {ex}")
+            return
+        dlg = KiCadImportDialog(rep, self)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        self._set_project(proj, None)
+        self.dirty = True
+        self._update_title()
+        self.statusBar().showMessage(f"Imported {os.path.basename(path)}: {rep.summary()}", 8000)
+        if dlg.lookup.isChecked() and rep.lookup_candidates:
+            self._lookup_parts("\n".join(rep.lookup_candidates), apply_to_project=True)
+
     def load_example(self):
         if self._confirm_discard():
             self._set_project(build_example())
@@ -495,10 +570,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(f"{verb} '{t.label}' to the {where}.", 5000)
         return True
 
-    def _lookup_parts(self):
+    def _lookup_parts(self, parts: str = "", apply_to_project: bool = False):
         from .part_lookup import PartLookupDialog  # imports the Anthropic SDK only when used
         cats = [t.category for t in self.templates if t.scope != "builtin"]
-        PartLookupDialog(lambda t: self._store_part(t, "Saved"), cats, self).exec()
+        dlg = PartLookupDialog(lambda t: self._store_part(t, "Saved"), cats, self)
+        if parts:
+            dlg.input.setPlainText(parts)
+        dlg.exec()
+        if apply_to_project:  # fill the imported blocks from the parts just saved
+            from ..kicad.importer import apply_library
+            done = apply_library(self.project, self.templates)
+            if done:
+                self.scene.sync()
+                self.props.show_block(self.project, self.props.bid)
+                self._model_changed()
+                self.statusBar().showMessage(f"Filled {len(done)} block(s) from the part library.", 8000)
 
     def _save_library_part(self):
         blocks = [i.block for i in self.scene.selectedItems() if hasattr(i, "block")]
@@ -764,6 +850,9 @@ def main(argv=None) -> int:
     app = QtWidgets.QApplication(argv)
     app.setApplicationName("PowerTree")
     path = argv[1] if len(argv) > 1 else None
-    win = MainWindow(path)
+    kicad = path if path and path.lower().endswith((".kicad_pro", ".kicad_sch", ".net", ".xml")) else None
+    win = MainWindow(None if kicad else path)
     win.show()
+    if kicad:  # e.g. launched from the KiCad plugin: import that schematic straight away
+        QtCore.QTimer.singleShot(0, lambda: win.import_kicad(kicad))
     return app.exec()

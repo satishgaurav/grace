@@ -49,6 +49,24 @@ uv run pytest tests                        # engine tests (no Qt needed)
   in one go. A row shows *(mixed)* when the selected blocks currently differ.
 * **Part number on the block**: a block with a Part number shows it at the right of its header in place of
   the kind label (View > Show part numbers on blocks toggles this; saved with the project).
+* **Import a KiCad schematic** (File > Import KiCad schematic…, Ctrl+I; KiCad 6-10 `.kicad_pro`/`.kicad_sch`, or
+  KiCad's `.net`/`.xml` netlist): builds the power tree from the design - no KiCad install needed. It follows
+  the sheet hierarchy and wiring, then finds regulators (power_out pins, or a SW/PH/LX switch node reaching a
+  rail through an inductor), load switches / eFuses, series and ORing diodes, op-amp-buffered rails, and every
+  IC drawing power as a load (one input per rail); inductors, ferrites, fuses, fitted jumpers and resistors
+  under 1 ohm (shunts, 0R links) pass a rail through. Rails nobody drives become sources (a connector, or
+  flagged). Voltages come from rail names (3V3, 1V8, -2V7, 2.15V) or, for LT3042/45/93/94 SET-pin LDOs,
+  from the SET resistor; other adjustable regulators get their feedback ratio in the report. Part numbers come
+  from the MPN field (or Value); a saved library part with the same number fills in its data. A report lists
+  what to check (unknown voltages, undriven rails - with likely label mismatches - multiple drivers, loads
+  without currents) and can send the part numbers without data to the online lookup. CLI:
+  `uv run powertree-import board.kicad_pro -o board.json`.
+* **From inside KiCad** (KiCad 8-10):
+  * PCB editor: `uv run powertree-kicad install` adds an *Open in PowerTree* toolbar button (action plugin
+    in `~/Documents/KiCad/<version>/scripting/plugins`); it opens the board's project in PowerTree.
+    `uv run powertree-kicad uninstall` removes it.
+  * Schematic editor (no plugin buttons before KiCad 11): Tools > Generate BOM (*Generate Legacy BOM…*) >
+    "+" > `kicad_plugin/powertree_bom.py`. Running it hands KiCad's own netlist to PowerTree.
 * **Look up parts online** (Parts > Look up parts online…): paste part numbers or datasheet URLs, one per line
   (or "PART URL"). Claude (`claude-opus-5-5`, with Anthropic's server-side web search/fetch) reads the
   manufacturer's datasheet and reliability data and returns kind, rails and voltages, Iq, efficiency, dropout,

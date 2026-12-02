@@ -1,6 +1,7 @@
 """Hand-calculated checks for the analysis and reliability engines."""
 
 import math
+import os
 
 import pytest
 
@@ -1115,3 +1116,119 @@ def test_lookup_maps_switch_and_multi_rail_load():
     t = template_from_lookup(load)
     assert [(p["name"], p["vnom"], p["typ"], p["max"]) for p in t.ports] == [("VCCINT", 1.0, 0.5, 0.5),
                                                                               ("VCCAUX", 1.8, 0.1, 0.2)]
+
+
+# ------------------------------------------------------------------ KiCad schematic import
+KICAD_MINI = os.path.join(os.path.dirname(__file__), "fixtures", "kicad_mini", "mini.kicad_pro")
+
+
+def test_kicad_netlist_follows_wires_labels_rotation_and_sheets():
+    from powertree.kicad.schematic import load
+    nl = load(KICAD_MINI)
+    assert set(nl.components) == {"U1", "R1", "U2"}  # references from the per-sheet instance paths
+    pins = {(c.ref, p.name if p.name != "~" else p.number): p.net for c in nl.components.values() for p in c.pins}
+    assert pins[("U1", "IN")] == "+12V" and pins[("U1", "GND")] == "GND" and pins[("U2", "GND")] == "GND"
+    assert pins[("U1", "OUT")] == "/VDD_TX"  # local label (KiCad names it by sheet path) mid-wire
+    assert (pins[("R1", "1")], pins[("R1", "2")]) == ("/VDD_TX", "/VDD_TX_F")  # rotated resistor lands on both wires
+    assert pins[("U2", "VDD")] == "/VDD_TX_F"  # through the sheet pin into the sub-sheet's hierarchical label
+    assert pins[("U2", "NC")] == ""  # unconnected pin
+
+
+def test_kicad_import_builds_the_power_tree():
+    from powertree.kicad.importer import import_schematic
+    p, rep = import_schematic(KICAD_MINI)
+    by = {b.name: b for b in p.blocks.values()}
+    assert set(by) == {"+12V", "VDD_TX", "U2 CIS125"}
+    src, reg, load = by["+12V"], by["VDD_TX"], by["U2 CIS125"]
+    assert src.kind == "source" and src.ports[0]["v"] == 12.0
+    assert reg.kind == "regulator" and reg.get("mpn") == "LT3033EUDC" and reg.get("ref") == "U1"
+    assert reg.get("manufacturer") == "Analog Devices" and reg.ports[0]["mode"] == "linear"
+    assert load.kind == "load" and [pt["name"] for pt in load.ports] == ["VDD_TX"]
+    assert {(p.blocks[c.src].name, p.blocks[c.dst].name) for c in p.connections} == {("+12V", "VDD_TX"),
+                                                                                    ("VDD_TX", "U2 CIS125")}
+    assert rep.merged == ["R1 20mR"]  # the 20 mOhm shunt passes the rail through to the sub-sheet
+    assert any("VDD_TX voltage unknown" in w for w in rep.warnings)
+    assert any("+12V: no regulator or connector drives it" in w for w in rep.warnings)
+    assert rep.lookup_candidates == ["CIS125", "LT3033EUDC"]  # no MPN field on U2: its Value is used
+
+
+def test_kicad_import_takes_part_data_from_the_library():
+    from powertree.kicad.importer import import_schematic
+    from powertree.library import Template
+    t = Template("user_lt3033", "LDOs", "LT3033", "regulator", "LT3033",
+                 {"mpn": "lt3033eudc", "rel_unit": "FIT", "rel_value": 0.24, "t_ref": 55.0, "iq": 2e-3},
+                 [{"name": "OUT", "vout": 1.0, "mode": "linear", "eta": 0.9, "dropout": 0.31}], "global")
+    p, rep = import_schematic(KICAD_MINI, [t])
+    reg = next(b for b in p.blocks.values() if b.name == "VDD_TX")
+    assert (reg.get("rel_value"), reg.get("t_ref"), reg.get("iq"), reg.get("ref")) == (0.24, 55.0, 2e-3, "U1")
+    assert reg.ports[0]["dropout"] == 0.31 and reg.ports[0]["name"] == "VDD_TX"  # port keeps the schematic rail
+    assert rep.from_library == ["VDD_TX <- LT3033"] and rep.lookup_candidates == ["CIS125"]
+
+
+def test_kicad_value_parsers():
+    from powertree.kicad.importer import net_voltage, parse_resistance
+    assert [net_voltage(n) for n in ("3V_SEN", "-2V7_SEN", "VDDA_1V8", "+5V", "2.15V", "P0V85", "VDD_TX", "+1V2")] == \
+        [3.0, -2.7, 1.8, 5.0, 2.15, 0.85, None, 1.2]
+    assert [parse_resistance(v) for v in ("24.9k", "4k99", "20mR", "39R", "2R2", "0R", "1M", "100", "x")] == \
+        [24900.0, 4990.0, 0.02, 39.0, 2.2, 0.0, 1e6, 100.0, None]
+
+
+def test_kicad_xml_netlist_import_matches_schematic_import():
+    from powertree.kicad.importer import import_schematic
+    xml = os.path.join(os.path.dirname(KICAD_MINI), "mini.xml")
+    p, rep = import_schematic(xml)
+    assert rep.source == "mini.kicad_sch"
+    assert sorted(b.name for b in p.blocks.values()) == ["+12V", "U2 CIS125", "VDD_TX"]  # DNP U3 left out
+    assert {(p.blocks[c.src].name, p.blocks[c.dst].name) for c in p.connections} == {("+12V", "VDD_TX"),
+                                                                                    ("VDD_TX", "U2 CIS125")}
+    assert rep.merged == ["R1 20mR"]
+
+
+def test_kicad_action_plugin_opens_the_boards_project(tmp_path, monkeypatch):
+    """Run the generated PCB-editor plugin against a fake pcbnew and check what it launches."""
+    import subprocess
+    import sys as _sys
+    import types
+    from powertree.kicad.plugin import install, plugin_source
+    board = tmp_path / "proj" / "board.kicad_pcb"
+    board.parent.mkdir()
+    board.write_text("")
+    (tmp_path / "proj" / "board.kicad_pro").write_text("{}")
+    registered, launched = [], []
+
+    class ActionPlugin:
+        def register(self):
+            registered.append(self)
+    fake = types.SimpleNamespace(ActionPlugin=ActionPlugin,
+                                 GetBoard=lambda: types.SimpleNamespace(GetFileName=lambda: str(board)))
+    monkeypatch.setitem(_sys.modules, "pcbnew", fake)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: launched.append((cmd, kw)))
+    monkeypatch.setenv("PYTHONHOME", "/kicad/python")
+    ns: dict = {"__file__": str(tmp_path / "powertree_launcher" / "__init__.py")}  # KiCad imports it as a file
+    exec(compile(plugin_source(["/venv/python", "-m", "powertree"]), "plugin", "exec"), ns)
+    plug = registered[0]
+    plug.defaults()
+    assert plug.name == "Open in PowerTree" and plug.show_toolbar_button
+    plug.Run()
+    cmd, kw = launched[0]
+    assert cmd == ["/venv/python", "-m", "powertree", str(tmp_path / "proj" / "board.kicad_pro")]
+    assert "PYTHONHOME" not in kw["env"]
+    target = install([str(tmp_path / "plugins")])[0]
+    assert os.path.isfile(os.path.join(target, "__init__.py")) and os.path.isfile(os.path.join(target, "powertree.png"))
+
+
+def test_kicad_bom_script_launches_powertree_on_the_netlist(tmp_path, monkeypatch):
+    import importlib.util
+    import subprocess
+    spec = importlib.util.spec_from_file_location(
+        "powertree_bom", os.path.join(os.path.dirname(__file__), "..", "kicad_plugin", "powertree_bom.py"))
+    bom = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bom)
+    launched = []
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: launched.append(cmd))
+    monkeypatch.setenv("POWERTREE_CMD", "/venv/python -m powertree")
+    xml = tmp_path / "board.xml"
+    xml.write_text("<export/>")
+    assert bom.main(["powertree_bom.py", str(xml), str(tmp_path / "out")]) == 0
+    assert launched == [["/venv/python", "-m", "powertree", str(xml)]]
+    assert bom.main(["powertree_bom.py"]) == 2

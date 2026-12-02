@@ -19,6 +19,8 @@ dependencies = [
 powertree = "powertree.gui.main_window:main"
 powertree-cli = "powertree.cli:main"
 powertree-parts = "powertree.part_agent:main"
+powertree-kicad = "powertree.kicad.plugin:main"
+powertree-import = "powertree.kicad.importer:main"
 
 [dependency-groups]
 dev = [
