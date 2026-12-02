@@ -1,6 +1,6 @@
 """Data model for a power-tree / reliability project.
 
-Everything is stored in SI units (V, A, W, ohm, degC, hours).  The GUI converts
+Everything is stored in SI units (V, A, W, ohm, degC, hours).  The web UI converts
 to friendlier display units using ``FieldSpec.scale``.
 
 Block kinds
@@ -253,7 +253,7 @@ class Block:
     name: str
     x: float = 0.0
     y: float = 0.0
-    scale: float = 1.0  # canvas display size, 1.0 = normal (see gui/canvas.py)
+    scale: float = 1.0  # canvas display size, 1.0 = normal
     state_overrides: dict = field(default_factory=dict)  # system state name -> "on"/"idle"/"off"
     params: dict = field(default_factory=dict)
     ports: list = field(default_factory=list)
@@ -529,7 +529,7 @@ class Project:
         self.connections.remove(conn)
 
     def set_connection_meta(self, conn: Connection, **kw) -> Connection:
-        """Replace ``conn`` in place with an updated copy (priority/share edits from the GUI)."""
+        """Replace ``conn`` in place with an updated copy (priority/share edits from the UI)."""
         i = self.connections.index(conn)
         new = replace(conn, **kw)
         self.connections[i] = new

@@ -8,7 +8,7 @@ voltage drops, constant-power loads, efficiency curves), so the solver simply
 alternates a forward voltage pass and a backward current pass until the
 currents stop changing.
 
-Per-block energy balance (this is what the GUI shows)::
+Per-block energy balance (this is what the UI shows)::
 
     Pin  = Vin * Iin                 power taken from the upstream rail
     Pout = sum(Vout_j * Iout_j)      power passed on to the next stage(s)

@@ -89,7 +89,7 @@ export const useStore = create<State>()(
   ),
 );
 
-export type Pane = "minimap" | "palette" | "results" | "properties";
+export type Pane = "minimap" | "palette" | "results" | "properties" | "arrange";
 
 export type Theme = "light" | "dark";
 
@@ -104,12 +104,19 @@ interface ViewState {
 export const useView = create<ViewState>()(
   persist(
     (set) => ({
-      shown: { minimap: true, palette: true, results: true, properties: true },
+      shown: { minimap: true, palette: true, results: true, properties: true, arrange: true },
       theme: "light",
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
       toggleTheme: () => set((v) => ({ theme: v.theme === "light" ? "dark" : "light" })),
     }),
-    { name: "powertree-view" },
+    {
+      name: "powertree-view",
+      // a saved preference from before a pane existed keeps that pane at its default (shown)
+      merge: (saved, current) => {
+        const s = (saved ?? {}) as Partial<ViewState>;
+        return { ...current, ...s, shown: { ...current.shown, ...s.shown } };
+      },
+    },
   ),
 );
 

@@ -344,3 +344,74 @@ export function pasteClip(
     );
   return { project, ids: [...idMap.values()] };
 }
+
+// -- align / distribute ---------------------------------------------------------------------------------
+export type Arrange =
+  | "left"
+  | "hcenter"
+  | "right"
+  | "top"
+  | "vmiddle"
+  | "bottom"
+  | "hspace"
+  | "vspace";
+export type Size = { width: number; height: number };
+
+const MIN_GAP = 20; // distributing blocks that overlap spreads them this far apart
+
+/** Align blocks to the edges / centre of their bounding box, or space them evenly (equal gaps, the first and
+ * last block staying put). ``sizes``: rendered block sizes; a block without one counts as 224 x 100. */
+export function arrange(
+  p: Project,
+  ids: string[],
+  op: Arrange,
+  sizes: Record<string, Size | undefined>,
+): Project {
+  const sel = new Set(ids);
+  const boxes = p.blocks
+    .filter((b) => sel.has(b.id))
+    .map((b) => ({
+      id: b.id,
+      x: b.x,
+      y: b.y,
+      w: sizes[b.id]?.width ?? 224,
+      h: sizes[b.id]?.height ?? 100,
+    }));
+  if (boxes.length < (op === "hspace" || op === "vspace" ? 3 : 2)) return p;
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  const pos = new Map<string, { x: number; y: number }>();
+  const along = (axis: "x" | "y") => {
+    const size = axis === "x" ? "w" : "h";
+    const sorted = [...boxes].sort(
+      (a, b) => a[axis] - b[axis] || (axis === "x" ? a.y - b.y : a.x - b.x),
+    );
+    const span =
+      (axis === "x" ? right - left : bottom - top) - sorted.reduce((s, b) => s + b[size], 0);
+    const gap = Math.max(span / (sorted.length - 1), MIN_GAP);
+    let at = sorted[0][axis];
+    for (const b of sorted) {
+      pos.set(b.id, axis === "x" ? { x: at, y: b.y } : { x: b.x, y: at });
+      at += b[size] + gap;
+    }
+  };
+  for (const b of boxes) {
+    if (op === "left") pos.set(b.id, { x: left, y: b.y });
+    if (op === "right") pos.set(b.id, { x: right - b.w, y: b.y });
+    if (op === "hcenter") pos.set(b.id, { x: (left + right) / 2 - b.w / 2, y: b.y });
+    if (op === "top") pos.set(b.id, { x: b.x, y: top });
+    if (op === "bottom") pos.set(b.id, { x: b.x, y: bottom - b.h });
+    if (op === "vmiddle") pos.set(b.id, { x: b.x, y: (top + bottom) / 2 - b.h / 2 });
+  }
+  if (op === "hspace") along("x");
+  if (op === "vspace") along("y");
+  return {
+    ...p,
+    blocks: p.blocks.map((b) => {
+      const q = pos.get(b.id);
+      return q ? { ...b, x: Math.round(q.x), y: Math.round(q.y) } : b;
+    }),
+  };
+}

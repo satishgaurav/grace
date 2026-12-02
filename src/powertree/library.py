@@ -1,4 +1,4 @@
-"""Starter part templates shown in the GUI palette.
+"""Starter part templates shown in the parts palette.
 
 IMPORTANT: every number below is an illustrative placeholder, not datasheet data.
 Replace Iq, efficiency, current, theta_JA and MTBF/FIT with your real parts.

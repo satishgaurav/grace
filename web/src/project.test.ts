@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import {
+  arrange,
   addGroup,
   copySelection,
   pasteClip,
@@ -183,9 +184,26 @@ describe("view toggles", () => {
       palette: false,
       results: true,
       properties: true,
+      arrange: true,
     });
     toggle("palette");
     expect(useView.getState().shown.palette).toBe(true);
+    toggle("arrange");
+    expect(useView.getState().shown.arrange).toBe(false);
+    toggle("arrange"); // back to the defaults for the next test
+    toggle("minimap");
+  });
+
+  it("a saved preference from before a pane existed keeps the new pane shown", async () => {
+    localStorage.setItem(
+      "powertree-view",
+      JSON.stringify({
+        state: { shown: { minimap: false, palette: true, results: true, properties: true } },
+        version: 0,
+      }),
+    );
+    await useView.persist.rehydrate();
+    expect(useView.getState().shown).toMatchObject({ minimap: false, arrange: true });
   });
 });
 
@@ -319,5 +337,76 @@ describe("copy and paste", () => {
     expect(useStore.getState().project.blocks.map((b) => b.name)).toContain("S_2");
     useStore.getState().select([]);
     expect(copy()).toBe(false); // nothing selected: leave Cmd+C to the browser
+  });
+});
+
+describe("align and distribute", () => {
+  // three blocks of different sizes, scattered
+  const sizes = {
+    A: { width: 100, height: 50 },
+    B: { width: 200, height: 80 },
+    C: { width: 100, height: 60 },
+  };
+  const scattered = (): Project => ({
+    ...newProject(),
+    blocks: [
+      { ...block("A", "load"), x: 0, y: 0 },
+      { ...block("B", "load"), x: 300, y: 100 },
+      { ...block("C", "load"), x: 900, y: 40 },
+    ],
+  });
+  const at = (p: Project) => Object.fromEntries(p.blocks.map((b) => [b.id, [b.x, b.y]]));
+
+  it("aligns edges and centres to the selection's bounding box", () => {
+    const ids = ["A", "B", "C"];
+    expect(at(arrange(scattered(), ids, "left", sizes))).toEqual({
+      A: [0, 0],
+      B: [0, 100],
+      C: [0, 40],
+    });
+    expect(at(arrange(scattered(), ids, "right", sizes))).toEqual({
+      A: [900, 0],
+      B: [800, 100],
+      C: [900, 40],
+    });
+    expect(at(arrange(scattered(), ids, "top", sizes))).toEqual({
+      A: [0, 0],
+      B: [300, 0],
+      C: [900, 0],
+    });
+    expect(at(arrange(scattered(), ids, "bottom", sizes))).toEqual({
+      A: [0, 130],
+      B: [300, 100],
+      C: [900, 120],
+    });
+    // box spans y 0..180: centre 90
+    expect(at(arrange(scattered(), ids, "vmiddle", sizes))).toEqual({
+      A: [0, 65],
+      B: [300, 50],
+      C: [900, 60],
+    });
+    expect(at(arrange(scattered(), ids, "hcenter", sizes)).B).toEqual([400, 100]); // centre of 0..1000
+  });
+
+  it("distributes with equal gaps, keeping the first and last block in place", () => {
+    const p = arrange(scattered(), ["A", "B", "C"], "hspace", sizes);
+    // span 0..1000 holds 400 px of blocks: two gaps of 300
+    expect(at(p)).toEqual({ A: [0, 0], B: [400, 100], C: [900, 40] });
+  });
+
+  it("spreads out blocks that overlap instead of stacking them", () => {
+    const tight: Project = {
+      ...newProject(),
+      blocks: ["A", "B", "C"].map((id, i) => ({ ...block(id, "load"), x: 0, y: i * 10 })),
+    };
+    const p = arrange(tight, ["A", "B", "C"], "vspace", sizes);
+    expect(p.blocks.map((b) => b.y)).toEqual([0, 70, 170]); // 50 + 20 gap, then 80 + 20 gap
+  });
+
+  it("needs two blocks to align and three to distribute; other blocks never move", () => {
+    const p = scattered();
+    expect(arrange(p, ["A"], "left", sizes)).toBe(p);
+    expect(arrange(p, ["A", "C"], "hspace", sizes)).toBe(p);
+    expect(at(arrange(p, ["A", "C"], "top", sizes)).B).toEqual([300, 100]);
   });
 });

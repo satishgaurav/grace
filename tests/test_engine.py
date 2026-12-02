@@ -1449,9 +1449,65 @@ def test_api_reports_redundancy_groups(api):
 
 def test_api_about_lists_the_python_packages_with_licences(api):
     out = api.get("/api/about").json()
-    assert out["version"] == "0.1.0" and out["license"] == "MIT" and out["python"].count(".") == 2
+    assert out["version"] == "0.2.0" and out["license"] == "MIT" and out["python"].count(".") == 2
     by = {p["name"].lower(): p for p in out["packages"]}
-    assert {"fastapi", "anthropic", "openpyxl"} <= set(by)
+    assert {"fastapi", "anthropic", "openpyxl", "uvicorn"} <= set(by)
     assert by["fastapi"]["license"] == "MIT" and by["fastapi"]["url"].startswith("https://")
-    assert by["fastapi"]["used_for"] == "web server" and by["anthropic"]["used_for"] == "engine / desktop"
+    assert all(p["used_for"] == "engine / server" for p in out["packages"])
     assert all(p["version"] for p in out["packages"])
+
+
+# ------------------------------------------------------------- results export, hand-off and launcher
+def test_export_csv_and_xlsx_hold_every_results_table(tmp_path):
+    import io as _io
+    from openpyxl import load_workbook
+    from powertree import export
+    from powertree.example import build_example
+    p = build_example()
+    text = export.to_csv(p)
+    for title in ("# Power", "# Connections", "# Reliability", "# FMECA", "# Issues"):
+        assert title in text
+    assert "LOSS_OF_MISSION" in text and "BUCK" in text
+    wb = load_workbook(_io.BytesIO(export.to_xlsx(p)))
+    assert wb.sheetnames == ["Power", "Connections", "Reliability", "FMECA", "Issues"]
+    assert [c.value for c in wb["Power"][1]][:3] == ["block", "kind", "vin_V"]
+    assert wb["Power"].max_row == len(p.blocks) + 1
+    out = tmp_path / "r.xlsx"
+    export.write(p, str(out))
+    assert out.read_bytes()[:2] == b"PK"
+
+
+def test_api_export_and_cli_export(api, tmp_path, capsys):
+    from powertree.cli import main as cli_main
+    from powertree.example import build_example
+    proj = build_example().to_dict()
+    r = api.post("/api/export?format=csv", json=proj)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "# FMECA" in r.text
+    r = api.post("/api/export?format=xlsx", json=proj)
+    assert r.status_code == 200 and r.content[:2] == b"PK" and "results.xlsx" in r.headers["content-disposition"]
+    assert api.post("/api/export?format=pdf", json=proj).status_code == 422
+    path = tmp_path / "p.json"
+    build_example().save(str(path))
+    assert cli_main([str(path), "--export", str(tmp_path / "out.csv")]) == 0
+    assert (tmp_path / "out.csv").read_text().startswith("# Power")
+
+
+def test_api_handoff_opens_once(api):
+    from powertree.example import build_example
+    body = {"project": build_example().to_dict(), "name": "board.json", "note": "Opened board.json"}
+    token = api.post("/api/handoff", json=body).json()["token"]
+    got = api.get(f"/api/handoff/{token}")
+    assert got.status_code == 200 and got.json()["name"] == "board.json" and got.json()["project"]["blocks"]
+    assert api.get(f"/api/handoff/{token}").status_code == 404  # one time only
+    assert api.post("/api/handoff", json={"project": {"blocks": "nope"}}).status_code == 422
+
+
+def test_launcher_loads_projects_and_kicad_schematics(tmp_path):
+    from powertree.example import build_example
+    from powertree.launcher import load
+    path = tmp_path / "board.json"
+    build_example().save(str(path))
+    proj, name, note = load(str(path))
+    assert name == "board.json" and proj["blocks"] and note == "Opened board.json"
+    proj, name, note = load(KICAD_MINI)
+    assert name == "mini.json" and note.startswith("Imported ") and proj["blocks"]

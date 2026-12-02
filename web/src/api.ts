@@ -56,6 +56,15 @@ export const api = {
       }[];
     }>("/api/about"),
   example: () => request<Project>("/api/example"),
+  exportResults: async (project: Project, format: "csv" | "xlsx") => {
+    const res = await fetch(`/api/export?format=${format}`, json(project));
+    if (!res.ok) throw new ApiError(res.status, res.statusText);
+    return res.blob();
+  },
+  takeHandoff: (token: string) =>
+    request<{ project: Project; name: string; note: string }>(
+      `/api/handoff/${encodeURIComponent(token)}`,
+    ),
   analyze: (project: Project, signal?: AbortSignal) =>
     request<AnalyzeResponse>("/api/analyze", { ...json(project), signal }),
   selection: (project: Project, blockIds: string[], signal?: AbortSignal) =>

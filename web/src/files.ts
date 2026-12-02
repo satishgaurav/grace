@@ -1,5 +1,6 @@
 // Open / Save / Save as for project files. Where the browser has the File System Access API (Chrome, Edge),
 // Save writes straight back to the open file; elsewhere (Firefox, Safari) saving downloads the file.
+import { api } from "./api";
 import { newProject } from "./project";
 import { useNotice, useStore } from "./store";
 import type { Project } from "./types";
@@ -57,8 +58,9 @@ export async function openWithPicker(): Promise<boolean> {
   return true;
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+function download(name: string, data: string | Blob) {
+  const blob = typeof data === "string" ? new Blob([data], { type: "application/json" }) : data;
+  const url = URL.createObjectURL(blob);
   Object.assign(document.createElement("a"), { href: url, download: name }).click();
   URL.revokeObjectURL(url);
 }
@@ -149,5 +151,34 @@ export async function saveProject({ as = false } = {}): Promise<void> {
       );
   } catch (e) {
     if (!cancelled(e)) alert(`Cannot save: ${(e as Error).message}`);
+  }
+}
+
+/** Download every results table (power, connections, reliability, FMECA, issues) as CSV or an Excel workbook. */
+export async function exportResults(format: "csv" | "xlsx"): Promise<void> {
+  const { project, fileName } = useStore.getState();
+  const base = (fileName ?? "project").replace(/\.json$/i, "");
+  try {
+    download(`${base}-results.${format}`, await api.exportResults(project, format));
+    useNotice.getState().show(`Exported ${base}-results.${format}`);
+  } catch (e) {
+    alert(`Cannot export: ${(e as Error).message}`);
+  }
+}
+
+/** On start-up: open the project `powertree <file>` (or a KiCad launcher) handed over in the ?open= link. */
+export async function openHandoff(): Promise<void> {
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get("open");
+  if (!token) return;
+  url.searchParams.delete("open");
+  history.replaceState(null, "", url); // the link works once; don't reopen it on a reload
+  try {
+    const { project, name, note } = await api.takeHandoff(token);
+    if (useStore.getState().dirty && !confirm(`Discard unsaved changes and open ${name}?`)) return;
+    useStore.getState().load(parseProject(JSON.stringify(project)), name);
+    useNotice.getState().show(note);
+  } catch (e) {
+    useNotice.getState().show(`Could not open the file: ${(e as Error).message}`, "warn");
   }
 }

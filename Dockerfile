@@ -11,14 +11,14 @@ RUN npx --yes pnpm@12.25.1 install --frozen-lockfile
 COPY web/ ./
 RUN npx --yes pnpm@12.25.1 exec vp build
 
-# -- 2. the API server (no Qt/matplotlib: those are only for the desktop app)
+# -- 2. the API server
 FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src/ src/
 RUN uv pip install --system --no-cache --no-deps . \
- && uv pip install --system --no-cache "fastapi>=0.120" "uvicorn[standard]>=0.30" "python-multipart>=0.0.9" "anthropic>=1.7"
+ && uv pip install --system --no-cache "fastapi>=0.120" "uvicorn[standard]>=0.30" "python-multipart>=0.0.9" "anthropic>=1.7" "openpyxl>=3.1"
 COPY --from=web /src/web/dist /app/web/dist
 ENV POWERTREE_WEB_DIST=/app/web/dist \
     POWERTREE_LIBRARY_DIR=/data/library \

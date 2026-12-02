@@ -17,7 +17,7 @@ def field_spec(f: FieldSpec) -> dict:
 
 
 def schema() -> dict:
-    """Everything the UI needs to render the same property editors as the desktop app."""
+    """Everything the UI needs to render the property editors (field types, limits, choices)."""
     return {
         "kinds": list(KINDS),
         "component_fields": [field_spec(f) for f in COMPONENT_FIELDS],
@@ -185,10 +185,10 @@ def about() -> dict:
         try:
             meta = md.metadata(name)
         except md.PackageNotFoundError:
-            continue  # optional and not installed here (e.g. the desktop's Qt on a server)
+            continue  # an optional extra that isn't installed here
         packages.append({"name": meta["Name"], "version": meta["Version"], "license": _license(meta),
                          "url": _homepage(meta), "summary": meta.get("Summary") or "",
-                         "used_for": "web server" if extra and extra.group(1) == "web" else "engine / desktop"})
+                         "used_for": f"extra '{extra.group(1)}'" if extra else "engine / server"})
     try:
         own_license = _license(md.metadata("powertree"))
     except md.PackageNotFoundError:

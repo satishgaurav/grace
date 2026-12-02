@@ -16,6 +16,7 @@ import { num } from "../format";
 import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from "../project";
 import { edgeId, useStore, useView } from "../store";
 import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
+import { ArrangeBar } from "./ArrangeBar";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 
 export const PALETTE_MIME = "application/x-powertree-part";
@@ -244,6 +245,8 @@ export function Canvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        // React Flow (MIT) is credited in the About dialog instead of a badge on the canvas
+        proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onEdgeClick={(_e, edge) => selectEdge(edge.id)}
@@ -266,6 +269,7 @@ export function Canvas({
       >
         <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
         <GroupOutlines at={boxAt} results={groupResults} />
+        <ArrangeBar sizes={measured} />
         <Controls showInteractive={false} />
         {showMinimap && <MiniMap pannable zoomable nodeStrokeWidth={3} />}
       </ReactFlow>

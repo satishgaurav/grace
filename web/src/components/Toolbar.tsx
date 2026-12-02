@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BookmarkPlus,
+  AlignHorizontalDistributeCenter,
   Cpu,
   Info,
   Map as MapIcon,
@@ -10,6 +11,7 @@ import {
   PanelLeft,
   PanelRight,
   FilePlus2,
+  FileSpreadsheet,
   FolderOpen,
   Globe,
   Redo2,
@@ -20,7 +22,7 @@ import {
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { api } from "../api";
-import { canWriteFiles, openWithPicker, parseProject, saveProject } from "../files";
+import { canWriteFiles, exportResults, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
 import { newProject } from "../project";
 import { useStore, useView, type Pane } from "../store";
@@ -55,6 +57,11 @@ const PANES: { pane: Pane; icon: ReactNode; label: string }[] = [
   { pane: "results", icon: <PanelBottom size={14} />, label: "Results (bottom)" },
   { pane: "properties", icon: <PanelRight size={14} />, label: "Properties (right)" },
   { pane: "minimap", icon: <MapIcon size={14} />, label: "Minimap" },
+  {
+    pane: "arrange",
+    icon: <AlignHorizontalDistributeCenter size={14} />,
+    label: "Arrange toolbar",
+  },
 ];
 
 /** Show / hide panes; an active button means the pane is shown. */
@@ -184,7 +191,7 @@ export function Toolbar({
       <ToolButton
         icon={<FolderOpen size={14} />}
         label="Open"
-        title="Open a project .json (desktop app files too)"
+        title="Open a project .json"
         onClick={() =>
           confirmDiscard() &&
           void openWithPicker().then((used) => used || fileInput.current?.click())
@@ -220,6 +227,18 @@ export function Toolbar({
         label="Example"
         title="Load the example project"
         onClick={() => confirmDiscard() && void api.example().then((p) => load(p, "example.json"))}
+      />
+      <ToolButton
+        icon={<FileSpreadsheet size={14} />}
+        label="CSV"
+        title="Export every results table (power, connections, reliability, FMECA, issues) as one CSV file"
+        onClick={() => void exportResults("csv")}
+      />
+      <ToolButton
+        icon={<FileSpreadsheet size={14} />}
+        label="Excel"
+        title="Export the results as an Excel workbook - a sheet per table"
+        onClick={() => void exportResults("xlsx")}
       />
       <span className="mx-1 h-5 w-px bg-slate-300" />
       <ToolButton

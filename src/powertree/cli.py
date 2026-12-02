@@ -82,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
                                            "omit for each block's base State")
     ap.add_argument("--ambient", type=float)
     ap.add_argument("--fmeca", action="store_true", help="Also print the FMECA table (every failure mode)")
+    ap.add_argument("--export", metavar="FILE", help="Also write every results table to FILE (.csv, or .xlsx for Excel)")
     ns = ap.parse_args(argv)
     p = Project.load(ns.project)
     if ns.scenario:
@@ -97,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
     if ns.ambient is not None:
         p.settings["ambient_c"] = ns.ambient
     print(report(p, fmeca=ns.fmeca))
+    if ns.export:
+        from .export import write
+        write(p, ns.export)
+        print(f"\nResults written to {ns.export}")
     return 0
 
 

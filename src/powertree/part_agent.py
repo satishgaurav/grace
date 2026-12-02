@@ -4,7 +4,7 @@ For each part number (or datasheet URL) one Claude request researches the part w
 web search / web fetch tools and returns the fields this tool needs - kind, rails and voltages, Iq,
 efficiency, theta_JA, MTBF/FIT with its reference temperature and confidence level, failure modes -
 as JSON matching PART_SCHEMA, with a source URL and quote per value. Nothing is saved automatically:
-``template_from_lookup`` turns a result into a library part, which the GUI shows for review first.
+``template_from_lookup`` turns a result into a library part, which the UI shows for review first.
 
 Credentials come from the Anthropic SDK's usual sources: ANTHROPIC_API_KEY, or an ``ant auth login``
 profile. Command line:  python -m powertree.part_agent LT3045 TPS7H4003 --json parts.json

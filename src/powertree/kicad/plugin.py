@@ -72,7 +72,8 @@ OpenInPowerTree().register()
 
 
 def powertree_command() -> list[str]:
-    """How KiCad should start PowerTree: this interpreter (the project's .venv) running the GUI module."""
+    """How KiCad should start PowerTree: this interpreter (the project's .venv) running the launcher, which
+    imports the schematic and opens it in the web app (starting the server if needed)."""
     return [os.path.abspath(sys.executable), "-m", "powertree"]
 
 

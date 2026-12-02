@@ -1,4 +1,4 @@
-// Cmd/Ctrl+C, X, V and D on the canvas. The clipboard is the app's own (like the desktop app's): blocks don't
+// Cmd/Ctrl+C, X, V and D on the canvas. The clipboard is the app's own: blocks don't
 // go onto the system clipboard, so copying a block never replaces text you copied elsewhere.
 import { copySelection, pasteClip, removeBlocks, type Clip } from "./project";
 import { useNotice, useStore } from "./store";

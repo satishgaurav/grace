@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { saveProject, type FileHandle } from "./files";
+import { openHandoff, saveProject, type FileHandle } from "./files";
 import { newProject } from "./project";
 import { useNotice, useStore } from "./store";
 
@@ -133,5 +133,25 @@ describe("a remembered file after a reload", () => {
     await saveProject();
     expect(pick).toHaveBeenCalledTimes(1);
     expect([a.writes.length, b.writes.length]).toEqual([0, 1]);
+  });
+});
+
+describe("opening a project handed over by `powertree <file>`", () => {
+  it("loads the ?open= project once and removes the token from the address", async () => {
+    history.replaceState(null, "", "/?open=tok123");
+    const project = { ...newProject(), system_states: ["FROM_KICAD"] };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ project, name: "mini.json", note: "Imported mini.kicad_pro: 3 blocks" }),
+        ),
+      );
+    await openHandoff();
+    expect(fetchMock).toHaveBeenCalledWith("/api/handoff/tok123", undefined);
+    expect(window.location.search).toBe("");
+    expect(useStore.getState()).toMatchObject({ fileName: "mini.json", dirty: false });
+    expect(useStore.getState().project.system_states).toEqual(["FROM_KICAD"]);
+    expect(useNotice.getState().text).toBe("Imported mini.kicad_pro: 3 blocks");
   });
 });

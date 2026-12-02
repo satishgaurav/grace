@@ -2,28 +2,36 @@
 
 Tool for (1) steady-state power / heat estimation of an electronics power architecture and
 (2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data.
-Two front ends share one Python engine and the same project files: a Qt desktop app and a web app
-(React + React Flow, built with Vite+, served by a FastAPI server - see [Web app](#web-app)).
+The app runs in the browser (React + React Flow, built with Vite+) on a local or hosted FastAPI server that
+runs the Python engine; there is also a CLI. (The Qt desktop app was retired in 0.2.0 - see
+[Changes in 0.2.0](#changes-in-020).)
 
 ```
 uv sync                                    # install deps into .venv
-uv run powertree                           # GUI  (File > Load example to start)
+cd web && vp install && vp build && cd ..  # build the UI once (and after UI changes)
+uv run powertree                           # start the server if needed and open the app in the browser
+uv run powertree board.json                # ... with a project, or a KiCad .kicad_pro/.kicad_sch/.net/.xml
 uv run powertree-cli examples/example_project.json --scenario max --ambient 70   # headless
-uv run pytest tests                        # engine tests (no Qt needed)
+uv run powertree-cli board.json --export results.xlsx                           # results as Excel/CSV
+uv run pytest tests                        # engine tests
 ```
 
 ## Web app
 
 The browser UI in `web/` (React 19, TypeScript, React Flow, TanStack Query/Table, Radix UI, Tailwind,
-ECharts; toolchain: Vite+) talks to `powertree.server` (FastAPI), which runs the same engine as the
-desktop app. The project lives in the browser (autosaved locally; Open/Save use the same `.json` as the
-desktop app) and is sent to the server for every analysis; part libraries and the Anthropic key for part
-lookup stay on the server.
+ECharts; toolchain: Vite+) talks to `powertree.server` (FastAPI), which runs the engine. The project lives in
+the browser (autosaved locally; Open/Save use the project `.json`) and is sent to the server for every
+analysis; part libraries and the Anthropic key for part lookup stay on the server.
+
+`uv run powertree [file]` uses the server already running on port 8765 or starts one in the background
+(`--port` for another), then opens the app. A file given to it - a project, or a KiCad project, schematic or
+netlist, imported first - opens straight away: it is handed to the server once and the browser picks it up from
+the `?open=` link. This is also how the KiCad launchers open a design (see below).
 
 Development (two terminals):
 
 ```
-uv sync --extra web
+uv sync
 uv run powertree-web --reload          # API on http://127.0.0.1:8765
 cd web && vp install && vp dev         # UI with hot reload; /api is proxied to the server
 ```
@@ -32,6 +40,11 @@ cd web && vp install && vp dev         # UI with hot reload; /api is proxied to 
 every open-source package used - web app, build/test tools (incl. what Vite+ bundles) and the Python server and
 engine - with its version, licence and project link. The lists are read from the installed packages (npm ones
 when the UI is built, Python ones by `/api/about`), so they stay current.
+
+**Arrange (web app)**: the toolbar floating at the top of the canvas aligns blocks (left / centre / right edges,
+top / middle / bottom) to their bounding box, or distributes them with equal gaps horizontally or vertically
+(first and last block stay put; overlapping blocks are spread 20 px apart). It acts on the selection, or on every
+block when nothing is selected - its label says which. Each action is one undo step.
 
 **Keyboard (web app)**: Cmd/Ctrl+C / X / V copy, cut and paste the selected blocks with the wires between them
 (pasted copies get new names, are offset and selected; a fully copied redundancy group is grouped again),
@@ -49,7 +62,7 @@ Checks: `cd web && vp check && vp test` (format, lint, type-check, unit tests) a
 
 Production: `cd web && vp build`, then `uv run powertree-web --host 0.0.0.0 --port 8080` serves the API
 and the built UI from one process. Or as a container (two-stage `Dockerfile`: Node builds the UI, a slim
-Python image runs the server - without Qt):
+Python image runs the server):
 
 ```
 docker build -t powertree .
@@ -62,98 +75,61 @@ Environment: `POWERTREE_LIBRARY_DIR` (part library folder; `/data/library` in th
 authentication or an authenticating proxy, or anyone who can reach it can use (and pay for) part lookup
 and edit the shared global part library.
 
-## Using the GUI
-* Drag parts from **Parts** onto the canvas (or double-click). Drag from a round port to another port to wire
-  (output -> input) - the drop snaps onto a nearby compatible port (highlighted green) so it doesn't need to
-  be pixel-exact, and dragging near the viewport edge auto-scrolls the canvas to follow, for wiring blocks
-  that are far apart. Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
-  Closed side panels can be brought back from the View menu.
-* **Resize a block**: select it, then drag the small handle at its bottom-right corner (bigger text and ports,
-  for readability or presentation - purely cosmetic, persisted per block). Edit > Reset block size puts the
-  selected block(s) back to the default size, where height just follows the number of inputs/outputs.
-* **Reconnect a wire**: select it, then drag the small square handle near the end you want to move onto a
-  different port; dropping on empty space or an invalid target cancels and leaves the original wire untouched.
-* **Zoom to a section**: select the block(s)/wire(s) of interest, then View > Zoom to selection (Ctrl+9) to
-  frame just that area - handy for a large tree. Ctrl+0 still fits the whole canvas; Ctrl+wheel zooms at the
-  cursor. Trackpad: pinch to zoom (anchored under your fingers), two-finger scroll to pan smoothly on both
-  axes, two-finger double-tap for a quick fit-all.
-* **Analyse just a section**: select 2+ blocks (rubber-band or Ctrl/Shift-click) to see that subset's own
-  power balance (power in/out across its boundary, heat, load power, efficiency) and reliability (FIT, MTBF,
-  R(mission), per-block breakdown) on the right, without needing a separate project. A redundant source pair
-  only gets its standby/shared MTBF benefit when *both* members are in the selection; otherwise each is
-  treated as a plain series part (noted in the full project's Limits).
-* **Reorder a block's rails/outputs**: select the block, then "↑ Move up"/"↓ Move down" in its ports table
-  (next to Add/Remove) swaps the selected rail with its neighbor - existing wires follow the rail they were
-  attached to, nothing gets rewired. Each rail shows a serial number (left of the table).
-* **Group rails fed from the same source**: select 2+ adjacent rails (e.g. several reset/control lines that
-  are really just one shared supply split into named connections) and "Group selected" names them as one
-  group - they then share one value in the table's separate "Grp #" column (the plain per-row serial number
-  keeps counting every row individually), with a summary below the table (e.g. "Groups: VRST_HIGH (4
-  rails)"). "Ungroup selected" undoes it. Move up/down first if the rails
-  to group aren't already adjacent.
-* **Reuse a component across blocks**: select an already-configured block, Edit > Copy properties, then
-  select one or more other blocks of the *same kind* and Edit > Paste properties - copies component info,
-  electrical/thermal settings and reliability data (not State, name, position or ports/rails/wiring) onto
-  every selected target. For the same physical part used in several already-wired places, this avoids
-  deleting and re-wiring a duplicate just to match its settings.
-* **Set state for many blocks**: with 2+ blocks selected, the Properties panel's *Set state for all selected
-  blocks* box sets their base State (On/Idle/Off) and, per system state, their override (or *base* to clear it)
-  in one go. A row shows *(mixed)* when the selected blocks currently differ.
-* **Part number on the block**: a block with a Part number shows it at the right of its header in place of
-  the kind label (View > Show part numbers on blocks toggles this; saved with the project).
-* **Import a KiCad schematic** (File > Import KiCad schematic…, Ctrl+I; KiCad 6-10 `.kicad_pro`/`.kicad_sch`, or
-  KiCad's `.net`/`.xml` netlist): builds the power tree from the design - no KiCad install needed. It follows
-  the sheet hierarchy and wiring, then finds regulators (power_out pins, or a SW/PH/LX switch node reaching a
-  rail through an inductor), load switches / eFuses, series and ORing diodes, op-amp-buffered rails, and every
-  IC drawing power as a load (one input per rail); inductors, ferrites, fuses, fitted jumpers and resistors
-  under 1 ohm (shunts, 0R links) pass a rail through. Rails nobody drives become sources (a connector, or
-  flagged). Voltages come from rail names (3V3, 1V8, -2V7, 2.15V) or, for LT3042/45/93/94 SET-pin LDOs,
-  from the SET resistor; other adjustable regulators get their feedback ratio in the report. Part numbers come
-  from the MPN field (or Value); a saved library part with the same number fills in its data. A report lists
-  what to check (unknown voltages, undriven rails - with likely label mismatches - multiple drivers, loads
-  without currents) and can send the part numbers without data to the online lookup. CLI:
-  `uv run powertree-import board.kicad_pro -o board.json`.
-* **From inside KiCad** (KiCad 8-10):
+## Using the app
+* Drag parts from the **Parts** palette onto the canvas. Drag from an output port to an input port to wire
+  them. Select + Delete removes; box-select (drag on empty canvas) or Shift/Cmd-click selects several.
+  The toolbar's view buttons hide/show the parts palette, results, properties, minimap and the Arrange toolbar.
+* Select a block to edit it on the right: component (manufacturer, part number, datasheet link), **State**
+  (On/Idle/Off), Iq, efficiency, dropout, loads' typ/max/idle current or power, theta_JA, MTBF (h or Mh)/FIT
+  with its reference temperature and a data-source note, Ea, k-of-n redundancy, failure modes (FMEA), and
+  on a regulator/switch's VIN or a load's rail a multi-source redundancy mode; its ports/rails are edited in
+  the same panel. A source is **controlled** (fixed Voltage) or **uncontrolled** (an unregulated bus given as
+  a Min/Typ/Max range). Results update live. *Reset size* puts a resized block back to the default size.
+* Select a wire feeding a redundant port to edit its priority (standby modes) or share weight (shared mode).
+* **Set state / severity for many blocks**: with 2+ blocks selected, the right panel sets their base State and
+  per-system-state overrides, and their failure severity, in one go (*(mixed)* where they differ).
+* **Part number on the block**: a block with a Part number shows it in its header (toggle in the toolbar).
+* **System states** (operating modes, e.g. STANDBY/IMAGING): define them in the toolbar and pick the active one
+  (or "Base"); only blocks that differ between modes need a per-state override. CLI: `--system-state NAME`.
+* Each block shows heat vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle); each wire
+  shows V / I / P.
+* Results (bottom): power table, reliability table with the R(t) chart, FMECA and issues.
+* Toolbar settings: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled
+  sources), ambient temperature, mission time (hours or years, 1 y = 8760 h), Arrhenius derating on/off.
+  The power and loss-of-mission reliability summary stays visible at the right.
+* **Export** (toolbar *CSV* / *Excel*): every results table - Power, Connections, Reliability, FMECA, Issues - as
+  one CSV file or an Excel workbook with a sheet per table. CLI: `powertree-cli board.json --export FILE`.
+* **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
+  unit, data source, reference temperature, Ea and failure modes - edit them on one block and the others
+  follow. Tick *Override shared part data* on a block to give it its own values.
+* **Import a KiCad schematic** (toolbar *Import KiCad*: a `.kicad_pro` with its `.kicad_sch` files, a `.zip` of
+  the project folder, or KiCad's `.net`/`.xml` netlist; KiCad 6-10): builds the power tree from the design - no
+  KiCad install needed. It follows the sheet hierarchy and wiring, then finds regulators (power_out pins, or a
+  SW/PH/LX switch node reaching a rail through an inductor), load switches / eFuses, series and ORing diodes,
+  op-amp-buffered rails, and every IC drawing power as a load (one input per rail); inductors, ferrites, fuses,
+  fitted jumpers and resistors under 1 ohm (shunts, 0R links) pass a rail through. Rails nobody drives become
+  sources (a connector, or flagged). Voltages come from rail names (3V3, 1V8, -2V7, 2.15V) or, for
+  LT3042/45/93/94 SET-pin LDOs, from the SET resistor; other adjustable regulators get their feedback ratio in
+  the report. Part numbers come from the MPN field (or Value); a saved library part with the same number fills
+  in its data. A report lists what to check (unknown voltages, undriven rails - with likely label mismatches -
+  multiple drivers, loads without currents) and can send the part numbers without data to the online lookup.
+  CLI: `uv run powertree-import board.kicad_pro -o board.json`; or `uv run powertree board.kicad_pro` to open it.
+* **From inside KiCad** (KiCad 8-10) - both run `python -m powertree` from this folder's `.venv`, which imports
+  the design and opens it in the browser (starting the server if needed):
   * PCB editor: `uv run powertree-kicad install` adds an *Open in PowerTree* toolbar button (action plugin
     in `~/Documents/KiCad/<version>/scripting/plugins`); it opens the board's project in PowerTree.
-    `uv run powertree-kicad uninstall` removes it.
+    `uv run powertree-kicad uninstall` removes it. Re-run `install` after moving this folder.
   * Schematic editor (no plugin buttons before KiCad 11): Tools > Generate BOM (*Generate Legacy BOM…*) >
     "+" > `kicad_plugin/powertree_bom.py`. Running it hands KiCad's own netlist to PowerTree.
-* **Look up parts online** (Parts > Look up parts online…): paste part numbers or datasheet URLs, one per line
+* **Look up parts online** (toolbar *Look up parts*): paste part numbers or datasheet URLs, one per line
   (or "PART URL"). Claude (`claude-opus-5-5`, with Anthropic's server-side web search/fetch) reads the
   manufacturer's datasheet and reliability data and returns kind, rails and voltages, Iq, efficiency, dropout,
   θJA, MTBF/FIT with its reference temperature, confidence level and method, and failure modes when a source
   gives them - each value with a source URL and quote. Results are shown for review (with a "check" list:
   adjustable outputs, missing reference temperature, ...) and only the ones you tick are saved, to the global
   or project library. Missing values are left at the tool's defaults, never guessed. Each part takes ~1-3 min;
-  the estimated cost is shown per part. Needs Anthropic API credentials: `ANTHROPIC_API_KEY`, or
+  the estimated cost is shown per part. Needs Anthropic API credentials on the server: `ANTHROPIC_API_KEY`, or
   `ant auth login`. Batch from the command line: `uv run powertree-parts LT3045 TPS7H4003 --json parts.json`.
-* **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
-  unit, data source, reference temperature and Ea - edit them on one block and every other block with that
-  part number follows; a block that is given an existing part number picks the data up. Tick *Override shared
-  part data* on a block to give it its own values. Redundancy (k-of-n) and *Include in reliability* stay per block.
-* Select a block to edit it on the right: component (manufacturer/part number/datasheet link), **State**
-  (On/Idle/Off), Iq, efficiency or efficiency curve, dropout, loads' typ/max/idle current or power, theta_JA,
-  MTBF (h or Mh)/FIT with its reference temperature and a free-text data-source note, Ea, k-of-n redundancy, and (on a regulator/switch's VIN or a load's rail) a multi-source redundancy
-  mode. A source can also be **controlled** (fixed Voltage) or **uncontrolled**, an unregulated bus given as a
-  Min/Typ/Max range (e.g. a 28 V bus specified 22-38 V) - see the toolbar. If the project has any **system
-  states** defined (below), a "Per-state overrides" box lets this block use a different On/Idle/Off for each
-  one ("base" = no override, use the State field above). Results update live.
-* **System states** (operating modes, e.g. STANDBY/DATA_TRANSFER/IMAGING/CALIBRATION): toolbar "Manage
-  states…" creates/renames/removes them; the "System state" combo picks which one is active (or "Base" for
-  no override). Only blocks that actually differ between modes need a per-block override - everything else
-  just keeps using its normal State. `powertree-cli --system-state NAME` does the same headlessly.
-* Select a wire feeding a redundant port to edit its priority (standby modes) or share weight (shared mode) on
-  the right.
-* Each block shows heat dissipated vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle);
-  each wire shows V / I / P, plus primary/standby or share info on a redundant rail.
-* Results dock: per-block power table (with State column), reliability table + an R(t) plot rendered with
-  matplotlib (real axis ticks/gridlines, mission-time marker, MTBF in the title).
-* Toolbar: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled sources),
-  ambient temperature, mission time (in hours or years, 1 y = 8760 h), Arrhenius derating on/off.
-* **Export** (File menu): results as CSV or a multi-sheet Excel workbook (Power/Connections/Reliability/Issues);
-  the canvas as PNG, vector SVG or vector PDF (same content as on screen, just redrawn losslessly instead of
-  rasterized for SVG/PDF); the reliability R(t) chart on its own as PNG/PDF/SVG.
 
 ## Model
 Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching or linear) /
@@ -194,7 +170,7 @@ its blocks do; the group works while k branches do (active: exact k-of-n over th
 branches allowed; standby: the cold-standby formula). Anything outside the group that the branches share (their
 supply) stays in series, and propagating failure modes (shorts) still defeat the redundancy. Members are shown
 as `R` (not single points) and the group as an outline on the canvas with its R(mission); groups are saved in
-the project file (`redundancy_groups`) and computed by the desktop app too, which can't create them yet. A block
+the project file (`redundancy_groups`). A block
 can be in one group only, and a partly selected group counts in series in the section figures.
 
 **FMEA / FMECA and failure propagation (ECSS-Q-ST-30C 6.4.2.2)**: a part doesn't only fail "open". In a
@@ -264,15 +240,15 @@ min/max` and headroom across the whole unregulated range.
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
-* Reliability is a series parts-count prediction: any failure takes the system down (no dependency-aware
-  failure propagation or repair). Constant failure rate.
+* Reliability is a parts-count prediction with constant failure rates and no repair; failure propagation
+  follows the failure modes and wiring described above, not a circuit simulation.
 * Source-group math assumes perfect, instantaneous switchover (no sensing/switching failures) and identical
   voltage across a shared rail's live branches (mismatches are flagged as a warning, not resolved electrically).
   A member's displayed per-row FIT/share is its own un-pooled rate, apportioned from the group's exact combined
   rate - a display approximation; the headline system MTBF/R(t) use the exact group formula.
 * **Library values are placeholders.** Replace with datasheet / FIDES / Telcordia / MIL-HDBK-217 data.
   **Save your own parts**: configure a block (part number, Iq, efficiency, θJA, MTBF/FIT, ports/rails, ...),
-  select it and choose Edit > Save block as library part. Give it a palette name and category (default
+  select it and choose *Save part* in the toolbar. Give it a palette name and category (default
   *My parts*) and pick a library:
   * **Global library** - `library/library.json`; shows in the Parts palette of **every** project.
   * **Project library** (local) - `library/projects/<project id>.json`; shows only while that project is
@@ -282,11 +258,23 @@ min/max` and headroom across the whole unregulated range.
   Both libraries live in this tool's own `library/` folder (next to `src/`) - parts are never written into
   project files or your home folder. Set `POWERTREE_LIBRARY_DIR` to keep them somewhere else.
 
-  Saved parts appear at the top of the palette under their library's heading. Right-click one to copy it to
-  the other library or delete it. Saving under a name that already exists in that library asks before
+  Saved parts appear at the top of the palette under their library's heading, where they can also be
+  deleted. Saving under a name that already exists in that library asks before
   replacing it. State, system-state overrides, position and wiring aren't saved with a part. Placed blocks
   are copies, so editing or deleting a library part never changes blocks already in a project.
-* The GUI was written for PySide6 >= 6.5 (PyQt6 also imports through `gui/qt.py`) and has not yet been run.
+
+## Changes in 0.2.0
+
+* **The Qt desktop app is retired**; the web app replaces it. `uv run powertree` now opens the web app (starting
+  the server if needed), with a project or KiCad design if one is given, and the KiCad launchers open designs
+  there. PySide6 and matplotlib are no longer installed; the server (FastAPI, uvicorn) is now part of the
+  normal install, so `uv sync --extra web` is no longer needed (the `web` extra is kept, empty).
+* Its CSV/Excel results export moved into the engine: the web app's *CSV* / *Excel* buttons, `POST /api/export`
+  and `powertree-cli --export`.
+* Not carried over from the desktop app: copy/paste of properties between blocks, reordering and grouping rails
+  in a block's ports table, dragging a wire's end to another port (delete and re-wire instead), zoom to
+  selection, and exporting the canvas or the R(t) chart as PNG/SVG/PDF.
+* Project files and part libraries are unchanged; desktop-app projects open in the web app as they are.
 
 ## Licence
 

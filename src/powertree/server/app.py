@@ -1,8 +1,8 @@
-"""PowerTree web API: the same engine as the desktop app, over HTTP, for the web UI in web/.
+"""PowerTree web API: the engine over HTTP, for the web UI in web/.
 
-The UI keeps the project (the same JSON the desktop app saves) and sends it here to analyse; the server
-holds no project state. Part libraries are the same files as the desktop app's (see library.py), and the
-Anthropic credentials for part lookup stay on the server.
+The UI keeps the project (the JSON of model.Project) and sends it here to analyse; the server holds no
+project state (apart from one-time hand-offs from `powertree <file>`). Part libraries are files on the server
+(see library.py), and the Anthropic credentials for part lookup stay on the server.
 
     powertree-web                 # http://127.0.0.1:8765 - also serves the built UI (web/dist) if present
     powertree-web --host 0.0.0.0 --port 8080
@@ -17,15 +17,16 @@ from __future__ import annotations
 import argparse
 import io
 import os
+import secrets
 import tempfile
 import zipfile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__
+from .. import __version__, export
 from ..analysis import analyze as run_analysis
 from ..example import build_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
@@ -51,6 +52,15 @@ class PartIn(BaseModel):
 
 class LookupIn(BaseModel):
     query: str
+
+
+class HandoffIn(BaseModel):
+    project: dict
+    name: str = "project.json"
+    note: str = ""
+
+
+HANDOFF_KEEP = 20  # one-time hand-offs held at once (oldest dropped)
 
 
 class SelectionIn(BaseModel):
@@ -90,6 +100,37 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         project = _project(data)
         a = run_analysis(project)
         return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a))}
+
+    @app.post("/api/export")
+    def export_results(data: dict, format: str = "csv") -> Response:
+        """The results tables (power, connections, reliability, FMECA, issues) as CSV or an Excel workbook."""
+        project = _project(data)
+        if format == "xlsx":
+            return Response(export.to_xlsx(project), headers={"Content-Disposition": 'attachment; filename="results.xlsx"'},
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if format != "csv":
+            raise HTTPException(422, "format must be csv or xlsx")
+        return Response(export.to_csv(project), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="results.csv"'})
+
+    # -- hand-off: `powertree <file>` (and the KiCad launchers) give the browser a project to open ----
+    handoffs: dict[str, dict] = {}
+
+    @app.post("/api/handoff")
+    def handoff(body: HandoffIn) -> dict:
+        _project(body.project)  # reject what the web app couldn't open
+        token = secrets.token_urlsafe(16)
+        handoffs[token] = body.model_dump()
+        while len(handoffs) > HANDOFF_KEEP:
+            handoffs.pop(next(iter(handoffs)))
+        return {"token": token}
+
+    @app.get("/api/handoff/{token}")
+    def take_handoff(token: str) -> dict:
+        """The handed-off project, once (the link stops working after it is opened)."""
+        if token not in handoffs:
+            raise HTTPException(404, "this link was already opened, or the server restarted")
+        return handoffs.pop(token)
 
     @app.post("/api/selection")
     def selection(body: SelectionIn) -> dict:

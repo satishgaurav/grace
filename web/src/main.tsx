@@ -3,7 +3,7 @@ import "@xyflow/react/dist/style.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
-import { rememberOpenFile, restoreOpenFile } from "./files";
+import { openHandoff, rememberOpenFile, restoreOpenFile } from "./files";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -12,6 +12,7 @@ const queryClient = new QueryClient({
 
 rememberOpenFile();
 void restoreOpenFile();
+void openHandoff();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

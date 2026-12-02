@@ -4,21 +4,22 @@ build-backend = "hatchling.build"
 
 [project]
 name = "powertree"
-version = "0.1.0"
+version = "0.2.0"
 description = "Power-tree estimation and MTBF reliability for electronics architectures"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
-    "PySide6>=6.5",
     "anthropic>=1.7",
-    "matplotlib>=3.8",
+    "fastapi>=0.120",
     "openpyxl>=3.1",
+    "python-multipart>=0.0.9",
+    "uvicorn[standard]>=0.30",
 ]
 
 [project.scripts]
-powertree = "powertree.gui.main_window:main"
+powertree = "powertree.launcher:main"
 powertree-cli = "powertree.cli:main"
 powertree-parts = "powertree.part_agent:main"
 powertree-kicad = "powertree.kicad.plugin:main"
@@ -26,11 +27,7 @@ powertree-import = "powertree.kicad.importer:main"
 powertree-web = "powertree.server.app:main"
 
 [project.optional-dependencies]
-web = [
-    "fastapi>=0.120",
-    "python-multipart>=0.0.9",
-    "uvicorn[standard]>=0.30",
-]
+web = []  # kept so `--extra web` / `powertree[web]` still work; the server is now always installed
 
 [dependency-groups]
 dev = [
