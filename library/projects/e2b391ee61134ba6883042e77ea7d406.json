@@ -1,0 +1,32 @@
+[
+  {
+    "key": "proj_emi_filter",
+    "category": "My parts",
+    "label": "EMI FILTER",
+    "kind": "switch",
+    "name": "EMI FILTER",
+    "params": {
+      "manufacturer": "",
+      "mpn": "",
+      "datasheet_url": "",
+      "vdrop": 0.0,
+      "ron": 0.05,
+      "iq": 1e-06,
+      "iq_idle": 0.0,
+      "imax": 19.0,
+      "vin_redundancy": "single",
+      "theta_ja": 80.0,
+      "tj_max": 125.0,
+      "in_rel": true,
+      "rel_unit": "FIT",
+      "rel_value": 10.0,
+      "rel_source": "",
+      "t_ref": 25.0,
+      "ea": 0.7,
+      "rel_own": false,
+      "rel_n": 1,
+      "rel_k": 1
+    },
+    "ports": []
+  }
+]

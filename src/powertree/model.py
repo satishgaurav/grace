@@ -305,6 +305,8 @@ class Project:
         self.connections: list[Connection] = []
         self.settings: dict = dict(DEFAULT_SETTINGS)
         self.system_states: list[str] = []  # user-created operating modes, e.g. STANDBY, IMAGING
+        self.id: str = uuid.uuid4().hex  # stable identity - names this project's local part library file
+        self.id_unsaved = True  # id not yet written to the project file
 
     # -- blocks ------------------------------------------------------------
     def add_block(self, kind: str, name: str | None = None, params: dict | None = None,
@@ -481,6 +483,24 @@ class Project:
             return str(b.state_overrides[active])
         return str(b.get("state", "on"))
 
+    def set_block_states(self, block_ids, value: str, system_state: str | None = None) -> int:
+        """Set several blocks' State at once: the base State field (``system_state`` None), or their
+        override for one system state ("base" there clears the override). Returns blocks changed."""
+        changed = 0
+        for bid in block_ids:
+            b = self.blocks[bid]
+            if system_state is None:
+                if b.params.get("state") != value:
+                    b.params["state"] = value
+                    changed += 1
+            elif value == "base":
+                if b.state_overrides.pop(system_state, None) is not None:
+                    changed += 1
+            elif b.state_overrides.get(system_state) != value:
+                b.state_overrides[system_state] = value
+                changed += 1
+        return changed
+
     def add_system_state(self, name: str) -> str:
         name = name.strip()
         if not name:
@@ -518,13 +538,15 @@ class Project:
     def to_dict(self) -> dict:
         return {"version": SCHEMA_VERSION, "settings": self.settings, "system_states": self.system_states,
                 "blocks": [b.to_dict() for b in self.blocks.values()],
-                "connections": [c.to_dict() for c in self.connections]}
+                "connections": [c.to_dict() for c in self.connections], "id": self.id}
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
         p = Project()
         p.settings.update(d.get("settings", {}))
         p.system_states = list(d.get("system_states", []))
+        if isinstance(d.get("id"), str) and re.fullmatch(r"[0-9a-f]{32}", d["id"]):
+            p.id, p.id_unsaved = d["id"], False  # older files have none: keep the fresh one, saved on next save
         for bd in d.get("blocks", []):
             b = Block.from_dict(bd)
             p.blocks[b.id] = b
@@ -536,6 +558,7 @@ class Project:
     def save(self, path: str) -> None:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(self.to_dict(), fh, indent=2)
+        self.id_unsaved = False
 
     @staticmethod
     def load(path: str) -> "Project":

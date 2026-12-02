@@ -25,3 +25,6 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/powertree"]
+
+[tool.pytest.ini_options]
+addopts = "--basetemp=.pytest_tmp"  # keep test files inside the repo (gitignored)

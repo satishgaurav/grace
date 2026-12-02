@@ -14,6 +14,7 @@ MIME = "application/x-powertree-template"
 W, HEADER, ROW, FOOT = 196, 26, 20, 38
 PORT_R = 5.0
 GRID = 20
+ZOOM_MIN, ZOOM_MAX = 0.2, 3.0  # view zoom range (ZOOM_MIN drops further for very large projects)
 SCENE_MARGIN = 2000  # scene-unit padding kept around every block, so pan/zoom never clips content
 
 # kind -> (body, header)
@@ -509,6 +510,22 @@ class PowerScene(QtWidgets.QGraphicsScene):
             self.block_items[bid].setSelected(True)
         self.modelChanged.emit()
 
+    def reset_block_size(self) -> None:
+        """Undo drag-resizing on the selected blocks: back to scale 1, so each is sized just by its ports."""
+        items = [i for i in self.selectedItems() if isinstance(i, BlockItem)]
+        if not items:
+            self.message.emit("Select one or more blocks to reset their size.")
+            return
+        changed = [i for i in items if float(getattr(i.block, "scale", 1.0)) != 1.0]
+        for it in changed:
+            it.block.scale = 1.0
+            it.refresh()
+        if changed:
+            self._grow_scene_rect()
+            self.modelChanged.emit()
+        self.message.emit(f"Reset size of {len(changed)} block(s)." if changed
+                          else "Selected block(s) are already at their default size.")
+
     def copy_block_properties(self) -> None:
         """Snapshot the (single) selected block's component/electrical/reliability settings -
         everything except its State and its ports/rails - for pasting onto other blocks of the
@@ -787,10 +804,21 @@ class CanvasView(QtWidgets.QGraphicsView):
         if getattr(scene, "_drag", None) is not None:
             scene._update_temp(self.mapToScene(self.mapFromGlobal(QtGui.QCursor.pos())))
 
+    def _min_zoom(self) -> float:
+        """Zoom-out limit: 0.2, or lower for a project too big to fit on screen at that scale (so the
+        fit-all view a large project opens at is always inside the range and pinch works from it)."""
+        r = self.scene().itemsBoundingRect()
+        vp = self.viewport().rect()
+        if r.isEmpty() or vp.isEmpty():
+            return ZOOM_MIN
+        fit = min(vp.width() / (r.width() + 80), vp.height() / (r.height() + 80))
+        return min(ZOOM_MIN, 0.5 * fit)
+
     def _zoom_by(self, factor: float) -> None:
         cur = self.transform().m11()
-        if 0.2 < cur * factor < 3.0:
-            self.scale(factor, factor)
+        target = max(self._min_zoom(), min(ZOOM_MAX, cur * factor))
+        if cur > 0 and abs(target - cur) > 1e-9:
+            self.scale(target / cur, target / cur)
 
     def viewportEvent(self, event):
         # trackpad pinch (macOS/Linux native gesture) - anchored under the cursor via

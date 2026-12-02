@@ -10,7 +10,8 @@ from openpyxl import Workbook
 from .. import __version__
 from ..analysis import analyze
 from ..example import build_example
-from ..library import by_key, load_library
+from ..library import (by_key, copy_to_scope, delete_part, load_library, part_key, save_part,
+                       template_from_block)
 from ..model import Project
 from ..reliability import HOURS_PER_YEAR, compute
 from .canvas import CanvasView, PowerScene
@@ -129,6 +130,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.props.renamed.connect(self._renamed)
         self.props.connChanged.connect(self._conn_changed)
         self.palette_panel.addRequested.connect(self._add_at_center)
+        self.palette_panel.deleteRequested.connect(self._delete_library_part)
+        self.palette_panel.copyRequested.connect(self._copy_library_part)
         self.results.blockActivated.connect(self.scene.select_block)
 
         if path:
@@ -185,13 +188,17 @@ class MainWindow(QtWidgets.QMainWindow):
         e.addSeparator()
         e.addAction(self._act("Copy &properties", self._copy_block_properties, None))
         e.addAction(self._act("Paste p&roperties", self._paste_block_properties, None))
+        e.addSeparator()
+        e.addAction(self._act("Reset block si&ze", self.scene.reset_block_size, None))
+        e.addSeparator()
+        e.addAction(self._act("Save block as &library part…", self._save_library_part, None))
         a = mb.addMenu("&Analysis")
         a.addAction(self._act("&Run now", self.run_analysis, "F5"))
         v = mb.addMenu("&View")
         v.addAction(self._act("Fit all", self.view.fit_all, "Ctrl+0"))
         v.addAction(self._act("Zoom to selection", self.view.zoom_to_selection, "Ctrl+9"))
-        v.addAction(self._act("Zoom in", lambda: self.view.scale(1.2, 1.2), "Ctrl+="))
-        v.addAction(self._act("Zoom out", lambda: self.view.scale(1 / 1.2, 1 / 1.2), "Ctrl+-"))
+        v.addAction(self._act("Zoom in", lambda: self.view._zoom_by(1.2), "Ctrl+="))
+        v.addAction(self._act("Zoom out", lambda: self.view._zoom_by(1 / 1.2), "Ctrl+-"))
         v.addSeparator()
         self.act_show_mpn = QtGui.QAction("Show part numbers on blocks", self, checkable=True)
         self.act_show_mpn.toggled.connect(self._toggle_show_mpn)
@@ -258,6 +265,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _set_project(self, project: Project, path: str | None = None):
         self.project = project
         self.path = path
+        self._reload_library()  # palette: built-in + global + this project's local parts
         self.scene.set_project(project)
         self.props.show_block(project, None)
         self._load_settings_widgets()
@@ -450,6 +458,89 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scene.paste_block_properties()
         if self.props.bid in self.project.blocks:
             self.props.show_block(self.project, self.props.bid)  # refresh if showing a pasted-onto block
+
+    # ---------------------------------------------------------------- part library
+    def _reload_library(self):
+        self.templates = load_library(self.project)
+        self.lib.clear()
+        self.lib.update(by_key(self.templates))  # same dict object the scene uses for drops
+        self.palette_panel.set_library(self.templates)
+
+    def _store_part(self, t, verb: str = "Saved") -> bool:
+        """Write ``t`` to its library, asking before replacing a same-named part there."""
+        where = "project library" if t.scope == "project" else "global library"
+        if t.key in self.lib and QtWidgets.QMessageBox.question(
+                self, "Save part", f"'{self.lib[t.key].label}' already exists in the {where}. Replace it?") \
+                != QtWidgets.QMessageBox.StandardButton.Yes:
+            return False
+        try:
+            save_part(t, self.project)
+        except OSError as exc:
+            QtWidgets.QMessageBox.critical(self, "Save part", f"Could not write the part library:\n{exc}")
+            return False
+        if t.scope == "project" and self.project.id_unsaved:
+            self._mark_dirty()  # the project file must record its id to find these parts again
+        self._reload_library()
+        self.statusBar().showMessage(f"{verb} '{t.label}' to the {where}.", 5000)
+        return True
+
+    def _save_library_part(self):
+        blocks = [i.block for i in self.scene.selectedItems() if hasattr(i, "block")]
+        if len(blocks) != 1:
+            QtWidgets.QMessageBox.information(self, "Save part", "Select exactly one block to save as a part.")
+            return
+        b = blocks[0]
+        mpn = str(b.get("mpn", "")).strip()
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Save block as library part")
+        form = QtWidgets.QFormLayout(dlg)
+        label = QtWidgets.QLineEdit(mpn or b.name)
+        cat = QtWidgets.QComboBox()
+        cat.setEditable(True)
+        cat.addItems(list(dict.fromkeys(["My parts"] + [t.category for t in self.templates if t.scope != "builtin"])))
+        rb_global = QtWidgets.QRadioButton("Global library - available in all your projects")
+        rb_local = QtWidgets.QRadioButton("Project library - only shown while this project is open")
+        rb_global.setChecked(True)
+        scope_box = QtWidgets.QVBoxLayout()
+        scope_box.addWidget(rb_global)
+        scope_box.addWidget(rb_local)
+        form.addRow("Part name in palette", label)
+        form.addRow("Category", cat)
+        form.addRow("Save to", scope_box)
+        note = QtWidgets.QLabel("Saves the component, electrical/thermal, reliability settings and ports/rails. "
+                                "State, system-state overrides, position and wiring are not saved.")
+        note.setWordWrap(True)
+        form.addRow(note)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save
+                                        | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        form.addRow(bb)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted or not label.text().strip():
+            return
+        scope = "project" if rb_local.isChecked() else "global"
+        self._store_part(template_from_block(b, label.text(), cat.currentText(), scope))
+
+    def _copy_library_part(self, key: str, scope: str):
+        t = self.lib.get(key)
+        if t is not None and t.scope != "builtin":
+            self._store_part(copy_to_scope(t, scope), "Copied")
+
+    def _delete_library_part(self, key: str):
+        t = self.lib.get(key)
+        if t is None or t.scope == "builtin":
+            return
+        where = "this project's library" if t.scope == "project" else "your global library"
+        if QtWidgets.QMessageBox.question(
+                self, "Delete part", f"Delete '{t.label}' from {where}? Blocks already placed are not "
+                "affected.") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_part(t, self.project)
+        except OSError as exc:
+            QtWidgets.QMessageBox.critical(self, "Delete part", f"Could not write the part library:\n{exc}")
+            return
+        self._reload_library()
 
     def _add_at_center(self, key: str):
         t = self.lib.get(key)

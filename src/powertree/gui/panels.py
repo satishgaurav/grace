@@ -22,26 +22,75 @@ Qt = QtCore.Qt
 # ============================================================================
 class PalettePanel(QtWidgets.QTreeWidget):
     addRequested = Signal(str)  # double-click: add at view centre
+    deleteRequested = Signal(str)  # context menu on a saved (project/global) part
+    copyRequested = Signal(str, str)  # (key, target scope) - copy a saved part to the other library
+
+    SCOPE_TITLES = {"project": "Project library (this project)", "global": "Global library (all projects)"}
 
     def __init__(self, lib: list[Template]):
         super().__init__()
         self.setHeaderHidden(True)
         self.setDragEnabled(True)
         self.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DragOnly)
-        self.setToolTip("Drag a part onto the canvas (or double-click to add it).")
-        cats: dict[str, QtWidgets.QTreeWidgetItem] = {}
-        for t in lib:
-            if t.category not in cats:
-                c = QtWidgets.QTreeWidgetItem([t.category])
-                c.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        self.setToolTip("Drag a part onto the canvas (or double-click to add it). "
+                        "Right-click a saved part to copy it to the other library or delete it.")
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._context_menu)
+        self.itemDoubleClicked.connect(self._dbl)
+        self.set_library(lib)
+
+    def set_library(self, lib: list[Template]) -> None:
+        """Saved parts first (project, then global, each under its own heading with categories inside),
+        then the built-in categories as before."""
+        self.clear()
+        heads: dict[str, QtWidgets.QTreeWidgetItem] = {}
+        cats: dict[tuple, QtWidgets.QTreeWidgetItem] = {}
+
+        def folder(text, parent=None):
+            c = QtWidgets.QTreeWidgetItem([text])
+            c.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            if parent is None:
                 self.addTopLevelItem(c)
-                cats[t.category] = c
+            else:
+                parent.addChild(c)
+            return c
+        order = {"project": 0, "global": 1, "builtin": 2}
+        for t in sorted(lib, key=lambda t: order.get(t.scope, 2)):  # stable: keeps each library's own order
+            if t.scope in self.SCOPE_TITLES:
+                if t.scope not in heads:
+                    heads[t.scope] = folder(self.SCOPE_TITLES[t.scope])
+                    f = heads[t.scope].font(0)
+                    f.setBold(True)
+                    heads[t.scope].setFont(0, f)
+                parent_key, parent = (t.scope, t.category), heads[t.scope]
+            else:
+                parent_key, parent = ("builtin", t.category), None
+            if parent_key not in cats:
+                cats[parent_key] = folder(t.category, parent)
             it = QtWidgets.QTreeWidgetItem([t.label])
             it.setData(0, Qt.ItemDataRole.UserRole, t.key)
+            it.setData(0, Qt.ItemDataRole.UserRole + 1, t.scope)
+            mpn = str(t.params.get("mpn", "")).strip()
+            it.setToolTip(0, f"{t.kind} - {mpn}" if mpn else t.kind)
             it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled)
-            cats[t.category].addChild(it)
+            cats[parent_key].addChild(it)
         self.expandAll()
-        self.itemDoubleClicked.connect(self._dbl)
+
+    def _context_menu(self, pos) -> None:
+        it = self.itemAt(pos)
+        scope = it.data(0, Qt.ItemDataRole.UserRole + 1) if it is not None else None
+        if scope not in self.SCOPE_TITLES:
+            return
+        key = it.data(0, Qt.ItemDataRole.UserRole)
+        other = "global" if scope == "project" else "project"
+        menu = QtWidgets.QMenu(self)
+        copy_act = menu.addAction(f"Copy to {'global' if other == 'global' else 'project'} library")
+        del_act = menu.addAction(f"Delete '{it.text(0)}' from {scope} library")
+        chosen = menu.exec(self.viewport().mapToGlobal(pos))
+        if chosen is copy_act:
+            self.copyRequested.emit(key, other)
+        elif chosen is del_act:
+            self.deleteRequested.emit(key)
 
     def _dbl(self, item, _col):
         key = item.data(0, Qt.ItemDataRole.UserRole)
@@ -312,6 +361,8 @@ class PropertiesPanel(QtWidgets.QScrollArea):
         lay = QtWidgets.QVBoxLayout(host)
         self.setWidget(host)
 
+        lay.addWidget(self._selection_state_box(project, block_ids))
+
         box = QtWidgets.QGroupBox(f"Selection ({len(block_ids)} blocks)")
         v = QtWidgets.QVBoxLayout(box)
         if analysis is None:
@@ -360,6 +411,39 @@ class PropertiesPanel(QtWidgets.QScrollArea):
             v.addWidget(tbl)
         lay.addWidget(box)
         lay.addStretch(1)
+
+    def _selection_state_box(self, project: Project, block_ids: set) -> QtWidgets.QGroupBox:
+        """Set State (base, and per system state) on every selected block at once."""
+        box = QtWidgets.QGroupBox(f"Set state for all {len(block_ids)} selected blocks")
+        f = QtWidgets.QFormLayout(box)
+        blocks = [project.blocks[bid] for bid in block_ids if bid in project.blocks]
+        rows = [(None, "State", ["on", "idle", "off"], [str(b.get("state", "on")) for b in blocks])]
+        rows += [(name, name, ["base", "on", "idle", "off"], [b.state_overrides.get(name, "base") for b in blocks])
+                 for name in project.system_states]
+        for system_state, label, choices, current in rows:
+            cb = QtWidgets.QComboBox()
+            mixed = len(set(current)) > 1
+            if mixed:
+                cb.addItem("(mixed)")
+            cb.addItems(choices)
+            cb.setCurrentText("(mixed)" if mixed else current[0])
+            cb.setToolTip("Applies to every selected block. " + (
+                "'base' = no override - the block's own State is used in this system state."
+                if system_state else "The blocks' base State (used when no system-state override applies)."))
+
+            def apply(text, system_state=system_state, cb=cb):
+                if text == "(mixed)":
+                    return
+                if project.set_block_states([b.id for b in blocks], text, system_state):
+                    i = cb.findText("(mixed)")
+                    if i >= 0:
+                        cb.blockSignals(True)
+                        cb.removeItem(i)
+                        cb.blockSignals(False)
+                    self.changed.emit()
+            cb.currentTextChanged.connect(apply)
+            f.addRow(label, cb)
+        return box
 
     def _state_overrides_box(self, project: Project, b) -> QtWidgets.QGroupBox:
         box = QtWidgets.QGroupBox("Per-state overrides")

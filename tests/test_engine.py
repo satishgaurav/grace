@@ -723,3 +723,71 @@ def test_mission_shown_in_hours_or_years():
     p.settings.update(mission_h=43800.0, mission_unit="y")
     rel = compute(p, analyze(p))
     assert rel.mission_h == 43800.0 and rel.mission_label == "5 y"  # unit is display-only
+
+
+def test_set_state_on_many_blocks_at_once():
+    p = Project()
+    a, b, c = (p.add_block("load", n) for n in "ABC")
+    p.add_system_state("STANDBY")
+    b.state_overrides["STANDBY"] = "on"
+    assert p.set_block_states([a.id, b.id], "off") == 2
+    assert (a.get("state"), b.get("state"), c.get("state")) == ("off", "off", "on")
+    assert p.set_block_states([a.id, b.id], "idle", "STANDBY") == 2
+    assert a.state_overrides == {"STANDBY": "idle"} and b.state_overrides == {"STANDBY": "idle"}
+    assert p.set_block_states([a.id, b.id], "idle", "STANDBY") == 0
+    assert p.set_block_states([a.id, c.id], "base", "STANDBY") == 1
+    assert a.state_overrides == {} and c.state_overrides == {}
+
+
+def test_global_and_project_part_libraries(tmp_path):
+    import json
+    from powertree.library import (BUILTIN, copy_to_scope, delete_part, instantiate, load_library, save_part,
+                                   template_from_block)
+    home = str(tmp_path / "powertree")  # stands in for the library/ folder
+    src = Project()
+    b = src.add_block("regulator", "VDD_TX", {"mpn": "LT3033", "rel_unit": "FIT", "rel_value": 0.24,
+                                              "t_ref": 55.0, "state": "off"})
+    b.state_overrides["STANDBY"] = "idle"
+    b.ports[0]["vout"] = 2.15
+
+    # global: library/library.json, seen by any project
+    g = template_from_block(b, "LT3033 2.15V", "LDOs")
+    assert g.scope == "global" and g.key == "user_lt3033_2_15v" and "state" not in g.params
+    assert save_part(g, base=home) is False
+    assert save_part(g, base=home) is True  # same name replaces, no duplicate
+    other = Project()
+    lib = load_library(other, home)
+    assert len(lib) == len(BUILTIN) + 1 and lib[-1].scope == "global" and lib[-1].category == "LDOs"
+    nb = instantiate(other, lib[-1])
+    assert (nb.get("mpn"), nb.get("t_ref"), nb.get("state"), nb.state_overrides) == ("LT3033", 55.0, "on", {})
+    nb.params["rel_value"] = 9.0
+    assert load_library(other, home)[-1].params["rel_value"] == 0.24  # placed block is a copy
+
+    # project (local): library/projects/<id>.json; the project file holds only the id
+    local = template_from_block(b, "LT3033 2.15V", "LDOs", scope="project")
+    assert local.key == "proj_lt3033_2_15v"  # same name can exist in both libraries
+    save_part(local, src, home)
+    assert (tmp_path / "powertree" / "projects" / f"{src.id}.json").is_file()
+    f = tmp_path / "moved" / "renamed.json"
+    f.parent.mkdir()
+    src.save(str(f))
+    saved = json.loads(f.read_text())
+    assert "parts" not in saved and saved["id"] == src.id
+    reopened = Project.load(str(f))
+    assert reopened.id == src.id and not reopened.id_unsaved
+    keys = [t.key for t in load_library(reopened, home)]
+    assert "proj_lt3033_2_15v" in keys and "user_lt3033_2_15v" in keys
+    assert "proj_lt3033_2_15v" not in [t.key for t in load_library(Project(), home)]
+    assert load_library(reopened, home)[-1].ports[0]["vout"] == 2.15
+
+    # an older project file without an id gets a fresh one, written on the next save
+    legacy = Project.from_dict({k: v for k, v in saved.items() if k != "id"})
+    assert legacy.id != src.id and legacy.id_unsaved
+
+    # copy between libraries, then delete from each
+    up = copy_to_scope(load_library(reopened, home)[-1], "global")
+    assert up.key == "user_lt3033_2_15v" and save_part(up, base=home) is True
+    assert delete_part(load_library(reopened, home)[-1], reopened, home)
+    assert [t.scope for t in load_library(reopened, home)][-1] == "global"
+    assert delete_part(g, base=home) and not delete_part(g, base=home)
+    assert len(load_library(reopened, home)) == len(BUILTIN)

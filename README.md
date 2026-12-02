@@ -17,7 +17,8 @@ uv run pytest tests                        # engine tests (no Qt needed)
   that are far apart. Select + Delete removes; Ctrl+C/Ctrl+V (or the Edit menu) copies/pastes selected blocks.
   Closed side panels can be brought back from the View menu.
 * **Resize a block**: select it, then drag the small handle at its bottom-right corner (bigger text and ports,
-  for readability or presentation - purely cosmetic, persisted per block).
+  for readability or presentation - purely cosmetic, persisted per block). Edit > Reset block size puts the
+  selected block(s) back to the default size, where height just follows the number of inputs/outputs.
 * **Reconnect a wire**: select it, then drag the small square handle near the end you want to move onto a
   different port; dropping on empty space or an invalid target cancels and leaves the original wire untouched.
 * **Zoom to a section**: select the block(s)/wire(s) of interest, then View > Zoom to selection (Ctrl+9) to
@@ -43,6 +44,9 @@ uv run pytest tests                        # engine tests (no Qt needed)
   electrical/thermal settings and reliability data (not State, name, position or ports/rails/wiring) onto
   every selected target. For the same physical part used in several already-wired places, this avoids
   deleting and re-wiring a duplicate just to match its settings.
+* **Set state for many blocks**: with 2+ blocks selected, the Properties panel's *Set state for all selected
+  blocks* box sets their base State (On/Idle/Off) and, per system state, their override (or *base* to clear it)
+  in one go. A row shows *(mixed)* when the selected blocks currently differ.
 * **Part number on the block**: a block with a Part number shows it at the right of its header in place of
   the kind label (View > Show part numbers on blocks toggles this; saved with the project).
 * **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
@@ -137,5 +141,19 @@ min/max` and headroom across the whole unregulated range.
   A member's displayed per-row FIT/share is its own un-pooled rate, apportioned from the group's exact combined
   rate - a display approximation; the headline system MTBF/R(t) use the exact group formula.
 * **Library values are placeholders.** Replace with datasheet / FIDES / Telcordia / MIL-HDBK-217 data.
-  Add your own parts via `~/.powertree/library.json` (list of {key, category, label, kind, name, params, ports}).
+  **Save your own parts**: configure a block (part number, Iq, efficiency, θJA, MTBF/FIT, ports/rails, ...),
+  select it and choose Edit > Save block as library part. Give it a palette name and category (default
+  *My parts*) and pick a library:
+  * **Global library** - `library/library.json`; shows in the Parts palette of **every** project.
+  * **Project library** (local) - `library/projects/<project id>.json`; shows only while that project is
+    open. The project file stores just its id, so renaming or moving the project keeps its parts; send a
+    colleague that file along with the project if they need its local parts.
+
+  Both libraries live in this tool's own `library/` folder (next to `src/`) - parts are never written into
+  project files or your home folder. Set `POWERTREE_LIBRARY_DIR` to keep them somewhere else.
+
+  Saved parts appear at the top of the palette under their library's heading. Right-click one to copy it to
+  the other library or delete it. Saving under a name that already exists in that library asks before
+  replacing it. State, system-state overrides, position and wiring aren't saved with a part. Placed blocks
+  are copies, so editing or deleting a library part never changes blocks already in a project.
 * The GUI was written for PySide6 >= 6.5 (PyQt6 also imports through `gui/qt.py`) and has not yet been run.

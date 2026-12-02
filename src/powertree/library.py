@@ -2,17 +2,24 @@
 
 IMPORTANT: every number below is an illustrative placeholder, not datasheet data.
 Replace Iq, efficiency, current, theta_JA and MTBF/FIT with your real parts.
-Users can add their own templates in ``~/.powertree/library.json`` (same schema
-as ``Template`` below: key, category, label, kind, name, params, ports).
+Users save their own parts (Edit > Save block as library part) to one of two libraries, both kept in
+the tool's own folder, ``<PowerReliabilityTool>/library/`` (a JSON list per file, same schema as
+``Template`` below: key, category, label, kind, name, params, ports):
+* global - ``library/library.json``, in the palette of every project;
+* project (local) - ``library/projects/<project id>.json``, only while that project is open. The
+  project file stores just its ``id``, so renaming or moving the project keeps its parts.
+Set ``POWERTREE_LIBRARY_DIR`` to use a different folder.
 """
 from __future__ import annotations
 
 import copy
 import json
 import os
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 
-from .model import Project
+from .model import STATE_FIELDS, Project
 
 
 @dataclass
@@ -24,6 +31,11 @@ class Template:
     name: str
     params: dict = field(default_factory=dict)
     ports: list = field(default_factory=list)
+    scope: str = "builtin"  # builtin | global (user's library file, all projects) | project (in the project file)
+
+    def to_dict(self) -> dict:
+        return {"key": self.key, "category": self.category, "label": self.label, "kind": self.kind,
+                "name": self.name, "params": self.params, "ports": self.ports}
 
 
 def _rel(mtbf=None, fit=None, **kw):
@@ -88,22 +100,110 @@ BUILTIN: list[Template] = [
 ]
 
 
-def user_library_path() -> str:
-    return os.path.join(os.path.expanduser("~"), ".powertree", "library.json")
+# the tool's folder (src/powertree/library.py -> repo root); parts are kept there, not in the home folder
+TOOL_DIR = Path(__file__).resolve().parents[2]
 
 
-def load_library() -> list[Template]:
-    lib = list(BUILTIN)
-    path = user_library_path()
-    if os.path.isfile(path):
+def library_dir(base: str | None = None) -> str:
+    """Where every saved part lives: ``base`` (tests), else $POWERTREE_LIBRARY_DIR, else <tool folder>/library."""
+    return base or os.environ.get("POWERTREE_LIBRARY_DIR") or str(TOOL_DIR / "library")
+
+
+def global_library_path(base: str | None = None) -> str:
+    return os.path.join(library_dir(base), "library.json")
+
+
+def project_library_path(project: Project, base: str | None = None) -> str:
+    return os.path.join(library_dir(base), "projects", f"{project.id}.json")
+
+
+def _path(scope: str, project: Project | None, base: str | None) -> str:
+    if scope == "project":
+        if project is None:
+            raise ValueError("a project part needs a project")
+        return project_library_path(project, base)
+    return global_library_path(base)
+
+
+def _read_parts(path: str, scope: str) -> list[Template]:
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            items = json.load(fh)
+    except (OSError, ValueError):
+        return []  # a broken library file must never stop the app starting
+    out: list[Template] = []
+    for d in items if isinstance(items, list) else []:
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                for d in json.load(fh):
-                    lib.append(Template(d["key"], d.get("category", "User"), d["label"], d["kind"],
-                                        d.get("name", d["label"]), d.get("params", {}), d.get("ports", [])))
-        except (OSError, ValueError, KeyError):
-            pass  # a broken user library must never stop the app starting
-    return lib
+            out.append(Template(d["key"], d.get("category", "User"), d["label"], d["kind"],
+                                d.get("name", d["label"]), d.get("params", {}), d.get("ports", []), scope))
+        except (KeyError, TypeError):
+            continue  # skip one malformed entry rather than lose the whole library
+    return out
+
+
+def _write_parts(parts: list[Template], path: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump([t.to_dict() for t in parts], fh, indent=2)
+    os.replace(tmp, path)  # atomic: a crash mid-write can't corrupt the existing library
+
+
+def load_global_parts(base: str | None = None) -> list[Template]:
+    return _read_parts(global_library_path(base), "global")
+
+
+def project_parts(project: Project, base: str | None = None) -> list[Template]:
+    return _read_parts(project_library_path(project, base), "project")
+
+
+def load_library(project: Project | None = None, base: str | None = None) -> list[Template]:
+    """Built-in parts, then the global library, then (if given) the project's local library."""
+    return list(BUILTIN) + load_global_parts(base) + (project_parts(project, base) if project is not None else [])
+
+
+def part_key(label: str, scope: str = "global") -> str:
+    """Global and project parts get different key prefixes, so the same name can exist in both."""
+    prefix = "proj_" if scope == "project" else "user_"
+    return prefix + (re.sub(r"[^a-z0-9]+", "_", label.strip().lower()).strip("_") or "part")
+
+
+def template_from_block(block, label: str, category: str, scope: str = "global") -> Template:
+    """A reusable part from a configured block: its component/electrical/thermal/reliability settings and
+    ports. Project-specific things - State, per-system-state overrides, position, size, wiring - are left out."""
+    state_keys = {f.key for f in STATE_FIELDS}
+    params = {k: copy.deepcopy(v) for k, v in block.params.items() if k not in state_keys}
+    return Template(part_key(label, scope), category.strip() or "My parts", label.strip(), block.kind, block.name,
+                    params, copy.deepcopy(block.ports), scope)
+
+
+def copy_to_scope(t: Template, scope: str) -> Template:
+    return replace(t, key=part_key(t.label, scope), params=copy.deepcopy(t.params),
+                   ports=copy.deepcopy(t.ports), scope=scope)
+
+
+def save_part(t: Template, project: Project | None = None, base: str | None = None) -> bool:
+    """Add ``t`` to its scope's library file, replacing a part with the same key. Returns True if one was
+    replaced."""
+    path = _path(t.scope, project, base)
+    parts = _read_parts(path, t.scope)
+    replaced = any(p.key == t.key for p in parts)
+    _write_parts([p for p in parts if p.key != t.key] + [t], path)
+    return replaced
+
+
+def delete_part(t: Template, project: Project | None = None, base: str | None = None) -> bool:
+    if t.scope == "project" and project is None:
+        return False
+    path = _path(t.scope, project, base)
+    parts = _read_parts(path, t.scope)
+    keep = [p for p in parts if p.key != t.key]
+    if len(keep) == len(parts):
+        return False
+    _write_parts(keep, path)
+    return True
 
 
 def by_key(lib: list[Template]) -> dict[str, Template]:
