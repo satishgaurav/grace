@@ -238,6 +238,26 @@ export function ResultsPanel({
                   <Level name="Full capability (all)" level={r.full} mission={r.mission_label} />
                 )}
               </div>
+              {r.redundancy_groups.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {r.redundancy_groups.map((g) => (
+                    <div
+                      key={g.name}
+                      className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-900"
+                      title={g.branches
+                        .map(
+                          (b, i) =>
+                            `Branch ${i + 1}: ${b.join(" → ")} - R ${(g.r_branches[i] * 100).toFixed(2)} %`,
+                        )
+                        .join("\n")}
+                    >
+                      <b>{g.name}</b> {g.k}-of-{g.n} {g.mode} · R({r.mission_label}){" "}
+                      {(g.r_mission * 100).toFixed(2)} % · branches{" "}
+                      {g.r_branches.map((x) => `${(x * 100).toFixed(1)} %`).join(" / ")}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="min-h-0 flex-1 rounded border border-slate-200 bg-white">
                 <DataTable
                   columns={relColumns}

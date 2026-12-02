@@ -25,6 +25,15 @@ export interface Connection {
   share: number;
 }
 
+/** Redundant parallel paths: the group works while ``k`` of its branches work (see reliability.BranchGroup). */
+export interface RedundancyGroup {
+  id: string;
+  name: string;
+  mode: "active" | "standby";
+  k: number;
+  branches: string[][]; // block ids per branch
+}
+
 export interface Project {
   version: number;
   id: string;
@@ -32,6 +41,7 @@ export interface Project {
   system_states: string[];
   blocks: Block[];
   connections: Connection[];
+  redundancy_groups?: RedundancyGroup[];
 }
 
 export interface FieldSpec {
@@ -153,6 +163,18 @@ export interface BlockReliability {
   critical_item: boolean;
   redundant: boolean;
   in_group: boolean;
+  in_branch: string;
+}
+
+export interface GroupResult {
+  name: string;
+  mode: "active" | "standby";
+  k: number;
+  n: number;
+  branches: string[][]; // block names per branch
+  r_mission: number;
+  fit: number;
+  r_branches: number[];
 }
 
 export interface FmecaRow {
@@ -185,6 +207,7 @@ export interface Reliability {
   full: SuccessLevel | null;
   blocks: BlockReliability[];
   fmeca: FmecaRow[];
+  redundancy_groups: GroupResult[];
 }
 
 export interface AnalyzeResponse {

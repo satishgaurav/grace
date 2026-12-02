@@ -1,9 +1,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { fieldLabel, text } from "../format";
-import { PART_REL_KEYS, pushPartReliability, setPorts, updateBlock } from "../project";
+import { PART_REL_KEYS, groupOf, pushPartReliability, setPorts, updateBlock } from "../project";
 import { edgeId, useStore } from "../store";
 import type { Block, Port, Schema } from "../types";
 import { FieldInput, FieldRows } from "./Field";
+import { RedundancyBox } from "./RedundancyBox";
 import { Section } from "./Section";
 import { SelectionSummary } from "./SelectionSummary";
 
@@ -19,6 +20,7 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
       <>
         <SelectionSummary ids={selected} />
         <MultiProps schema={schema} ids={selected} />
+        <RedundancyBox ids={selected} />
         <SelectionSummary ids={selected} part="details" />
       </>
     );
@@ -45,6 +47,8 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
       const next = updateBlock(p, b.id, (x) => ({ ...x, params: { ...x.params, [key]: v } }));
       return PART_REL_KEYS.includes(key) ? pushPartReliability(next, b.id) : next;
     });
+  const select = useStore((s) => s.select);
+  const member = groupOf(project, b.id);
   const peers = project.blocks.filter(
     (o) =>
       o.id !== b.id &&
@@ -120,6 +124,20 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
       )}
       {schema.port_fields[b.kind].length > 0 && <PortsEditor schema={schema} block={b} />}
       <Section title="Reliability">
+        {member && (
+          <p className="mb-1 flex items-center justify-between gap-2 rounded bg-blue-50 px-1.5 py-1 text-[11px] text-blue-900">
+            <span>
+              Branch {member.branch + 1} of <b>{member.group.name}</b> ({member.group.k}-of-
+              {member.group.branches.length} {member.group.mode})
+            </span>
+            <button
+              className="shrink-0 underline"
+              onClick={() => select(member.group.branches.flat())}
+            >
+              Select group
+            </button>
+          </p>
+        )}
         {peers > 0 && !b.params.rel_own && (
           <p className="mb-1 text-[11px] text-slate-500">
             MTBF/FIT data is shared with {peers} other {text(b.params.mpn)} block(s) - edits here

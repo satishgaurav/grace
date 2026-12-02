@@ -1,6 +1,14 @@
 // Pure project edits. Mirrors the rules in powertree/model.py so the server never rejects what the UI built.
 import { text } from "./format";
-import type { Block, Connection, Kind, PartTemplate, Project, Schema } from "./types";
+import type {
+  Block,
+  Connection,
+  Kind,
+  PartTemplate,
+  Project,
+  RedundancyGroup,
+  Schema,
+} from "./types";
 
 export const randomId = (bytes: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
@@ -24,6 +32,7 @@ export function newProject(): Project {
     system_states: [],
     blocks: [],
     connections: [],
+    redundancy_groups: [],
   };
 }
 
@@ -120,12 +129,108 @@ export const sameConn = (
 ) => a.src === b.src && a.src_port === b.src_port && a.dst === b.dst && a.dst_port === b.dst_port;
 
 export function removeBlocks(project: Project, ids: Set<string>): Project {
-  return {
+  return cleanGroups({
     ...project,
     blocks: project.blocks.filter((b) => !ids.has(b.id)),
     connections: project.connections.filter((c) => !ids.has(c.src) && !ids.has(c.dst)),
-  };
+  });
 }
+
+// -- redundancy groups (mirrors Project.add_redundancy_group / clean_redundancy_groups) ---------------------
+export const groupsOf = (p: Project) => p.redundancy_groups ?? [];
+
+/** The group (and branch index) a block belongs to. */
+export function groupOf(p: Project, id: string): { group: RedundancyGroup; branch: number } | null {
+  for (const group of groupsOf(p)) {
+    const branch = group.branches.findIndex((br) => br.includes(id));
+    if (branch >= 0) return { group, branch };
+  }
+  return null;
+}
+
+/** Split a selection into parallel branches: the blocks connected by wires inside the selection form one branch.
+ * Branches come out top to bottom on the canvas. */
+export function splitBranches(p: Project, ids: string[]): string[][] {
+  const inSel = new Set(ids);
+  const parent = new Map(ids.map((id) => [id, id]));
+  const find = (x: string): string => {
+    while (parent.get(x) !== x) x = parent.get(x)!;
+    return x;
+  };
+  for (const c of p.connections)
+    if (inSel.has(c.src) && inSel.has(c.dst)) parent.set(find(c.src), find(c.dst));
+  const by = new Map<string, string[]>();
+  for (const id of ids) by.set(find(id), [...(by.get(find(id)) ?? []), id]);
+  const pos = new Map(p.blocks.map((b) => [b.id, b]));
+  const top = (br: string[]) => Math.min(...br.map((id) => pos.get(id)?.y ?? 0));
+  // order a branch along the power flow (upstream first), then left to right
+  const depth = new Map<string, number>();
+  const depthOf = (id: string, seen = new Set<string>()): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const ups = p.connections
+      .filter((c) => c.dst === id && inSel.has(c.src))
+      .map((c) => depthOf(c.src, seen) + 1);
+    const d = Math.max(0, ...ups);
+    depth.set(id, d);
+    return d;
+  };
+  const order = (a: string, b: string) =>
+    depthOf(a) - depthOf(b) || (pos.get(a)?.x ?? 0) - (pos.get(b)?.x ?? 0);
+  return [...by.values()].map((br) => br.sort(order)).sort((a, b) => top(a) - top(b));
+}
+
+function cleanGroups(p: Project): Project {
+  const known = new Set(p.blocks.map((b) => b.id));
+  const seen = new Set<string>();
+  const groups: RedundancyGroup[] = [];
+  for (const g of groupsOf(p)) {
+    const branches = g.branches
+      .map((br) => br.filter((id) => known.has(id) && !seen.has(id)))
+      .filter((br) => br.length);
+    branches.flat().forEach((id) => seen.add(id));
+    if (branches.length >= 2)
+      groups.push({ ...g, branches, k: Math.min(Math.max(g.k, 1), branches.length) });
+  }
+  return { ...p, redundancy_groups: groups };
+}
+
+export function addGroup(
+  p: Project,
+  branches: string[][],
+  opts: { name: string; k: number; mode: RedundancyGroup["mode"] },
+): Project {
+  const taken = new Set(groupsOf(p).flatMap((g) => g.branches.flat()));
+  if (branches.flat().some((id) => taken.has(id)))
+    throw new Error("a block can be in only one redundancy group");
+  if (branches.filter((b) => b.length).length < 2)
+    throw new Error("a redundancy group needs at least two branches");
+  const g: RedundancyGroup = {
+    id: randomId(4),
+    name: opts.name.trim() || `Redundant group ${groupsOf(p).length + 1}`,
+    mode: opts.mode,
+    k: opts.k,
+    branches,
+  };
+  return cleanGroups({ ...p, redundancy_groups: [...groupsOf(p), g] });
+}
+
+export function updateGroup(
+  p: Project,
+  id: string,
+  patch: Partial<Omit<RedundancyGroup, "id">>,
+): Project {
+  return cleanGroups({
+    ...p,
+    redundancy_groups: groupsOf(p).map((g) => (g.id === id ? { ...g, ...patch } : g)),
+  });
+}
+
+export const removeGroup = (p: Project, id: string): Project => ({
+  ...p,
+  redundancy_groups: groupsOf(p).filter((g) => g.id !== id),
+});
 
 export function updateBlock(project: Project, id: string, fn: (b: Block) => Block): Project {
   return { ...project, blocks: project.blocks.map((b) => (b.id === id ? fn(b) : b)) };

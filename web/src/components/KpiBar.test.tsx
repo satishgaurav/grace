@@ -23,6 +23,7 @@ const data = {
     full: { fit: 3100, mtbf: 322580, r_mission: 0.873 },
     blocks: [],
     fmeca: [],
+    redundancy_groups: [],
   },
 } as AnalyzeResponse;
 

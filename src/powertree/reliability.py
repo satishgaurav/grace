@@ -151,6 +151,7 @@ class BlockReliability:
     lam_eq: float = 0.0  # equivalent constant rate of the whole block, all modes (per hour)
     share: float = 0.0  # fraction of the headline (loss of mission) failure rate
     in_group: bool = False  # part of a cross-block source redundancy group (see SourceGroup)
+    in_branch: str = ""  # name of the redundancy group (parallel branches, see BranchGroup) it belongs to
     severity: int = 2  # ECSS-Q-ST-30 severity category of losing this block (see criticality())
     alpha_loss: float = 1.0  # share of failures that are "loss of output" (what redundancy can mask)
     modes: list[ModeResult] = field(default_factory=list)
@@ -162,7 +163,7 @@ class BlockReliability:
 
     @property
     def single_point(self) -> bool:
-        return not self.redundant and not self.in_group
+        return not self.redundant and not self.in_group and not self.in_branch
 
     @property
     def severity_label(self) -> str:
@@ -266,6 +267,70 @@ class SourceGroup:
         return -math.log(r) / t
 
 
+def at_least_k(rs: list[float], k: int) -> float:
+    """P(at least k of the independent items survive), item i surviving with probability rs[i]."""
+    dist = [1.0]  # dist[j] = P(exactly j survive) among the items so far
+    for r in rs:
+        nxt = [0.0] * (len(dist) + 1)
+        for j, p in enumerate(dist):
+            nxt[j] += p * (1.0 - r)
+            nxt[j + 1] += p * r
+        dist = nxt
+    return sum(dist[k:])
+
+
+@dataclass
+class BranchGroup:
+    """Redundant parallel paths (``Project.redundancy_groups``): the group works while ``k`` of its branches
+    work; a branch works while all its members do. Only loss-of-output failures are masked - propagating modes
+    stay series terms (see _assemble). ``active``: every branch runs (and ages) the whole time; ``standby``:
+    a spare branch is switched in when the running one fails (1 of n only; a larger k is treated as active)."""
+    name: str
+    mode: str  # active | standby
+    k: int
+    branches: list[list[BlockReliability]]
+
+    @property
+    def members(self) -> list[BlockReliability]:
+        return [m for br in self.branches for m in br]
+
+    @staticmethod
+    def _member_r(m: BlockReliability, t: float) -> float:
+        return block_reliability_at(m, t) if m.redundant else math.exp(-m.lam_eq_loss * t)
+
+    def branch_rate(self, br: list[BlockReliability]) -> float:
+        return sum(m.lam_eq_loss for m in br)
+
+    def reliability_at(self, t: float) -> float:
+        if self.mode == "standby" and self.k == 1:
+            lams = [self.branch_rate(br) for br in self.branches]
+            if any(lam <= 0 for lam in lams):
+                return 1.0  # a branch that never fails
+            return hypoexp_survival(lams, t)
+        return at_least_k([math.prod(self._member_r(m, t) for m in br) for br in self.branches], self.k)
+
+    def tail_rate(self) -> float:
+        lams = [self.branch_rate(br) for br in self.branches if self.branch_rate(br) > 0]
+        return min(lams) if lams else 0.0
+
+    def lam_eq_at(self, t: float) -> float:
+        """Mission-equivalent constant rate, for the FIT/share summary only (R(t) above is exact)."""
+        r = self.reliability_at(t)
+        if r <= 0.0 or t <= 0.0:
+            return float("inf")
+        if r >= 1.0:
+            return 0.0
+        return -math.log(r) / t
+
+    def restricted(self, keep) -> "BranchGroup | None":
+        """The group at one success level: only members ``keep`` accepts (a branch with none left never fails
+        at that level). None if no member counts at all."""
+        branches = [[m for m in br if keep(m)] for br in self.branches]
+        if not any(branches):
+            return None
+        return BranchGroup(self.name, self.mode, self.k, branches)
+
+
 @dataclass
 class ReliabilityResult:
     blocks: list[BlockReliability]
@@ -278,8 +343,12 @@ class ReliabilityResult:
     no_major: "ReliabilityResult | None" = None  # severity 1-3 (no major degradation); None if same as another
     full: "ReliabilityResult | None" = None  # every failure mode (nothing fails at all); None if same as headline
     _redundant: list[BlockReliability] = field(default_factory=list, repr=False)
-    _groups: list[SourceGroup] = field(default_factory=list, repr=False)
+    _groups: list = field(default_factory=list, repr=False)  # SourceGroup | BranchGroup
     _lam_series: float = 0.0
+
+    @property
+    def branch_groups(self) -> list[BranchGroup]:
+        return [g for g in self._groups if isinstance(g, BranchGroup)]
 
     @property
     def fit(self) -> float:
@@ -490,15 +559,17 @@ def block_modes(b) -> list[dict]:
     return out
 
 
-def _assemble(rows: list[BlockReliability], groups: list[SourceGroup], mission: float, unit: str,
+def _assemble(rows: list[BlockReliability], groups: list, mission: float, unit: str,
               notes: list[str], max_level: int) -> ReliabilityResult:
     """System figure for one success level: every failure mode with severity <= ``max_level``. Loss-of-output
     modes of redundant blocks / source-group members go through the redundancy math; every other counted mode
     is a series term."""
     counts_loss = lambda r: r.severity <= max_level and r.lam_unit_loss > 0
-    groups = [g for g in groups if any(counts_loss(m) for m in g.members)]
+    groups = [g.restricted(counts_loss) if isinstance(g, BranchGroup) else g for g in groups]
+    groups = [g for g in groups if g is not None and any(counts_loss(m) for m in g.members)]
     grouped = {id(m) for g in groups for m in g.members}
     red_rows = [r for r in rows if r.included and r.redundant and id(r) not in grouped and counts_loss(r)]
+    # (a k-of-n block inside a branch is part of that branch's R(t), so it is in ``grouped`` above)
     masked = {id(r) for r in red_rows} | grouped  # their loss-of-output modes are handled by redundancy
 
     series: dict[int, float] = {}
@@ -597,7 +668,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
 
     # -- source redundancy groups: 2+ connections into one rail/VIN with a non-"single" mode
     by_id = {r.block_id: r for r in rows}
-    groups: list[SourceGroup] = []
+    groups: list = []  # SourceGroup, then BranchGroup
     seen_ports: set[tuple[str, int]] = set()
     for c in project.connections:
         key = (c.dst, c.dst_port)
@@ -620,6 +691,34 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         for m in members:
             m.in_group = True
             m.note = f"{mode.replace('_', ' ')} source for {rail}"
+
+    # -- redundancy groups of parallel branches: only when every member block is in scope
+    for g in getattr(project, "redundancy_groups", []):
+        ids = [b for br in g["branches"] for b in br]
+        if any(b not in by_id for b in ids):
+            if any(b in by_id for b in ids):
+                notes.append(f"{g['name']}: only part of the redundancy group is in scope - its blocks count in series")
+            continue
+        branches = []
+        for br in g["branches"]:
+            members = [by_id[b] for b in br if by_id[b].included and not by_id[b].in_group]
+            skipped = [by_id[b].name for b in br if by_id[b].in_group]
+            if skipped:
+                notes.append(f"{g['name']}: {', '.join(skipped)} already in a supply redundancy group - left out")
+            branches.append(members)
+        if sum(1 for br in branches if br) < 1:
+            continue
+        mode, k = g["mode"], int(g["k"])
+        if mode == "standby" and k > 1:
+            notes.append(f"{g['name']}: standby with {k} of {len(branches)} required is computed as active")
+            mode = "active"
+        bg = BranchGroup(g["name"], mode, k, branches)
+        groups.append(bg)
+        for i, br in enumerate(branches, 1):
+            for m in br:
+                m.in_branch = g["name"]
+                tag = f"branch {i} of {g['name']} ({k}-of-{len(branches)} {mode})"
+                m.note = f"{m.note}; {tag}" if m.note else tag
 
     # -- severity of losing each block, then its failure modes (FMEA) and their end effects
     crit = criticality(project)

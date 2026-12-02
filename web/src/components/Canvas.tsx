@@ -4,6 +4,7 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
+  ViewportPortal,
   useReactFlow,
   type Connection as FlowConnection,
   type Edge,
@@ -14,7 +15,7 @@ import { useCallback, useMemo, useState, type DragEvent } from "react";
 import { num } from "../format";
 import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from "../project";
 import { edgeId, useStore, useView } from "../store";
-import type { Analysis, PartTemplate, Schema } from "../types";
+import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 
 export const PALETTE_MIME = "application/x-powertree-part";
@@ -22,14 +23,85 @@ const nodeTypes = { block: BlockNode };
 
 const parseHandle = (h: string | null | undefined) => Number((h ?? "").split("-")[1] ?? 0);
 
+type Box = { x: number; y: number; w: number; h: number };
+const NO_GROUPS: RedundancyGroup[] = [];
+
+function boxOf(ids: string[], at: (id: string) => Box | null, pad: number): Box | null {
+  const boxes = ids.map(at).filter((b): b is Box => b !== null);
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x)) - pad;
+  const y = Math.min(...boxes.map((b) => b.y)) - pad;
+  return {
+    x,
+    y,
+    w: Math.max(...boxes.map((b) => b.x + b.w)) + pad - x,
+    h: Math.max(...boxes.map((b) => b.y + b.h)) + pad - y,
+  };
+}
+
+/** Outlines of redundancy groups (dashed per branch, solid around the group) drawn in flow coordinates. */
+function GroupOutlines({
+  at,
+  results,
+}: {
+  at: (id: string) => Box | null;
+  results?: GroupResult[];
+}) {
+  // select the stored array itself: a fresh [] per call would re-render forever
+  const groups = useStore((s) => s.project.redundancy_groups) ?? NO_GROUPS;
+  return (
+    <ViewportPortal>
+      {groups.map((g) => {
+        const outer = boxOf(g.branches.flat(), at, 28);
+        if (!outer) return null;
+        const res = results?.find((r) => r.name === g.name);
+        return (
+          <div
+            key={g.id}
+            className="pointer-events-none absolute"
+            style={{
+              transform: `translate(${outer.x}px, ${outer.y}px)`,
+              width: outer.w,
+              height: outer.h,
+            }}
+          >
+            <div className="absolute inset-0 rounded-xl border-2 border-blue-400/70 bg-blue-500/5" />
+            <div className="absolute -top-5 left-2 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-white">
+              {g.name} · {g.k}-of-{g.branches.length} {g.mode}
+              {res && ` · R ${(res.r_mission * 100).toFixed(2)} %`}
+            </div>
+            {g.branches.map((br, i) => {
+              const b = boxOf(br, at, 12);
+              if (!b) return null;
+              return (
+                <div
+                  key={i}
+                  className="absolute rounded-lg border border-dashed border-blue-400"
+                  style={{ left: b.x - outer.x, top: b.y - outer.y, width: b.w, height: b.h }}
+                >
+                  <span className="absolute -top-4 right-1 text-[9px] text-blue-700">
+                    branch {i + 1}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </ViewportPortal>
+  );
+}
+
 export function Canvas({
   analysis,
   schema,
   library,
+  groupResults,
 }: {
   analysis?: Analysis;
   schema?: Schema;
   library?: PartTemplate[];
+  groupResults?: GroupResult[];
 }) {
   const project = useStore((s) => s.project);
   const selected = useStore((s) => s.selected);
@@ -44,6 +116,13 @@ export function Canvas({
   // controlled mode: React Flow shows a node only once its measured size is handed back to it
   const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
 
+  const boxAt = (id: string): Box | null => {
+    const b = project.blocks.find((x) => x.id === id);
+    const m = measured[id];
+    if (!b || !m) return null;
+    const p = dragPos[id] ?? { x: b.x, y: b.y };
+    return { x: p.x, y: p.y, w: m.width, h: m.height };
+  };
   const showMpn = project.settings.show_mpn !== false;
   const ambient = Number(project.settings.ambient_c ?? 25);
   const nodes: BlockNodeType[] = useMemo(
@@ -186,6 +265,7 @@ export function Canvas({
         fitView
       >
         <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
+        <GroupOutlines at={boxAt} results={groupResults} />
         <Controls showInteractive={false} />
         {showMinimap && <MiniMap pannable zoomable nodeStrokeWidth={3} />}
       </ReactFlow>

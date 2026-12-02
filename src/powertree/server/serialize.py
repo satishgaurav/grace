@@ -1,6 +1,7 @@
 """JSON views of the engine's results for the web UI."""
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 
 from ..analysis import AnalysisResult, subset_summary
@@ -63,7 +64,7 @@ def reliability(r: ReliabilityResult) -> dict:
             "block_id": b.block_id, "name": b.name, "kind": b.kind, "included": b.included, "note": b.note,
             "tj": b.tj, "af": b.af, "fit": b.fit, "mtbf": b.mtbf, "share": b.share, "severity": b.severity,
             "severity_label": b.severity_label, "worst_level": b.worst_level, "critical_item": b.critical_item,
-            "redundant": b.redundant, "in_group": b.in_group,
+            "redundant": b.redundant, "in_group": b.in_group, "in_branch": b.in_branch,
         })
     fmeca = [{
         "block_id": m.block_id, "block_name": m.block_name, "mode": m.mode, "share": m.share, "effect": m.effect,
@@ -71,10 +72,17 @@ def reliability(r: ReliabilityResult) -> dict:
         "probability": m.probability, "pn": m.pn, "pn_name": m.pn_name, "sn": m.sn, "cn": m.cn,
         "critical_item": m.critical_item, "propagates": m.propagates, "detection": m.detection, "hits": m.hits,
     } for m in r.fmeca]
+    groups = []
+    for g in r.branch_groups:  # as counted at loss of mission
+        rm = g.reliability_at(r.mission_h)
+        groups.append({"name": g.name, "mode": g.mode, "k": g.k, "n": len(g.branches),
+                       "branches": [[m.name for m in br] for br in g.branches],
+                       "r_mission": rm, "fit": g.lam_eq_at(r.mission_h) / 1e-9,
+                       "r_branches": [math.prod(g._member_r(m, r.mission_h) for m in br) for br in g.branches]})
     return {
         "mission_h": r.mission_h, "mission_label": r.mission_label, "notes": r.notes,
         "loss_of_mission": _level(r, curve=True), "no_major": _level(r.no_major), "full": _level(r.full),
-        "blocks": blocks, "fmeca": fmeca,
+        "blocks": blocks, "fmeca": fmeca, "redundancy_groups": groups,
     }
 
 

@@ -175,6 +175,18 @@ sensor rail degrades the instrument while the PAN section keeps working. Each bl
   (redundant), and ⚠ marks **dependability critical items** - single point with severity 1-3, or any
   severity 1 (ECSS 6.5a). CSV/Excel exports carry the severity, the critical-item flag and all success levels.
 
+**Redundancy groups (parallel paths)**: when whole chains back each other up - e.g. two motor drives
+(load switch -> driver -> motor + encoder), either of which can do the job - select both chains in the web app;
+the right panel shows the branches found from the wiring (blocks wired to each other form one branch). Choose
+how many must work (1 of 2, 2 of 3, ...) and the mode - *active* (all run, and age, the whole time) or *standby*
+(a spare is switched in when the running branch fails) - and *Make redundancy group*. A branch works while all
+its blocks do; the group works while k branches do (active: exact k-of-n over the branches' R(t), different
+branches allowed; standby: the cold-standby formula). Anything outside the group that the branches share (their
+supply) stays in series, and propagating failure modes (shorts) still defeat the redundancy. Members are shown
+as `R` (not single points) and the group as an outline on the canvas with its R(mission); groups are saved in
+the project file (`redundancy_groups`) and computed by the desktop app too, which can't create them yet. A block
+can be in one group only, and a partly selected group counts in series in the section figures.
+
 **FMEA / FMECA and failure propagation (ECSS-Q-ST-30C 6.4.2.2)**: a part doesn't only fail "open". In a
 block's Reliability section, *Failure modes (FMEA)* splits its failure rate over modes (shares from e.g.
 FMD-2016 or the manufacturer), each with an effect and its detection / compensating provisions:

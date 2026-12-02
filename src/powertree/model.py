@@ -327,6 +327,9 @@ class Project:
         self.connections: list[Connection] = []
         self.settings: dict = dict(DEFAULT_SETTINGS)
         self.system_states: list[str] = []  # user-created operating modes, e.g. STANDBY, IMAGING
+        # redundant parallel paths (see reliability.BranchGroup): {id, name, mode: active|standby, k,
+        # branches: [[block id, ...], ...]} - the group works while k of its branches work
+        self.redundancy_groups: list[dict] = []
         self.id: str = uuid.uuid4().hex  # stable identity - names this project's local part library file
         self.id_unsaved = True  # id not yet written to the project file
 
@@ -351,6 +354,44 @@ class Project:
     def remove_block(self, bid: str) -> None:
         self.blocks.pop(bid)
         self.connections = [c for c in self.connections if c.src != bid and c.dst != bid]
+        self.clean_redundancy_groups()
+
+    # -- redundancy groups (parallel branches) -------------------------------
+    def add_redundancy_group(self, branches: list[list[str]], name: str = "", k: int = 1,
+                             mode: str = "active") -> dict:
+        """Group parallel branches (lists of block ids) so the group works while ``k`` of them work."""
+        g = {"id": uuid.uuid4().hex[:8], "name": name.strip() or f"Redundant group {len(self.redundancy_groups) + 1}",
+             "mode": mode, "k": int(k), "branches": [list(b) for b in branches]}
+        taken = {bid for grp in self.redundancy_groups for br in grp["branches"] for bid in br}
+        if any(bid in taken for br in g["branches"] for bid in br):
+            raise ValueError("a block can be in only one redundancy group")
+        self.redundancy_groups.append(g)
+        self.clean_redundancy_groups()
+        if g not in self.redundancy_groups:
+            raise ValueError("a redundancy group needs at least two non-empty branches")
+        return g
+
+    def clean_redundancy_groups(self) -> None:
+        """Keep groups consistent: known blocks only, each block in one branch of one group, at least two
+        non-empty branches, 1 <= k <= number of branches, mode active|standby."""
+        seen: set[str] = set()
+        out = []
+        for g in self.redundancy_groups:
+            branches = []
+            for br in g.get("branches", []):
+                ids = [b for b in br if b in self.blocks and b not in seen]
+                seen.update(ids)
+                if ids:
+                    branches.append(ids)
+            if len(branches) < 2:
+                continue
+            g["branches"] = branches
+            g["k"] = min(max(int(g.get("k", 1)), 1), len(branches))
+            g["mode"] = g.get("mode") if g.get("mode") in ("active", "standby") else "active"
+            g.setdefault("id", uuid.uuid4().hex[:8])
+            g.setdefault("name", "Redundant group")
+            out.append(g)
+        self.redundancy_groups = out
 
     # -- reliability data shared by blocks with the same part number ----------
     def part_peers(self, bid: str) -> list[Block]:
@@ -560,7 +601,8 @@ class Project:
     def to_dict(self) -> dict:
         return {"version": SCHEMA_VERSION, "settings": self.settings, "system_states": self.system_states,
                 "blocks": [b.to_dict() for b in self.blocks.values()],
-                "connections": [c.to_dict() for c in self.connections], "id": self.id}
+                "connections": [c.to_dict() for c in self.connections], "id": self.id,
+                "redundancy_groups": self.redundancy_groups}
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
@@ -575,6 +617,8 @@ class Project:
         for cd in d.get("connections", []):
             p.connect(cd["src"], cd["src_port"], cd["dst"], cd["dst_port"],
                       int(cd.get("priority", 0)), float(cd.get("share", 1.0)))
+        p.redundancy_groups = [dict(g) for g in d.get("redundancy_groups", []) if isinstance(g, dict)]
+        p.clean_redundancy_groups()
         return p
 
     def save(self, path: str) -> None:

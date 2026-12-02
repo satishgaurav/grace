@@ -44,6 +44,7 @@ const metrics: SelectionMetrics = {
     full: null,
     blocks: [],
     fmeca: [],
+    redundancy_groups: [],
   },
   share_of_system_fit: 0.922,
   blocks: [

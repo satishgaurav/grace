@@ -1336,3 +1336,111 @@ def test_api_selection_metrics(api):
     assert out["share_of_system_fit"] == pytest.approx(sub_rel.fit / compute(proj, a).fit)
     assert out["thermal"]["hottest"]["name"] == "FPGA"
     assert [r["name"] for r in out["blocks"]] == ["PMIC", "FPGA"]
+
+
+# ---------------------------------------------- redundancy groups (parallel branches)
+def _two_chains(fit_n=1000.0, fit_s=2000.0, fit_up=100.0):
+    """UP (5 V) -> {SW_N -> MOT_N, SW_S -> MOT_S}: two drive chains on one supply."""
+    p = Project()
+    s = p.add_block("source", "BUS", ports=[{"name": "V", "v": 12.0}])
+    rel = lambda f: {"rel_unit": "FIT", "rel_value": f, "ea": 0.0}
+    up = p.add_block("regulator", "UP", rel(fit_up), [{"name": "5V", "vout": 5.0, "mode": "switching", "eta": 0.9}])
+    sw = {k: p.add_block("switch", f"SW_{k}", rel(f / 2)) for k, f in (("N", fit_n), ("S", fit_s))}
+    mot = {k: p.add_block("load", f"MOT_{k}", rel(f / 2), [{"name": "VIN", "vnom": 5.0, "tol": 10, "typ": 0.1, "max": 0.1}])
+           for k, f in (("N", fit_n), ("S", fit_s))}
+    p.connect(s.id, 0, up.id, 0)
+    for k in ("N", "S"):
+        p.connect(up.id, 0, sw[k].id, 0)
+        p.connect(sw[k].id, 0, mot[k].id, 0)
+    return p, up, sw, mot
+
+
+def test_one_of_two_active_branches_with_a_shared_supply():
+    p, up, sw, mot = _two_chains()
+    t = 8760.0
+    series = compute(p, analyze(p))
+    assert series.r_mission == pytest.approx(math.exp(-(100 + 1000 + 2000) * 1e-9 * t))
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], "Motor drive")
+    rel = compute(p, analyze(p))
+    rn, rs, rup = (math.exp(-f * 1e-9 * t) for f in (1000, 2000, 100))
+    assert rel.r_mission == pytest.approx(rup * (1 - (1 - rn) * (1 - rs)))  # UP stays in series
+    rows = {b.name: b for b in rel.blocks}
+    assert rows["MOT_N"].severity_label == "2R" and not rows["MOT_N"].single_point
+    assert rows["UP"].severity_label == "2SP" and rows["UP"].critical_item  # the common supply stays a SPOF
+    assert "branch 1 of Motor drive (1-of-2 active)" in rows["SW_N"].note
+    assert rel.branch_groups[0].k == 1 and len(rel.branch_groups[0].branches) == 2
+    assert sum(b.share for b in rel.blocks) == pytest.approx(1.0)
+
+
+def test_mtbf_of_two_identical_active_branches_is_one_and_a_half_times_one():
+    p, up, sw, mot = _two_chains(fit_n=1000.0, fit_s=1000.0, fit_up=0.0)
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]])
+    lam = 1000e-9
+    assert compute(p, analyze(p)).mtbf == pytest.approx(1.5 / lam, rel=1e-3)
+
+
+def test_standby_branches_use_the_standby_formula():
+    p, up, sw, mot = _two_chains(fit_up=0.0)
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], mode="standby")
+    t = 8760.0
+    assert compute(p, analyze(p)).r_mission == pytest.approx(hypoexp_survival([1000e-9, 2000e-9], t))
+
+
+def test_two_of_three_branches_matches_k_of_n():
+    from powertree.reliability import at_least_k
+    assert at_least_k([0.9, 0.9, 0.9], 2) == pytest.approx(k_of_n_reliability(0.9, 3, 2))
+    assert at_least_k([0.9, 0.8], 1) == pytest.approx(1 - 0.1 * 0.2)
+    assert at_least_k([0.9, 0.8], 2) == pytest.approx(0.72)
+
+
+def test_a_short_inside_a_branch_still_defeats_the_redundancy():
+    p, up, sw, mot = _two_chains(fit_up=0.0)
+    mot["N"].params["failure_modes"] = [{"mode": "Winding short", "share": 0.1, "effect": "short on input rail"}]
+    sw["N"].params["contains_faults"] = False  # passes the short to the shared 5 V rail
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]])
+    t = 8760.0
+    lam_short = 0.1 * 500e-9
+    rn = math.exp(-(1000e-9 - lam_short) * t)
+    rs = math.exp(-2000e-9 * t)
+    assert compute(p, analyze(p)).r_mission == pytest.approx((1 - (1 - rn) * (1 - rs)) * math.exp(-lam_short * t))
+
+
+def test_partly_selected_group_falls_back_to_series():
+    p, up, sw, mot = _two_chains()
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], "Motor drive")
+    sub = compute(p, analyze(p), block_ids={sw["N"].id, mot["N"].id})
+    assert sub.fit == pytest.approx(1000.0) and not sub.branch_groups
+    assert any("only part of the redundancy group" in n for n in sub.notes)
+    whole = compute(p, analyze(p), block_ids={b for br in p.redundancy_groups[0]["branches"] for b in br})
+    assert whole.branch_groups and whole.r_mission > sub.r_mission * math.exp(-2000e-9 * 8760)
+
+
+def test_redundancy_groups_are_saved_and_kept_consistent(tmp_path):
+    p, up, sw, mot = _two_chains()
+    g = p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], "Motor drive", k=5)
+    assert g["k"] == 2  # clamped to the number of branches
+    with pytest.raises(ValueError, match="only one redundancy group"):
+        p.add_redundancy_group([[sw["N"].id], [up.id]])
+    f = tmp_path / "p.json"
+    p.save(str(f))
+    q = Project.load(str(f))
+    assert q.redundancy_groups == p.redundancy_groups
+    q.remove_block(mot["N"].id)
+    assert q.redundancy_groups[0]["branches"][0] == [sw["N"].id]
+    q.remove_block(sw["N"].id)  # a branch emptied - one branch left is no longer a group
+    assert q.redundancy_groups == []
+
+
+
+def test_api_reports_redundancy_groups(api):
+    p, up, sw, mot = _two_chains()
+    p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], "Motor drive")
+    out = api.post("/api/analyze", json=p.to_dict()).json()["reliability"]
+    (g,) = out["redundancy_groups"]
+    t = 8760.0
+    rn, rs = math.exp(-1000e-9 * t), math.exp(-2000e-9 * t)
+    assert (g["name"], g["mode"], g["k"], g["n"]) == ("Motor drive", "active", 1, 2)
+    assert g["branches"] == [["SW_N", "MOT_N"], ["SW_S", "MOT_S"]]
+    assert g["r_mission"] == pytest.approx(1 - (1 - rn) * (1 - rs))
+    assert g["r_branches"] == pytest.approx([rn, rs])
+    assert {b["name"]: b["in_branch"] for b in out["blocks"]}["MOT_S"] == "Motor drive"

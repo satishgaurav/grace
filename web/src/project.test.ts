@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
+  addGroup,
   blockFromTemplate,
+  groupOf,
+  removeBlocks,
+  splitBranches,
+  updateGroup,
   connect,
   connectError,
   nIn,
@@ -178,5 +183,62 @@ describe("view toggles", () => {
     });
     toggle("palette");
     expect(useView.getState().shown.palette).toBe(true);
+  });
+});
+
+describe("redundancy groups", () => {
+  // two chains on one supply: SW1 -> M1 (top) and SW2 -> M2 (below)
+  function chains(): Project {
+    const at = (b: Block, y: number) => ({ ...b, y });
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("UP", "regulator"),
+        at(block("SW2", "switch"), 300),
+        at(block("M2", "load", [{ name: "VIN", redundancy: "single" }]), 300),
+        at(block("SW1", "switch"), 0),
+        at(block("M1", "load", [{ name: "VIN", redundancy: "single" }]), 0),
+      ],
+    };
+    return ["SW1", "SW2"].reduce(
+      (q, sw, i) =>
+        connect(connect(q, { src: "UP", src_port: 0, dst: sw, dst_port: 0 }), {
+          src: sw,
+          src_port: 0,
+          dst: `M${i + 1}`,
+          dst_port: 0,
+        }),
+      p,
+    );
+  }
+
+  it("splits a selection into branches by its wiring, top to bottom", () => {
+    expect(splitBranches(chains(), ["M2", "SW1", "SW2", "M1"])).toEqual([
+      ["SW1", "M1"],
+      ["SW2", "M2"],
+    ]);
+    // with the shared supply selected too, everything is connected: one branch, not a group
+    expect(splitBranches(chains(), ["UP", "SW1", "M1", "SW2", "M2"])).toHaveLength(1);
+  });
+
+  it("creates a group, keeps each block in one group, and follows deletions", () => {
+    let p = addGroup(
+      chains(),
+      [
+        ["SW1", "M1"],
+        ["SW2", "M2"],
+      ],
+      { name: "Drive", k: 1, mode: "active" },
+    );
+    expect(groupOf(p, "M2")).toMatchObject({ branch: 1, group: { name: "Drive", k: 1 } });
+    expect(() => addGroup(p, [["M1"], ["UP"]], { name: "", k: 1, mode: "active" })).toThrow(
+      /only one/,
+    );
+    p = updateGroup(p, p.redundancy_groups![0].id, { k: 9 });
+    expect(p.redundancy_groups![0].k).toBe(2); // clamped to the branch count
+    p = removeBlocks(p, new Set(["M1"]));
+    expect(p.redundancy_groups![0].branches).toEqual([["SW1"], ["SW2", "M2"]]);
+    p = removeBlocks(p, new Set(["SW1"]));
+    expect(p.redundancy_groups).toEqual([]); // one branch left is no longer a group
   });
 });

@@ -104,6 +104,7 @@ export default function App() {
                 analysis={analysis.data?.analysis}
                 schema={schema.data}
                 library={library.data}
+                groupResults={analysis.data?.reliability.redundancy_groups}
               />
             </div>
             {shown.results && (
