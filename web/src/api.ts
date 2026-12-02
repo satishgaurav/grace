@@ -41,6 +41,20 @@ const json = (body: unknown): RequestInit => ({
 
 export const api = {
   schema: () => request<Schema>("/api/schema"),
+  about: () =>
+    request<{
+      version: string;
+      license: string;
+      python: string;
+      packages: {
+        name: string;
+        version: string;
+        license: string;
+        url: string;
+        summary: string;
+        used_for: string;
+      }[];
+    }>("/api/about"),
   example: () => request<Project>("/api/example"),
   analyze: (project: Project, signal?: AbortSignal) =>
     request<AnalyzeResponse>("/api/analyze", { ...json(project), signal }),

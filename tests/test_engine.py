@@ -1444,3 +1444,14 @@ def test_api_reports_redundancy_groups(api):
     assert g["r_mission"] == pytest.approx(1 - (1 - rn) * (1 - rs))
     assert g["r_branches"] == pytest.approx([rn, rs])
     assert {b["name"]: b["in_branch"] for b in out["blocks"]}["MOT_S"] == "Motor drive"
+
+
+
+def test_api_about_lists_the_python_packages_with_licences(api):
+    out = api.get("/api/about").json()
+    assert out["version"] == "0.1.0" and out["license"] == "MIT" and out["python"].count(".") == 2
+    by = {p["name"].lower(): p for p in out["packages"]}
+    assert {"fastapi", "anthropic", "openpyxl"} <= set(by)
+    assert by["fastapi"]["license"] == "MIT" and by["fastapi"]["url"].startswith("https://")
+    assert by["fastapi"]["used_for"] == "web server" and by["anthropic"]["used_for"] == "engine / desktop"
+    assert all(p["version"] for p in out["packages"])

@@ -20,8 +20,8 @@
       "id": "421b80f9",
       "kind": "regulator",
       "name": "MAIN DC DC",
-      "x": -1329.9533981586853,
-      "y": -616.9830650542449,
+      "x": -1420,
+      "y": -620,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -34,7 +34,7 @@
         "vin_min": 16,
         "vin_max": 50,
         "imax": 20,
-        "vin_redundancy": "cold_standby",
+        "vin_redundancy": "hot_shared",
         "theta_ja": 12,
         "tj_max": 125,
         "in_rel": true,
@@ -79,7 +79,7 @@
         "mpn": "",
         "datasheet_url": "",
         "quantity": 1,
-        "theta_ja": 12,
+        "theta_ja": 2,
         "tj_max": 100,
         "in_rel": true,
         "rel_unit": "FIT",
@@ -451,8 +451,8 @@
       "id": "e30f20f5",
       "kind": "regulator",
       "name": "VDD_TX",
-      "x": 1781.222291648437,
-      "y": -1119.3943486926325,
+      "x": 1800,
+      "y": -1160,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -547,8 +547,8 @@
       "id": "89925d4c",
       "kind": "regulator",
       "name": "VDD_PIX",
-      "x": 1789.3651102154158,
-      "y": -541.9553131291332,
+      "x": 1780,
+      "y": -540,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -595,8 +595,8 @@
       "id": "d0ad0709",
       "kind": "regulator",
       "name": "VDD_IO_3V3",
-      "x": 1787.9518972367734,
-      "y": -664.008079598338,
+      "x": 1780,
+      "y": -660,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -643,8 +643,8 @@
       "id": "0d2ae004",
       "kind": "regulator",
       "name": "VDDQ_1V8",
-      "x": 1787.6741389287404,
-      "y": -782.5478786533535,
+      "x": 1780,
+      "y": -780,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -691,8 +691,8 @@
       "id": "62cdd5bd",
       "kind": "regulator",
       "name": "VDDA_3V3",
-      "x": 1794.7201658241715,
-      "y": -423.9612523321946,
+      "x": 1780,
+      "y": -420,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -979,12 +979,13 @@
       "id": "dc5e21a3",
       "kind": "switch",
       "name": "LOAD_SW_STP_1",
-      "x": 40,
-      "y": -1640,
+      "x": 20,
+      "y": -1780,
       "scale": 1,
       "state_overrides": {
-        "DATA TRANSFER": "off",
-        "FOCUS CALIBRATION": "on"
+        "FOCUS CALIBRATION": "on",
+        "IMGAING": "off",
+        "DATA TRANSFER": "off"
       },
       "params": {
         "state": "on",
@@ -1006,7 +1007,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1016,8 +1017,8 @@
       "id": "083efec0",
       "kind": "regulator",
       "name": "Driver",
-      "x": 552.8886477355973,
-      "y": -1640.2299084461035,
+      "x": 533,
+      "y": -1780,
       "scale": 1,
       "state_overrides": {
         "DATA TRANSFER": "off",
@@ -1044,7 +1045,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1065,8 +1066,8 @@
       "id": "87119c8e",
       "kind": "load",
       "name": "Motor N",
-      "x": 1044.0081221800297,
-      "y": -1637.0692561252501,
+      "x": 1020,
+      "y": -1780,
       "scale": 1,
       "state_overrides": {
         "DATA TRANSFER": "off",
@@ -1088,7 +1089,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1119,7 +1120,7 @@
         "DATA TRANSFER": "off"
       },
       "params": {
-        "state": "idle",
+        "state": "on",
         "manufacturer": "",
         "mpn": "",
         "datasheet_url": "",
@@ -1133,7 +1134,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1155,8 +1156,8 @@
       "id": "aa7e2a90",
       "kind": "load",
       "name": "Encoder N",
-      "x": 1042.149780849326,
-      "y": -1741.962349569378,
+      "x": 1020,
+      "y": -1920,
       "scale": 1,
       "state_overrides": {
         "DATA TRANSFER": "off",
@@ -1178,7 +1179,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1200,8 +1201,8 @@
       "id": "cc1c3074",
       "kind": "load",
       "name": "Encoder S",
-      "x": 1039.866375098982,
-      "y": -1369.6919326228888,
+      "x": 1040,
+      "y": -1360,
       "scale": 1,
       "state_overrides": {
         "DATA TRANSFER": "off",
@@ -1223,7 +1224,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -1245,8 +1246,8 @@
       "id": "672e3adb",
       "kind": "regulator",
       "name": "1V2_RAIL",
-      "x": -921.0685080691643,
-      "y": -53.958757127142775,
+      "x": -920,
+      "y": 80,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -1258,7 +1259,7 @@
         "iq_idle": 0,
         "vin_min": 4.5,
         "vin_max": 24,
-        "imax": 3,
+        "imax": 18,
         "vin_redundancy": "single",
         "theta_ja": 40,
         "tj_max": 125,
@@ -1281,7 +1282,7 @@
           "mode": "switching",
           "eta": 0.92,
           "dropout": 0,
-          "imax": 3,
+          "imax": 18,
           "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
         }
       ]
@@ -1290,8 +1291,8 @@
       "id": "db3d14b7",
       "kind": "regulator",
       "name": "3V0_RAIL",
-      "x": -921.8586986559784,
-      "y": 62.25990248996911,
+      "x": -921,
+      "y": 196,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -1335,8 +1336,8 @@
       "id": "3f48aa0e",
       "kind": "regulator",
       "name": "1V8_RAIL",
-      "x": -924.8218485809448,
-      "y": -186.31641411672655,
+      "x": -924,
+      "y": -52,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -1380,8 +1381,8 @@
       "id": "892c067c",
       "kind": "regulator",
       "name": "0V85_RAIL",
-      "x": -919.2599245148627,
-      "y": -419.09425043946635,
+      "x": -920,
+      "y": -460,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -1393,52 +1394,7 @@
         "iq_idle": 0,
         "vin_min": 4.5,
         "vin_max": 24,
-        "imax": 3,
-        "vin_redundancy": "single",
-        "theta_ja": 40,
-        "tj_max": 87,
-        "in_rel": true,
-        "rel_unit": "FIT",
-        "rel_value": 0.1,
-        "rel_source": "",
-        "t_ref": 55,
-        "ea": 0.7,
-        "rel_own": false,
-        "severity": "auto",
-        "rel_n": 1,
-        "rel_k": 1
-      },
-      "ports": [
-        {
-          "name": "VOUT",
-          "group": "",
-          "vout": 0.85,
-          "mode": "switching",
-          "eta": 0.92,
-          "dropout": 0,
-          "imax": 3,
-          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
-        }
-      ]
-    },
-    {
-      "id": "17c4f124",
-      "kind": "regulator",
-      "name": "0V85_RAIL_2",
-      "x": -917.2738208883812,
-      "y": -317.49148636568384,
-      "scale": 1,
-      "state_overrides": {},
-      "params": {
-        "state": "on",
-        "manufacturer": "",
-        "mpn": "TPS7H4003",
-        "datasheet_url": "",
-        "iq": 0.0001,
-        "iq_idle": 0,
-        "vin_min": 4.5,
-        "vin_max": 24,
-        "imax": 3,
+        "imax": 18,
         "vin_redundancy": "single",
         "theta_ja": 40,
         "tj_max": 125,
@@ -1461,7 +1417,52 @@
           "mode": "switching",
           "eta": 0.92,
           "dropout": 0,
-          "imax": 3,
+          "imax": 18,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "17c4f124",
+      "kind": "regulator",
+      "name": "0V85_RAIL_2",
+      "x": -920,
+      "y": -300,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "manufacturer": "",
+        "mpn": "TPS7H4003",
+        "datasheet_url": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 18,
+        "vin_redundancy": "single",
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 0.1,
+        "rel_source": "",
+        "t_ref": 55,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "1 Catastrophic - failure propagation",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 18,
           "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
         }
       ]
@@ -1902,8 +1903,8 @@
       "id": "927b1ad7",
       "kind": "regulator",
       "name": "VDD_SEL_MS",
-      "x": 1808.3765188227699,
-      "y": 392.90812691470785,
+      "x": 1800,
+      "y": 380,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -1950,8 +1951,8 @@
       "id": "d5c76320",
       "kind": "regulator",
       "name": "VDDD",
-      "x": 1783.187600704974,
-      "y": -1004.8989773151937,
+      "x": 1780,
+      "y": -1020,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -1998,8 +1999,8 @@
       "id": "465c7c5c",
       "kind": "regulator",
       "name": "VDDA_1V8",
-      "x": 1787.1924043855886,
-      "y": -901.1917543864504,
+      "x": 1780,
+      "y": -900,
       "scale": 1,
       "state_overrides": {
         "FOCUS CALIBRATION": "on",
@@ -2322,7 +2323,7 @@
       "id": "8c5d53f0",
       "kind": "source",
       "name": "28V_BUS",
-      "x": -2100,
+      "x": -2300,
       "y": -620,
       "scale": 1,
       "state_overrides": {},
@@ -2386,7 +2387,7 @@
         {
           "name": "VIN",
           "group": "",
-          "vnom": 5,
+          "vnom": 0.85,
           "tol": 10,
           "model": "power",
           "typ": 15.609,
@@ -2400,8 +2401,8 @@
       "id": "a30622ff",
       "kind": "switch",
       "name": "EMI FILTER",
-      "x": -1742.1246230249178,
-      "y": -616.6042811322735,
+      "x": -1840,
+      "y": -620,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -2414,7 +2415,7 @@
         "iq": 0.000001,
         "iq_idle": 0,
         "imax": 19,
-        "vin_redundancy": "single",
+        "vin_redundancy": "hot_shared",
         "theta_ja": 80,
         "tj_max": 125,
         "in_rel": true,
@@ -2526,8 +2527,8 @@
       "id": "c3ac2f1a",
       "kind": "load",
       "name": "LOAD_2",
-      "x": -546.6349323091983,
-      "y": -186.32898104030838,
+      "x": -546,
+      "y": -52,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -2536,7 +2537,7 @@
         "mpn": "",
         "datasheet_url": "",
         "quantity": 1,
-        "theta_ja": 30,
+        "theta_ja": 0.9,
         "tj_max": 125,
         "in_rel": true,
         "rel_unit": "FIT",
@@ -2553,7 +2554,7 @@
         {
           "name": "VIN",
           "group": "",
-          "vnom": 5,
+          "vnom": 1.8,
           "tol": 10,
           "model": "power",
           "typ": 1.824,
@@ -2567,8 +2568,8 @@
       "id": "4c987302",
       "kind": "load",
       "name": "LOAD_2_2",
-      "x": -550.7100100470086,
-      "y": -55.11834309092943,
+      "x": -550,
+      "y": 79,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -2577,7 +2578,7 @@
         "mpn": "",
         "datasheet_url": "",
         "quantity": 1,
-        "theta_ja": 30,
+        "theta_ja": 0.9,
         "tj_max": 125,
         "in_rel": true,
         "rel_unit": "FIT",
@@ -2594,7 +2595,7 @@
         {
           "name": "VIN",
           "group": "",
-          "vnom": 5,
+          "vnom": 1.2,
           "tol": 10,
           "model": "power",
           "typ": 5.18,
@@ -2608,8 +2609,8 @@
       "id": "f0e1b473",
       "kind": "load",
       "name": "LOAD_2_2_2",
-      "x": -548.2527242378881,
-      "y": 61.61957826384946,
+      "x": -547,
+      "y": 196,
       "scale": 1,
       "state_overrides": {},
       "params": {
@@ -2618,7 +2619,7 @@
         "mpn": "",
         "datasheet_url": "",
         "quantity": 1,
-        "theta_ja": 30,
+        "theta_ja": 0.9,
         "tj_max": 125,
         "in_rel": true,
         "rel_unit": "FIT",
@@ -2635,7 +2636,7 @@
         {
           "name": "VIN",
           "group": "",
-          "vnom": 5,
+          "vnom": 3,
           "tol": 10,
           "model": "power",
           "typ": 1.926,
@@ -2677,7 +2678,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -2703,7 +2704,8 @@
       "scale": 1,
       "state_overrides": {
         "DATA TRANSFER": "off",
-        "FOCUS CALIBRATION": "on"
+        "FOCUS CALIBRATION": "on",
+        "IMGAING": "off"
       },
       "params": {
         "state": "on",
@@ -2725,7 +2727,7 @@
         "t_ref": 25,
         "ea": 0.7,
         "rel_own": false,
-        "severity": "auto",
+        "severity": "3 Major - major mission degradation",
         "rel_n": 1,
         "rel_k": 1
       },
@@ -3398,5 +3400,41 @@
       "share": 1
     }
   ],
-  "id": "e2b391ee61134ba6883042e77ea7d406"
+  "id": "e2b391ee61134ba6883042e77ea7d406",
+  "redundancy_groups": [
+    {
+      "id": "f35115ba",
+      "name": "Focuser Driver",
+      "mode": "standby",
+      "k": 1,
+      "branches": [
+        [
+          "dc5e21a3",
+          "083efec0",
+          "aa7e2a90",
+          "87119c8e"
+        ],
+        [
+          "730892aa",
+          "c35191eb",
+          "cc1c3074",
+          "2c4dbb30"
+        ]
+      ]
+    },
+    {
+      "id": "563a56f0",
+      "name": "FPGA Core Supply",
+      "mode": "active",
+      "k": 2,
+      "branches": [
+        [
+          "892c067c"
+        ],
+        [
+          "17c4f124"
+        ]
+      ]
+    }
+  ]
 }

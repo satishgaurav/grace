@@ -1,6 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { packages as webPackages } from "virtual:open-source";
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
@@ -381,6 +383,160 @@ export function PartLookupDialog({
             ? `${rows.filter((r) => r.result?.ok).length} of ${rows.length} found · estimated cost $${cost.toFixed(2)}`
             : "")}
       </p>
+    </Modal>
+  );
+}
+
+const REPO = "https://github.com/satishgaurav/powertree";
+
+function PackageTable({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: { name: string; version: string; license: string; url: string; note?: string }[];
+}) {
+  return (
+    <section className="mb-3">
+      <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+        {title} ({rows.length})
+      </h3>
+      <table className="w-full text-left text-xs">
+        <thead className="text-slate-500">
+          <tr>
+            <th className="font-normal">Package</th>
+            <th className="font-normal">Version</th>
+            <th className="font-normal">Licence</th>
+            <th className="font-normal">Project</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name} className="border-t border-slate-100">
+              <td className="py-0.5 pr-2" title={r.note}>
+                {r.name}
+              </td>
+              <td className="pr-2 tabular-nums">{r.version}</td>
+              <td className="pr-2">{r.license || "–"}</td>
+              <td className="max-w-64 truncate">
+                {r.url ? (
+                  <a
+                    className="text-blue-700 underline"
+                    href={r.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {r.url.replace(/^https?:\/\//, "")}
+                  </a>
+                ) : (
+                  "–"
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export function AboutDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const server = useQuery({ queryKey: ["about"], queryFn: api.about, staleTime: Infinity });
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="About PowerTree" wide>
+      <div className="mb-3 flex items-start gap-3">
+        <img src="/favicon.svg" alt="" className="h-10 w-10" />
+        <div>
+          <p className="text-sm font-semibold">
+            PowerTree {__APP_VERSION__}
+            <span className="ml-2 font-normal text-slate-600">
+              ·{" "}
+              <a
+                className="text-blue-700 underline"
+                href={`${REPO}/blob/main/LICENSE`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {server.data?.license || "MIT"} licence
+              </a>
+            </span>
+          </p>
+          <p className="text-slate-600">
+            Power-tree, heat and reliability (MTBF, ECSS-Q-ST-30 severity, FMEA / FMECA) analysis
+            for electronics.
+          </p>
+          <p className="text-slate-600">
+            Server{" "}
+            {server.data
+              ? `${server.data.version} · Python ${server.data.python}`
+              : server.isError
+                ? "not reachable"
+                : "…"}{" "}
+            ·{" "}
+            <a className="text-blue-700 underline" href={REPO} target="_blank" rel="noreferrer">
+              source code
+            </a>
+          </p>
+        </div>
+      </div>
+      <p className="mb-3 text-slate-600">
+        PowerTree is built on these open-source projects - thank you to their authors and
+        maintainers.
+      </p>
+      <PackageTable
+        title="Web app"
+        rows={webPackages.filter((p) => p.role === "app").sort(byName)}
+      />
+      <PackageTable
+        title="Build & test tools"
+        rows={webPackages.filter((p) => p.role === "build").sort(byName)}
+      />
+      {server.data && (
+        <PackageTable
+          title="Server and engine (Python)"
+          rows={server.data.packages.map((p) => ({
+            ...p,
+            note: `${p.summary} - used by the ${p.used_for}`,
+          }))}
+        />
+      )}
+      <section className="text-slate-600">
+        <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+          Standards and services
+        </h3>
+        <ul className="list-disc space-y-0.5 pl-5">
+          <li>
+            Reliability model follows ECSS-Q-ST-30C Rev.1 (dependability) and ECSS-Q-ST-30-02 (FMEA
+            / FMECA) -{" "}
+            <a
+              className="text-blue-700 underline"
+              href="https://ecss.nl"
+              target="_blank"
+              rel="noreferrer"
+            >
+              ecss.nl
+            </a>
+          </li>
+          <li>
+            Online part lookup uses Claude via the Anthropic API (optional, on the server) -{" "}
+            <a
+              className="text-blue-700 underline"
+              href="https://www.anthropic.com"
+              target="_blank"
+              rel="noreferrer"
+            >
+              anthropic.com
+            </a>
+          </li>
+        </ul>
+      </section>
     </Modal>
   );
 }

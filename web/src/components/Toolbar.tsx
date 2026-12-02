@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   BookmarkPlus,
   Cpu,
+  Info,
   Map as MapIcon,
   Moon,
   Sun,
@@ -94,11 +95,13 @@ function ViewToggles() {
 export function Toolbar({
   onImportKicad,
   onLookup,
+  onAbout,
   canvasLeft,
   summary,
 }: {
   onImportKicad: () => void;
   onLookup: () => void;
+  onAbout: () => void;
   /** x of the canvas's left edge: the settings row lines up with it */
   canvasLeft: number;
   /** always-visible headline numbers (total power, reliability), shown at the end of the settings row */
@@ -253,6 +256,12 @@ export function Toolbar({
       />
       <span className="mx-1 h-5 w-px bg-slate-300" />
       <ViewToggles />
+      <ToolButton
+        icon={<Info size={14} />}
+        label="About"
+        title="About PowerTree - version and open-source software"
+        onClick={onAbout}
+      />
       <div
         className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
         style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding

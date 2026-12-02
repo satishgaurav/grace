@@ -7,6 +7,8 @@ name = "powertree"
 version = "0.1.0"
 description = "Power-tree estimation and MTBF reliability for electronics architectures"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "PySide6>=6.5",

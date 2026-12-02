@@ -72,6 +72,10 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
     def health() -> dict:
         return {"ok": True, "version": __version__, "lookup": lookup_enabled}
 
+    @app.get("/api/about")
+    def about() -> dict:
+        return serialize.about()
+
     @app.get("/api/schema")
     def schema() -> dict:
         return serialize.schema()

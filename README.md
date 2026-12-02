@@ -28,6 +28,16 @@ uv run powertree-web --reload          # API on http://127.0.0.1:8765
 cd web && vp install && vp dev         # UI with hot reload; /api is proxied to the server
 ```
 
+**About** (toolbar, web app): PowerTree's version, the server's version and Python, a link to the source, and
+every open-source package used - web app, build/test tools (incl. what Vite+ bundles) and the Python server and
+engine - with its version, licence and project link. The lists are read from the installed packages (npm ones
+when the UI is built, Python ones by `/api/about`), so they stay current.
+
+**Keyboard (web app)**: Cmd/Ctrl+C / X / V copy, cut and paste the selected blocks with the wires between them
+(pasted copies get new names, are offset and selected; a fully copied redundancy group is grouped again),
+Cmd/Ctrl+D duplicates, Cmd/Ctrl+Z / Shift+Z undo / redo, Cmd/Ctrl+S / Shift+S save / save as, Delete removes.
+In text fields these keys keep their normal text behaviour.
+
 **Section metrics**: select several blocks (drag a box on the canvas, or Shift/Cmd-click) and the right panel
 shows that section on its own - power in (and its share of the system's input), power passed on and used by
 loads inside, heat and its share of system heat, section efficiency, Iq loss, the hottest block and the smallest
@@ -277,3 +287,8 @@ min/max` and headroom across the whole unregulated range.
   replacing it. State, system-state overrides, position and wiring aren't saved with a part. Placed blocks
   are copies, so editing or deleting a library part never changes blocks already in a project.
 * The GUI was written for PySide6 >= 6.5 (PyQt6 also imports through `gui/qt.py`) and has not yet been run.
+
+## Licence
+
+MIT - see [LICENSE](LICENSE). The open-source packages PowerTree uses keep their own licences; the web
+app's About dialog lists each one with its version, licence and project link.

@@ -141,3 +141,57 @@ def selection(project, a: AnalysisResult, system_rel: ReliabilityResult, block_i
         "share_of_system_fit": rel.fit / sys_fit if sys_fit > 0 else None,
         "blocks": rows,
     }
+
+
+def _license(meta) -> str:
+    """A package's licence as its metadata states it: SPDX expression, else a short single-line License field,
+    else the trove classifier (a License field holding the whole licence text is skipped)."""
+    if meta.get("License-Expression"):
+        return meta["License-Expression"]
+    lic = (meta.get("License") or "").strip()
+    if lic and len(lic) <= 80 and "\n" not in lic:
+        return lic
+    for c in meta.get_all("Classifier") or []:
+        if c.startswith("License :: ") and c.count("::") >= 2:
+            return c.split("::")[-1].strip()
+    return ""
+
+
+def _homepage(meta) -> str:
+    urls = {}
+    for entry in meta.get_all("Project-URL") or []:
+        label, _, url = entry.partition(",")
+        urls[label.strip().lower()] = url.strip()
+    for label in ("homepage", "home", "repository", "source", "source code", "documentation"):
+        if urls.get(label):
+            return urls[label]
+    return next(iter(urls.values()), "") or (meta.get("Home-page") or "")
+
+
+def about() -> dict:
+    """PowerTree's version and the open-source Python packages it uses directly (as installed here)."""
+    import importlib.metadata as md
+    import platform
+    import re as _re
+    from .. import __version__
+    packages = []
+    try:
+        reqs = md.requires("powertree") or []
+    except md.PackageNotFoundError:
+        reqs = []
+    for req in reqs:
+        name = _re.match(r"[A-Za-z0-9_.\-]+", req).group(0)
+        extra = _re.search(r"extra == '([^']+)'", req)
+        try:
+            meta = md.metadata(name)
+        except md.PackageNotFoundError:
+            continue  # optional and not installed here (e.g. the desktop's Qt on a server)
+        packages.append({"name": meta["Name"], "version": meta["Version"], "license": _license(meta),
+                         "url": _homepage(meta), "summary": meta.get("Summary") or "",
+                         "used_for": "web server" if extra and extra.group(1) == "web" else "engine / desktop"})
+    try:
+        own_license = _license(md.metadata("powertree"))
+    except md.PackageNotFoundError:
+        own_license = ""
+    return {"version": __version__, "license": own_license, "python": platform.python_version(),
+            "packages": sorted(packages, key=lambda p: p["name"].lower())}

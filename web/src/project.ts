@@ -279,3 +279,68 @@ export const kindLabel: Record<Kind, string> = {
   switch: "Switch",
   load: "Load",
 };
+
+// -- copy / paste ---------------------------------------------------------------------------------------
+export interface Clip {
+  blocks: Block[];
+  connections: Connection[];
+  groups: RedundancyGroup[]; // groups wholly inside the copied blocks
+}
+
+/** Snapshot of the selected blocks, the wires between them and any redundancy group they fully contain. */
+export function copySelection(p: Project, ids: string[]): Clip | null {
+  const sel = new Set(ids);
+  const blocks = p.blocks.filter((b) => sel.has(b.id));
+  if (!blocks.length) return null;
+  return structuredClone({
+    blocks,
+    connections: p.connections.filter((c) => sel.has(c.src) && sel.has(c.dst)),
+    groups: groupsOf(p).filter((g) => g.branches.flat().every((id) => sel.has(id))),
+  });
+}
+
+/** Add fresh copies of a clip: new ids, unique names, shifted by ``offset``; wires and groups re-made among the
+ * copies (a wire that is no longer valid is skipped). Returns the new project and the new block ids. */
+export function pasteClip(
+  p: Project,
+  clip: Clip,
+  offset: number,
+): { project: Project; ids: string[] } {
+  const idMap = new Map<string, string>();
+  let project: Project = { ...p, blocks: [...p.blocks] };
+  for (const b of clip.blocks) {
+    const copy: Block = {
+      ...structuredClone(b),
+      id: randomId(4),
+      name: uniqueName(project, b.name),
+      x: b.x + offset,
+      y: b.y + offset,
+    };
+    idMap.set(b.id, copy.id);
+    project.blocks.push(copy);
+  }
+  for (const c of clip.connections) {
+    const conn = {
+      src: idMap.get(c.src)!,
+      src_port: c.src_port,
+      dst: idMap.get(c.dst)!,
+      dst_port: c.dst_port,
+    };
+    if (!connectError(project, conn))
+      project = {
+        ...project,
+        connections: [...project.connections, { ...conn, priority: c.priority, share: c.share }],
+      };
+  }
+  for (const g of clip.groups)
+    project = addGroup(
+      project,
+      g.branches.map((br) => br.map((id) => idMap.get(id)!)),
+      {
+        name: `${g.name} copy`,
+        k: g.k,
+        mode: g.mode,
+      },
+    );
+  return { project, ids: [...idMap.values()] };
+}

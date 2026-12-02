@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { copy, cut, duplicate, paste } from "./clipboard";
 import {
   addGroup,
+  copySelection,
+  pasteClip,
   blockFromTemplate,
   groupOf,
   removeBlocks,
@@ -240,5 +243,81 @@ describe("redundancy groups", () => {
     expect(p.redundancy_groups![0].branches).toEqual([["SW1"], ["SW2", "M2"]]);
     p = removeBlocks(p, new Set(["SW1"]));
     expect(p.redundancy_groups).toEqual([]); // one branch left is no longer a group
+  });
+});
+
+describe("copy and paste", () => {
+  // S -> R -> L, with R and L copied (S stays behind)
+  function chain(): Project {
+    let p: Project = {
+      ...newProject(),
+      blocks: [
+        block("S", "source"),
+        block("R", "regulator"),
+        block("L", "load", [{ name: "VIN", redundancy: "single" }]),
+      ],
+    };
+    p = connect(p, { src: "S", src_port: 0, dst: "R", dst_port: 0 });
+    return connect(p, { src: "R", src_port: 0, dst: "L", dst_port: 0 });
+  }
+
+  it("pastes new blocks with unique names, offset, and only the wires between the copies", () => {
+    const p = chain();
+    const clip = copySelection(p, ["R", "L"])!;
+    const { project, ids } = pasteClip(p, clip, 40);
+    const copies = project.blocks.filter((b) => ids.includes(b.id));
+    expect(copies.map((b) => b.name)).toEqual(["R_2", "L_2"]);
+    expect(copies.every((b) => !["R", "L"].includes(b.id) && b.x === 40 && b.y === 40)).toBe(true);
+    const [r2, l2] = ids;
+    expect(project.connections.filter((c) => ids.includes(c.src) || ids.includes(c.dst))).toEqual([
+      { src: r2, src_port: 0, dst: l2, dst_port: 0, priority: 0, share: 1 },
+    ]); // R_2 -> L_2 only: the copy isn't wired to S, which wasn't copied
+    expect(p.blocks).toHaveLength(3); // the original project is untouched
+  });
+
+  it("re-creates a redundancy group the copy fully contains", () => {
+    let p: Project = {
+      ...newProject(),
+      blocks: [block("A", "load", [{ name: "VIN" }]), block("B", "load", [{ name: "VIN" }])],
+    };
+    p = addGroup(p, [["A"], ["B"]], { name: "Pair", k: 1, mode: "active" });
+    const { project, ids } = pasteClip(p, copySelection(p, ["A", "B"])!, 40);
+    expect(project.redundancy_groups).toHaveLength(2);
+    expect(project.redundancy_groups![1]).toMatchObject({
+      name: "Pair copy",
+      k: 1,
+      branches: [[ids[0]], [ids[1]]],
+    });
+    expect(copySelection(p, ["A"])!.groups).toEqual([]); // half a group isn't a group
+  });
+
+  it("works from the keyboard actions: copy, paste twice, cut, duplicate", () => {
+    useStore.getState().load(chain());
+    useStore.getState().select(["R", "L"]);
+    expect(copy()).toBe(true);
+    paste();
+    paste();
+    const s = useStore.getState();
+    expect(s.project.blocks.map((b) => b.name)).toEqual([
+      "S",
+      "R",
+      "L",
+      "R_2",
+      "L_2",
+      "R_3",
+      "L_3",
+    ]);
+    expect(s.project.blocks.find((b) => b.name === "R_3")!.x).toBe(80); // second paste one step further
+    expect(s.selected).toHaveLength(2); // the pasted copies are selected
+    useStore
+      .getState()
+      .select(["L_3"].map((n) => useStore.getState().project.blocks.find((b) => b.name === n)!.id));
+    cut();
+    expect(useStore.getState().project.blocks.map((b) => b.name)).not.toContain("L_3");
+    useStore.getState().select(["S"]);
+    duplicate();
+    expect(useStore.getState().project.blocks.map((b) => b.name)).toContain("S_2");
+    useStore.getState().select([]);
+    expect(copy()).toBe(false); // nothing selected: leave Cmd+C to the browser
   });
 });

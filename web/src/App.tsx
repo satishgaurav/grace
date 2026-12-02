@@ -7,11 +7,15 @@ import { PropertiesPanel } from "./components/PropertiesPanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
 import { useAnalysis, useLibrary, useSchema } from "./hooks";
+import { copy, cut, duplicate, paste } from "./clipboard";
 import { saveProject } from "./files";
 import { useNotice, useStore, useView } from "./store";
 
 const KiCadImportDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.KiCadImportDialog })),
+);
+const AboutDialog = lazy(() =>
+  import("./components/Dialogs").then((m) => ({ default: m.AboutDialog })),
 );
 const PartLookupDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.PartLookupDialog })),
@@ -41,6 +45,7 @@ export default function App() {
   const library = useLibrary();
   const analysis = useAnalysis();
   const [kicadOpen, setKicadOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [lookup, setLookup] = useState<string | null>(null);
   const [left, startLeft] = useResizable(220, 140, "x");
   const [right, startRight] = useResizable(340, 240, "x", true);
@@ -63,7 +68,13 @@ export default function App() {
         setTimeout(() => void saveProject({ as: e.shiftKey }), 0);
         return;
       }
-      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return; // normal text editing there
+      const key = e.key.toLowerCase();
+      const action = { c: copy, x: cut, v: paste, d: duplicate }[key];
+      if (action && !e.shiftKey && !e.altKey) {
+        if (action()) e.preventDefault(); // nothing selected / nothing copied: leave the key to the browser
+        return;
+      }
       if (e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) useStore.getState().redo();
@@ -80,6 +91,7 @@ export default function App() {
         <Toolbar
           onImportKicad={() => setKicadOpen(true)}
           onLookup={() => setLookup("")}
+          onAbout={() => setAboutOpen(true)}
           canvasLeft={shown.palette ? left + 4 : 0} // palette width + its resize handle
           summary={<KpiBar data={analysis.data} loading={analysis.isFetching} />}
         />
@@ -145,6 +157,7 @@ export default function App() {
         </div>
       )}
       <Suspense fallback={null}>
+        {aboutOpen && <AboutDialog open onOpenChange={setAboutOpen} />}
         {kicadOpen && (
           <KiCadImportDialog
             open
