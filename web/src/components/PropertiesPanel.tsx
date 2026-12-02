@@ -1,6 +1,17 @@
-import { Plus, Trash2 } from "lucide-react";
+import clsx from "clsx";
+import { ArrowDown, ArrowDownUp, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { fieldLabel, text } from "../format";
-import { PART_REL_KEYS, groupOf, pushPartReliability, setPorts, updateBlock } from "../project";
+import {
+  PART_REL_KEYS,
+  groupOf,
+  movePort,
+  pushPartReliability,
+  reorderPorts,
+  setPorts,
+  updateBlock,
+} from "../project";
+import { sortRails } from "../untangle";
 import { edgeId, useStore } from "../store";
 import type { Block, Port, Schema } from "../types";
 import { FieldInput, FieldRows } from "./Field";
@@ -166,27 +177,58 @@ function PortsEditor({ schema, block: b }: { schema: Schema; block: Block }) {
     switch: "Ports",
   }[b.kind];
   const update = (ports: Port[]) => edit((p) => setPorts(p, b.id, ports));
+  const move = (from: number, to: number) => edit((p) => movePort(p, b.id, from, to));
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const many = b.ports.length > 1 && b.kind !== "switch";
+  const sortable =
+    many && sortRails(useStore.getState().project, b.id) !== useStore.getState().project;
+  const iconBtn =
+    "rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <Section
       title={title}
       right={
-        <button
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-blue-700 hover:bg-blue-50"
-          onClick={() =>
-            update([
-              ...b.ports,
-              { ...defaults, name: `${b.kind === "load" ? "VIN" : "VOUT"}${b.ports.length + 1}` },
-            ])
-          }
-        >
-          <Plus size={12} /> Add
-        </button>
+        <span className="flex items-center gap-1">
+          {many && (
+            <button
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-blue-700 hover:bg-blue-50 disabled:text-slate-400 disabled:hover:bg-transparent"
+              title={
+                sortable
+                  ? "Put the rails in the order of what they're wired to, so the wires don't cross here"
+                  : "The rails already follow the wiring"
+              }
+              disabled={!sortable}
+              onClick={() => edit((p) => sortRails(p, b.id))}
+            >
+              <ArrowDownUp size={12} /> Sort by wiring
+            </button>
+          )}
+          <button
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-blue-700 hover:bg-blue-50"
+            onClick={() =>
+              update([
+                ...b.ports,
+                { ...defaults, name: `${b.kind === "load" ? "VIN" : "VOUT"}${b.ports.length + 1}` },
+              ])
+            }
+          >
+            <Plus size={12} /> Add
+          </button>
+        </span>
       }
     >
+      {many && (
+        <p className="mb-1 text-[11px] text-slate-500">
+          Drag a row by its handle, or use the arrows, to change the order on the block; wires stay
+          on their rails.
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="text-[11px]">
           <thead>
             <tr className="text-left text-slate-500">
+              {many && <th />}
               {specs.map((f) => (
                 <th key={f.key} className="pr-1 font-normal whitespace-nowrap" title={f.tip}>
                   {fieldLabel(f)}
@@ -197,7 +239,53 @@ function PortsEditor({ schema, block: b }: { schema: Schema; block: Block }) {
           </thead>
           <tbody>
             {b.ports.map((port, i) => (
-              <tr key={i}>
+              <tr
+                key={i}
+                className={clsx(
+                  dragged === i && "opacity-40",
+                  over === i &&
+                    dragged !== null &&
+                    dragged !== i &&
+                    (dragged > i
+                      ? "shadow-[inset_0_2px_0_0_#2563eb]"
+                      : "shadow-[inset_0_-2px_0_0_#2563eb]"),
+                )}
+                onDragOver={(e) => {
+                  if (dragged === null) return;
+                  e.preventDefault();
+                  setOver(i);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragged !== null) move(dragged, i);
+                  setDragged(null);
+                  setOver(null);
+                }}
+              >
+                {many && (
+                  <td className="pr-1 whitespace-nowrap">
+                    <span
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", String(i));
+                        setDragged(i);
+                      }}
+                      onDragEnd={() => {
+                        setDragged(null);
+                        setOver(null);
+                      }}
+                      className="inline-flex cursor-grab items-center text-slate-400 hover:text-slate-700"
+                      title="Drag to reorder"
+                      aria-label={`Drag rail ${i + 1}`}
+                    >
+                      <GripVertical size={12} />
+                    </span>
+                    <span className="inline-block w-4 text-right text-slate-400 tabular-nums">
+                      {i + 1}
+                    </span>
+                  </td>
+                )}
                 {specs.map((f) => (
                   <td key={f.key} className="min-w-20 pr-1 pb-0.5">
                     <FieldInput
@@ -209,12 +297,43 @@ function PortsEditor({ schema, block: b }: { schema: Schema; block: Block }) {
                     />
                   </td>
                 ))}
-                <td>
+                <td className="whitespace-nowrap">
+                  {many && (
+                    <>
+                      <button
+                        className={iconBtn}
+                        disabled={i === 0}
+                        title="Move up"
+                        aria-label={`Move rail ${i + 1} up`}
+                        onClick={() => move(i, i - 1)}
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        className={iconBtn}
+                        disabled={i === b.ports.length - 1}
+                        title="Move down"
+                        aria-label={`Move rail ${i + 1} down`}
+                        onClick={() => move(i, i + 1)}
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                    </>
+                  )}
                   <button
                     className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
                     disabled={b.ports.length <= 1}
                     title="Remove (wires to it are removed too)"
-                    onClick={() => update(b.ports.filter((_, j) => j !== i))}
+                    aria-label={`Remove rail ${i + 1}`}
+                    onClick={() =>
+                      edit((p) =>
+                        reorderPorts(
+                          p,
+                          b.id,
+                          b.ports.map((_, j) => j).filter((j) => j !== i),
+                        ),
+                      )
+                    }
                   >
                     <Trash2 size={12} />
                   </button>

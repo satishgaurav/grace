@@ -2,6 +2,7 @@
 // Save writes straight back to the open file; elsewhere (Firefox, Safari) saving downloads the file.
 import { api } from "./api";
 import { newProject } from "./project";
+import { untangleImport } from "./untangle";
 import { useNotice, useStore } from "./store";
 import type { Project } from "./types";
 
@@ -176,7 +177,9 @@ export async function openHandoff(): Promise<void> {
   try {
     const { project, name, note } = await api.takeHandoff(token);
     if (useStore.getState().dirty && !confirm(`Discard unsaved changes and open ${name}?`)) return;
-    useStore.getState().load(parseProject(JSON.stringify(project)), name);
+    const p = parseProject(JSON.stringify(project));
+    // a KiCad design imported by `powertree board.kicad_pro` (or a KiCad launcher): untangle its wiring
+    useStore.getState().load(note.startsWith("Imported ") ? untangleImport(p) : p, name);
     useNotice.getState().show(note);
   } catch (e) {
     useNotice.getState().show(`Could not open the file: ${(e as Error).message}`, "warn");

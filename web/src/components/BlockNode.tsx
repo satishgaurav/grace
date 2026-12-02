@@ -2,7 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
 import { memo } from "react";
 import { num, text } from "../format";
-import { inLabel, nIn, nOut, outLabel } from "../project";
+import { BLOCK_HEADER, BLOCK_ROW, inLabel, nIn, nOut, outLabel } from "../project";
 import type { Block, BlockResult } from "../types";
 
 export type BlockNodeData = {
@@ -13,8 +13,8 @@ export type BlockNodeData = {
 };
 export type BlockNodeType = Node<BlockNodeData, "block">;
 
-const HEADER = 30;
-const ROW = 22;
+const HEADER = BLOCK_HEADER;
+const ROW = BLOCK_ROW;
 
 const KIND_STYLE: Record<Block["kind"], { body: string; head: string }> = {
   source: { body: "bg-sky-50", head: "bg-sky-300" },

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { packages as webPackages } from "virtual:open-source";
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
+import { untangleImport } from "../untangle";
 import { useStore } from "../store";
 import type { ImportReport, LookupResult, Project } from "../types";
 
@@ -89,7 +90,7 @@ export function KiCadImportDialog({
       !confirm("Replace the current project? Unsaved changes are lost.")
     )
       return;
-    load(result.project, null);
+    load(untangleImport(result.project), null);
     onOpenChange(false);
     if (lookup) onLookup(result.report.lookup_candidates);
     setResult(null);

@@ -36,6 +36,11 @@ export function newProject(): Project {
   };
 }
 
+/** Block geometry on the canvas (BlockNode): header height, then one row per port. */
+export const BLOCK_HEADER = 30;
+export const BLOCK_ROW = 22;
+export const BLOCK_WIDTH = 224;
+
 export const nIn = (b: Block) => (b.kind === "source" ? 0 : b.kind === "load" ? b.ports.length : 1);
 export const nOut = (b: Block) =>
   b.kind === "load" ? 0 : b.kind === "switch" ? 1 : b.ports.length;
@@ -246,6 +251,37 @@ export function setPorts(project: Project, id: string, ports: Block["ports"]): P
       (c) => !((c.src === id && c.src_port >= nOut(b)) || (c.dst === id && c.dst_port >= nIn(b))),
     ),
   };
+}
+
+/** Reorder (or drop) a block's rails: ``order[k]`` is the old index of the rail that goes to place ``k``; a
+ * rail left out is removed with its wires. Wires follow their rails (Project.move_port / remove_port). */
+export function reorderPorts(project: Project, id: string, order: number[]): Project {
+  const b = project.blocks.find((x) => x.id === id);
+  if (!b) return project;
+  const now = new Map(order.map((old, k) => [old, k]));
+  const inputs = b.kind === "load"; // a load's ports are its inputs; everyone else's are outputs
+  return {
+    ...project,
+    blocks: project.blocks.map((x) =>
+      x.id === id ? { ...x, ports: order.map((o) => b.ports[o]) } : x,
+    ),
+    connections: project.connections.flatMap((c) => {
+      const mine = inputs ? c.dst === id : c.src === id;
+      if (!mine) return [c];
+      const k = now.get(inputs ? c.dst_port : c.src_port);
+      if (k === undefined) return [];
+      return [inputs ? { ...c, dst_port: k } : { ...c, src_port: k }];
+    }),
+  };
+}
+
+/** Move rail ``from`` to place ``to`` (the others shift up or down). */
+export function movePort(project: Project, id: string, from: number, to: number): Project {
+  const b = project.blocks.find((x) => x.id === id);
+  if (!b || from === to || to < 0 || to >= b.ports.length) return project;
+  const order = b.ports.map((_, i) => i);
+  order.splice(to, 0, ...order.splice(from, 1));
+  return reorderPorts(project, id, order);
 }
 
 /** Same part number = same reliability data (Project.push_part_reliability), unless the block opted out. */

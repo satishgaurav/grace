@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import {
   arrange,
+  movePort,
+  reorderPorts,
   addGroup,
   copySelection,
   pasteClip,
@@ -408,5 +410,69 @@ describe("align and distribute", () => {
     expect(arrange(p, ["A"], "left", sizes)).toBe(p);
     expect(arrange(p, ["A", "C"], "hspace", sizes)).toBe(p);
     expect(at(arrange(p, ["A", "C"], "top", sizes)).B).toEqual([300, 100]);
+  });
+});
+
+describe("reordering and removing rails", () => {
+  // load L with rails A_IN, B_IN, C_IN fed by A, B, C
+  const fed = (): Project => {
+    const reg = (id: string) => ({ ...block(id, "regulator"), ports: [{ name: `${id}_OUT` }] });
+    const L = {
+      ...block("L", "load"),
+      ports: [{ name: "A_IN" }, { name: "B_IN" }, { name: "C_IN" }],
+    };
+    const w = (src: string, port: number) => ({
+      src,
+      src_port: 0,
+      dst: "L",
+      dst_port: port,
+      priority: 0,
+      share: 1,
+    });
+    return {
+      ...newProject(),
+      blocks: [reg("A"), reg("B"), reg("C"), L],
+      connections: [w("A", 0), w("B", 1), w("C", 2)],
+    };
+  };
+  const wiring = (p: Project) => {
+    const L = p.blocks.find((b) => b.id === "L")!;
+    return Object.fromEntries(p.connections.map((c) => [c.src, L.ports[c.dst_port]?.name]));
+  };
+
+  it("moves a rail and its wire together", () => {
+    const p = movePort(fed(), "L", 2, 0);
+    expect(p.blocks.find((b) => b.id === "L")!.ports.map((x) => x.name)).toEqual([
+      "C_IN",
+      "A_IN",
+      "B_IN",
+    ]);
+    expect(wiring(p)).toEqual({ A: "A_IN", B: "B_IN", C: "C_IN" });
+  });
+
+  it("removing a middle rail keeps the wires below it on their own rails", () => {
+    const p = reorderPorts(fed(), "L", [0, 2]);
+    expect(p.connections).toHaveLength(2);
+    expect(wiring(p)).toEqual({ A: "A_IN", C: "C_IN" });
+  });
+
+  it("moves a regulator's outputs with their wires", () => {
+    const P: Project = {
+      ...newProject(),
+      blocks: [
+        { ...block("R", "regulator"), ports: [{ name: "O1" }, { name: "O2" }] },
+        block("X", "load"),
+        block("Y", "load"),
+      ],
+      connections: [
+        { src: "R", src_port: 0, dst: "X", dst_port: 0, priority: 0, share: 1 },
+        { src: "R", src_port: 1, dst: "Y", dst_port: 0, priority: 0, share: 1 },
+      ],
+    };
+    const q = movePort(P, "R", 0, 1);
+    const R = q.blocks.find((b) => b.id === "R")!;
+    expect(Object.fromEntries(q.connections.map((c) => [c.dst, R.ports[c.src_port].name]))).toEqual(
+      { X: "O1", Y: "O2" },
+    );
   });
 });
