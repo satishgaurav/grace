@@ -28,5 +28,46 @@
       "rel_k": 1
     },
     "ports": []
+  },
+  {
+    "key": "proj_lt3033",
+    "category": "My parts",
+    "label": "LT3033",
+    "kind": "regulator",
+    "name": "VDD_TX",
+    "params": {
+      "manufacturer": "ADI",
+      "mpn": "LT3033",
+      "datasheet_url": "",
+      "iq": 5e-05,
+      "iq_idle": 0,
+      "vin_min": 2.2,
+      "vin_max": 6,
+      "imax": 3,
+      "vin_redundancy": "single",
+      "theta_ja": 45,
+      "tj_max": 125,
+      "in_rel": true,
+      "rel_unit": "MTBF (h)",
+      "rel_value": 410728616,
+      "rel_source": "",
+      "t_ref": 25,
+      "ea": 0.7,
+      "rel_own": false,
+      "rel_n": 1,
+      "rel_k": 1
+    },
+    "ports": [
+      {
+        "name": "VOUT",
+        "group": "",
+        "vout": 2.17,
+        "mode": "linear",
+        "eta": 0.9,
+        "dropout": 0.2,
+        "imax": 3,
+        "eta_curve": ""
+      }
+    ]
   }
 ]

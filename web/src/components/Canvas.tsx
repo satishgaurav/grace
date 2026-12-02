@@ -13,7 +13,7 @@ import {
 import { useCallback, useMemo, useState, type DragEvent } from "react";
 import { num } from "../format";
 import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from "../project";
-import { edgeId, useStore } from "../store";
+import { edgeId, useStore, useView } from "../store";
 import type { Analysis, PartTemplate, Schema } from "../types";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 
@@ -38,6 +38,7 @@ export function Canvas({
   const select = useStore((s) => s.select);
   const selectEdge = useStore((s) => s.selectEdge);
   const { screenToFlowPosition } = useReactFlow();
+  const showMinimap = useView((s) => s.shown.minimap);
   const [toast, setToast] = useState<string | null>(null);
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
   // controlled mode: React Flow shows a node only once its measured size is handed back to it
@@ -70,9 +71,9 @@ export function Canvas({
         targetHandle: `in-${c.dst_port}`,
         selected: selectedEdge === id,
         label: r && r.v !== null ? `${num(r.v)} V · ${num(r.i)} A · ${num(r.p)} W` : undefined,
-        labelStyle: { fontSize: 10, fill: "#334155" },
-        labelBgStyle: { fill: "#f8fafc", fillOpacity: 0.85 },
-        style: { strokeWidth: r ? Math.min(1.2 + r.p, 5) : 1.2, stroke: "#475569" },
+        labelStyle: { fontSize: 10, fill: "var(--color-slate-700)" },
+        labelBgStyle: { fill: "var(--color-slate-50)", fillOpacity: 0.85 },
+        style: { strokeWidth: r ? Math.min(1.2 + r.p, 5) : 1.2, stroke: "var(--color-slate-600)" },
       };
     });
   }, [project.connections, analysis, selectedEdge]);
@@ -184,9 +185,9 @@ export function Canvas({
         maxZoom={3}
         fitView
       >
-        <Background variant={BackgroundVariant.Lines} gap={20} color="#e2e8f0" />
+        <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
         <Controls showInteractive={false} />
-        <MiniMap pannable zoomable nodeStrokeWidth={3} />
+        {showMinimap && <MiniMap pannable zoomable nodeStrokeWidth={3} />}
       </ReactFlow>
       {toast && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded bg-slate-900 px-3 py-2 text-xs text-white shadow">

@@ -3,6 +3,7 @@ import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/comp
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
+import { useView } from "../store";
 import type { Reliability } from "../types";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkLineComponent, SVGRenderer]);
@@ -12,17 +13,20 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
 
+  const theme = useView((s) => s.theme);
+
   useEffect(() => {
     if (!el.current) return;
-    const c = echarts.init(el.current, undefined, { renderer: "svg" });
+    const c = echarts.init(el.current, theme === "dark" ? "dark" : undefined, { renderer: "svg" });
     chart.current = c;
     const ro = new ResizeObserver(() => c.resize());
     ro.observe(el.current);
     return () => {
       ro.disconnect();
       c.dispose();
+      chart.current = null;
     };
-  }, []);
+  }, [theme]);
 
   useEffect(() => {
     const c = chart.current;
@@ -31,6 +35,7 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
     c.setOption(
       {
         animation: false,
+        backgroundColor: "transparent",
         grid: { left: 48, right: 24, top: 28, bottom: 40 },
         tooltip: {
           trigger: "axis",
@@ -72,7 +77,7 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
       },
       true,
     );
-  }, [rel]);
+  }, [rel, theme]);
 
   return <div ref={el} className="h-full min-h-40 w-full" />;
 }

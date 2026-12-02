@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { newProject } from "./project";
+import type { FileHandle } from "./files";
 import type { Project } from "./types";
 
 const HISTORY = 100;
@@ -8,6 +9,8 @@ const HISTORY = 100;
 interface State {
   project: Project;
   fileName: string | null;
+  /** the open file, where the browser lets Save write back to it (not persisted) */
+  fileHandle: FileHandle | null;
   dirty: boolean;
   past: Project[];
   future: Project[];
@@ -16,8 +19,8 @@ interface State {
   /** Apply an edit (undoable). */
   edit: (fn: (p: Project) => Project) => void;
   /** Replace the whole project (new / open / import) - clears history. */
-  load: (p: Project, fileName?: string | null) => void;
-  markSaved: (fileName: string) => void;
+  load: (p: Project, fileName?: string | null, handle?: FileHandle | null) => void;
+  markSaved: (fileName: string, handle: FileHandle | null) => void;
   undo: () => void;
   redo: () => void;
   select: (ids: string[]) => void;
@@ -32,6 +35,7 @@ export const useStore = create<State>()(
     (set, get) => ({
       project: newProject(),
       fileName: null,
+      fileHandle: null,
       dirty: false,
       past: [],
       future: [],
@@ -48,17 +52,18 @@ export const useStore = create<State>()(
           future: [],
         });
       },
-      load: (p, fileName = null) =>
+      load: (p, fileName = null, handle = null) =>
         set({
           project: p,
           fileName,
+          fileHandle: handle,
           dirty: false,
           past: [],
           future: [],
           selected: [],
           selectedEdge: null,
         }),
-      markSaved: (fileName) => set({ fileName, dirty: false }),
+      markSaved: (fileName, handle) => set({ fileName, fileHandle: handle, dirty: false }),
       undo: () => {
         const { past, project, future } = get();
         if (!past.length) return;
@@ -83,3 +88,46 @@ export const useStore = create<State>()(
     },
   ),
 );
+
+export type Pane = "minimap" | "palette" | "results" | "properties";
+
+export type Theme = "light" | "dark";
+
+interface ViewState {
+  shown: Record<Pane, boolean>;
+  theme: Theme;
+  toggle: (pane: Pane) => void;
+  toggleTheme: () => void;
+}
+
+/** Which panes are visible - a per-browser preference, kept apart from the project. */
+export const useView = create<ViewState>()(
+  persist(
+    (set) => ({
+      shown: { minimap: true, palette: true, results: true, properties: true },
+      theme: "light",
+      toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
+      toggleTheme: () => set((v) => ({ theme: v.theme === "light" ? "dark" : "light" })),
+    }),
+    { name: "powertree-view" },
+  ),
+);
+
+interface NoticeState {
+  text: string | null;
+  tone: "ok" | "warn";
+  show: (text: string, tone?: "ok" | "warn") => void;
+}
+
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A short message after an action (e.g. where Save wrote the file); clears itself. */
+export const useNotice = create<NoticeState>()((set) => ({
+  text: null,
+  tone: "ok",
+  show: (text, tone = "ok") => {
+    clearTimeout(noticeTimer);
+    set({ text, tone });
+    noticeTimer = setTimeout(() => set({ text: null }), tone === "warn" ? 8000 : 3500);
+  },
+}));

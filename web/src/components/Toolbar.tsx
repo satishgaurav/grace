@@ -2,20 +2,27 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   BookmarkPlus,
   Cpu,
+  Map as MapIcon,
+  Moon,
+  Sun,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   FilePlus2,
   FolderOpen,
   Globe,
   Redo2,
   Save,
+  SaveAll,
   Sparkles,
   Undo2,
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { api } from "../api";
+import { canWriteFiles, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
 import { newProject } from "../project";
-import { useStore } from "../store";
-import type { Project } from "../types";
+import { useStore, useView, type Pane } from "../store";
 
 const btn =
   "flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-700 hover:bg-slate-200 disabled:opacity-40";
@@ -42,23 +49,69 @@ function ToolButton({
   );
 }
 
+const PANES: { pane: Pane; icon: ReactNode; label: string }[] = [
+  { pane: "palette", icon: <PanelLeft size={14} />, label: "Parts library" },
+  { pane: "results", icon: <PanelBottom size={14} />, label: "Results (bottom)" },
+  { pane: "properties", icon: <PanelRight size={14} />, label: "Properties (right)" },
+  { pane: "minimap", icon: <MapIcon size={14} />, label: "Minimap" },
+];
+
+/** Show / hide panes; an active button means the pane is shown. */
+function ViewToggles() {
+  const shown = useView((s) => s.shown);
+  const toggle = useView((s) => s.toggle);
+  const theme = useView((s) => s.theme);
+  const toggleTheme = useView((s) => s.toggleTheme);
+  return (
+    <div className="flex items-center gap-0.5" role="group" aria-label="Show or hide panes">
+      {PANES.map(({ pane, icon, label }) => (
+        <button
+          key={pane}
+          aria-pressed={shown[pane]}
+          title={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}
+          onClick={() => toggle(pane)}
+          className={
+            shown[pane]
+              ? "rounded bg-slate-200 p-1 text-slate-800 hover:bg-slate-300"
+              : "rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+          }
+        >
+          {icon}
+        </button>
+      ))}
+      <button
+        title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+        aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+        onClick={toggleTheme}
+        className="ml-1 rounded p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+      >
+        {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+      </button>
+    </div>
+  );
+}
+
 export function Toolbar({
   onImportKicad,
   onLookup,
   canvasLeft,
+  summary,
 }: {
   onImportKicad: () => void;
   onLookup: () => void;
   /** x of the canvas's left edge: the settings row lines up with it */
   canvasLeft: number;
+  /** always-visible headline numbers (total power, reliability), shown at the end of the settings row */
+  summary?: ReactNode;
 }) {
   const project = useStore((s) => s.project);
   const fileName = useStore((s) => s.fileName);
+  const fileHandle = useStore((s) => s.fileHandle);
   const dirty = useStore((s) => s.dirty);
   const past = useStore((s) => s.past.length);
   const future = useStore((s) => s.future.length);
   const selected = useStore((s) => s.selected);
-  const { edit, load, undo, redo, markSaved } = useStore.getState();
+  const { edit, load, undo, redo } = useStore.getState();
   const qc = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const s = project.settings;
@@ -66,27 +119,13 @@ export function Toolbar({
     edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }));
   const confirmDiscard = () => !dirty || confirm("Discard unsaved changes to the current project?");
 
-  const open = async (f: File | undefined) => {
+  const openFile = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const p = JSON.parse(await f.text()) as Project;
-      if (!Array.isArray(p.blocks)) throw new Error("not a PowerTree project");
-      if (!/^[0-9a-f]{32}$/.test(p.id ?? "")) p.id = newProject().id;
-      load(p, f.name);
+      load(parseProject(await f.text()), f.name);
     } catch (e) {
       alert(`Cannot open ${f.name}: ${(e as Error).message}`);
     }
-  };
-
-  const save = () => {
-    const name = fileName ?? "project.json";
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }),
-    );
-    const a = Object.assign(document.createElement("a"), { href: url, download: name });
-    a.click();
-    URL.revokeObjectURL(url);
-    markSaved(name);
   };
 
   const saveToLibrary = async () => {
@@ -143,20 +182,35 @@ export function Toolbar({
         icon={<FolderOpen size={14} />}
         label="Open"
         title="Open a project .json (desktop app files too)"
-        onClick={() => confirmDiscard() && fileInput.current?.click()}
+        onClick={() =>
+          confirmDiscard() &&
+          void openWithPicker().then((used) => used || fileInput.current?.click())
+        }
       />
       <input
         ref={fileInput}
         type="file"
         accept=".json"
         className="hidden"
-        onChange={(e) => void open(e.target.files?.[0]).finally(() => (e.target.value = ""))}
+        onChange={(e) => void openFile(e.target.files?.[0]).finally(() => (e.target.value = ""))}
       />
       <ToolButton
         icon={<Save size={14} />}
         label="Save"
-        title="Download the project .json"
-        onClick={save}
+        title={
+          !canWriteFiles()
+            ? "Save - this browser can only download the project .json (Ctrl/⌘+S)"
+            : fileHandle
+              ? `Save to ${fileHandle.name} (Ctrl/⌘+S)`
+              : "Save - not a file yet, so the first Save asks where (Ctrl/⌘+S)"
+        }
+        onClick={() => void saveProject()}
+      />
+      <ToolButton
+        icon={<SaveAll size={14} />}
+        label="Save as…"
+        title="Save as a new file (Ctrl/⌘+Shift+S)"
+        onClick={() => void saveProject({ as: true })}
       />
       <ToolButton
         icon={<Sparkles size={14} />}
@@ -197,6 +251,8 @@ export function Toolbar({
         onClick={redo}
         disabled={!future}
       />
+      <span className="mx-1 h-5 w-px bg-slate-300" />
+      <ViewToggles />
       <div
         className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
         style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding
@@ -295,6 +351,7 @@ export function Toolbar({
           />
           Part nos.
         </label>
+        <div className="ml-auto pl-4">{summary}</div>
       </div>
     </header>
   );

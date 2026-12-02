@@ -1,12 +1,14 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Canvas } from "./components/Canvas";
+import { KpiBar } from "./components/KpiBar";
 import { Palette } from "./components/Palette";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
 import { useAnalysis, useLibrary, useSchema } from "./hooks";
-import { useStore } from "./store";
+import { saveProject } from "./files";
+import { useNotice, useStore, useView } from "./store";
 
 const KiCadImportDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.KiCadImportDialog })),
@@ -43,11 +45,25 @@ export default function App() {
   const [left, startLeft] = useResizable(220, 140, "x");
   const [right, startRight] = useResizable(340, 240, "x", true);
   const [bottom, startBottom] = useResizable(260, 120, "y", true);
+  const shown = useView((s) => s.shown);
+  const notice = useNotice();
+  const theme = useView((s) => s.theme);
+  useEffect(() => {
+    // the "dark" class on <html> switches the palette (theme-dark.css) and React Flow's own dark styles
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).closest("input, textarea, select"))
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === "s") {
+        // Save / Save as - also while typing in a field: blur it first so its value is committed
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur();
+        setTimeout(() => void saveProject({ as: e.shiftKey }), 0);
         return;
+      }
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
       if (e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) useStore.getState().redo();
@@ -64,7 +80,8 @@ export default function App() {
         <Toolbar
           onImportKicad={() => setKicadOpen(true)}
           onLookup={() => setLookup("")}
-          canvasLeft={left + 4} // palette width + its resize handle
+          canvasLeft={shown.palette ? left + 4 : 0} // palette width + its resize handle
+          summary={<KpiBar data={analysis.data} loading={analysis.isFetching} />}
         />
         {schema.isError && (
           <div className="bg-red-50 px-3 py-1 text-xs text-red-700">
@@ -73,10 +90,14 @@ export default function App() {
           </div>
         )}
         <div className="flex min-h-0 flex-1">
-          <aside className="shrink-0 border-r border-slate-200" style={{ width: left }}>
-            <Palette library={library.data} schema={schema.data} />
-          </aside>
-          <div className="w-1 cursor-col-resize hover:bg-blue-200" onPointerDown={startLeft} />
+          {shown.palette && (
+            <>
+              <aside className="shrink-0 border-r border-slate-200" style={{ width: left }}>
+                <Palette library={library.data} schema={schema.data} />
+              </aside>
+              <div className="w-1 cursor-col-resize hover:bg-blue-200" onPointerDown={startLeft} />
+            </>
+          )}
           <main className="flex min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1">
               <Canvas
@@ -85,24 +106,43 @@ export default function App() {
                 library={library.data}
               />
             </div>
-            <div className="h-1 cursor-row-resize hover:bg-blue-200" onPointerDown={startBottom} />
-            <div className="shrink-0 border-t border-slate-200" style={{ height: bottom }}>
-              <ResultsPanel
-                data={analysis.data}
-                error={analysis.error}
-                loading={analysis.isFetching}
-              />
-            </div>
+            {shown.results && (
+              <>
+                <div
+                  className="h-1 cursor-row-resize hover:bg-blue-200"
+                  onPointerDown={startBottom}
+                />
+                <div className="shrink-0 border-t border-slate-200" style={{ height: bottom }}>
+                  <ResultsPanel
+                    data={analysis.data}
+                    error={analysis.error}
+                    loading={analysis.isFetching}
+                  />
+                </div>
+              </>
+            )}
           </main>
-          <div className="w-1 cursor-col-resize hover:bg-blue-200" onPointerDown={startRight} />
-          <aside
-            className="shrink-0 overflow-y-auto border-l border-slate-200"
-            style={{ width: right }}
-          >
-            <PropertiesPanel schema={schema.data} />
-          </aside>
+          {shown.properties && (
+            <>
+              <div className="w-1 cursor-col-resize hover:bg-blue-200" onPointerDown={startRight} />
+              <aside
+                className="shrink-0 overflow-y-auto border-l border-slate-200"
+                style={{ width: right }}
+              >
+                <PropertiesPanel schema={schema.data} />
+              </aside>
+            </>
+          )}
         </div>
       </div>
+      {notice.text && (
+        <div
+          role="status"
+          className={`fixed top-14 left-1/2 z-50 max-w-xl -translate-x-1/2 rounded px-3 py-1.5 text-xs shadow ${notice.tone === "warn" ? "bg-amber-100 text-amber-900" : "bg-slate-900 text-white"}`}
+        >
+          {notice.text}
+        </div>
+      )}
       <Suspense fallback={null}>
         {kicadOpen && (
           <KiCadImportDialog

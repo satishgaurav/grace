@@ -3,11 +3,15 @@ import "@xyflow/react/dist/style.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { rememberOpenFile, restoreOpenFile } from "./files";
 import "./index.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false } },
 });
+
+rememberOpenFile();
+void restoreOpenFile();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

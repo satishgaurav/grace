@@ -1,0 +1,62 @@
+import clsx from "clsx";
+import { Activity, Loader2, Zap } from "lucide-react";
+import { fit, num, pct } from "../format";
+import type { AnalyzeResponse, SuccessLevel } from "../types";
+
+const rmission = (l: SuccessLevel) =>
+  l.r_mission === null ? "n/a" : `${(l.r_mission * 100).toFixed(3)} %`;
+
+const mtbf = (h: number | null) =>
+  h === null
+    ? "n/a"
+    : h >= 8760
+      ? `${(h / 8760).toLocaleString(undefined, { maximumFractionDigits: 1 })} y`
+      : `${Math.round(h).toLocaleString()} h`;
+
+/** Always-visible headline numbers of the whole design: total power and loss-of-mission reliability. */
+export function KpiBar({ data, loading }: { data?: AnalyzeResponse; loading: boolean }) {
+  if (!data)
+    return (
+      <span className="flex items-center gap-1 text-slate-400">
+        {loading && <Loader2 size={12} className="animate-spin" />} no results yet
+      </span>
+    );
+  const s = data.analysis.summary;
+  const r = data.reliability;
+  const lom = r.loss_of_mission;
+  const errors = data.analysis.issues.filter((i) => i.severity === "error").length;
+  const levels = [
+    `Loss of mission (severity 1-2): MTBF ${mtbf(lom.mtbf)}, ${fit(lom.fit)} FIT, R(${r.mission_label}) ${rmission(lom)}`,
+    r.no_major &&
+      `No major degradation (1-3): MTBF ${mtbf(r.no_major.mtbf)}, ${fit(r.no_major.fit)} FIT, R ${rmission(r.no_major)}`,
+    r.full &&
+      `Full capability: MTBF ${mtbf(r.full.mtbf)}, ${fit(r.full.fit)} FIT, R ${rmission(r.full)}`,
+  ].filter(Boolean);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" aria-live="polite">
+      <span
+        className="flex items-center gap-1"
+        title={`Source power ${num(s.p_source)} W · load ${num(s.p_load)} W · converter/switch loss ${num(s.p_conv_loss)} W (Iq ${num(s.p_iq * 1e3)} mW) · system efficiency ${pct(s.eff)}`}
+      >
+        <Zap size={13} className="text-amber-500" />
+        <b className="text-slate-900">{num(s.p_source)} W</b>
+        <span className="text-slate-500">
+          in · load {num(s.p_load)} W · loss {num(s.p_conv_loss)} W · η {pct(s.eff)}
+        </span>
+      </span>
+      <span className="flex items-center gap-1" title={levels.join("\n")}>
+        <Activity size={13} className="text-blue-600" />
+        <b className="text-slate-900">MTBF {mtbf(lom.mtbf)}</b>
+        <span className="text-slate-500">
+          · {fit(lom.fit)} FIT · R({r.mission_label}) {rmission(lom)}
+        </span>
+      </span>
+      {(errors > 0 || loading) && (
+        <span className={clsx("flex items-center gap-1", errors && "text-red-700")}>
+          {loading && <Loader2 size={12} className="animate-spin text-slate-400" />}
+          {errors > 0 && `${errors} error${errors === 1 ? "" : "s"}`}
+        </span>
+      )}
+    </div>
+  );
+}

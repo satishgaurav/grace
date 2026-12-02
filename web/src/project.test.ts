@@ -10,7 +10,7 @@ import {
   setPorts,
   uniqueName,
 } from "./project";
-import { useStore } from "./store";
+import { useStore, useView } from "./store";
 import type { Block, Kind, Project, Schema } from "./types";
 
 const block = (
@@ -162,5 +162,21 @@ describe("undo / redo", () => {
     edit((p) => ({ ...p, system_states: ["C"] }));
     expect(useStore.getState().future).toHaveLength(0);
     expect(useStore.getState().dirty).toBe(true);
+  });
+});
+
+describe("view toggles", () => {
+  it("hide and show each pane independently", () => {
+    const { toggle } = useView.getState();
+    toggle("minimap");
+    toggle("palette");
+    expect(useView.getState().shown).toEqual({
+      minimap: false,
+      palette: false,
+      results: true,
+      properties: true,
+    });
+    toggle("palette");
+    expect(useView.getState().shown.palette).toBe(true);
   });
 });
