@@ -35,6 +35,9 @@ dev = [
     "pytest>=7",
 ]
 
+[tool.hatch.build.targets.sdist]  # the Python package only: not the web app, deploy files or their node_modules
+include = ["/src/powertree", "/tests", "/examples", "/README.md", "/LICENSE", "/NOTICE"]  # "/" = top level only
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/powertree"]
 
