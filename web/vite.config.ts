@@ -70,6 +70,8 @@ function openSourceList(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
+  // the path the app is served under; POWERTREE_BASE=/tool/powertree/ for satishgaurav.com/tool/powertree
+  base: process.env.POWERTREE_BASE || "/",
   fmt: {},
   lint: {
     plugins: ["react", "typescript", "oxc"],

@@ -17,8 +17,11 @@ export class ApiError extends Error {
   }
 }
 
+/** ``/api/x`` under the path the app is served from (``/`` locally, a sub-path when deployed behind one) */
+const at = (path: string) => import.meta.env.BASE_URL + path.slice(1);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(at(path), init);
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -57,7 +60,7 @@ export const api = {
     }>("/api/about"),
   example: () => request<Project>("/api/example"),
   exportResults: async (project: Project, format: "csv" | "xlsx") => {
-    const res = await fetch(`/api/export?format=${format}`, json(project));
+    const res = await fetch(at(`/api/export?format=${format}`), json(project));
     if (!res.ok) throw new ApiError(res.status, res.statusText);
     return res.blob();
   },

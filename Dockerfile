@@ -5,11 +5,15 @@
 
 # -- 1. build the UI with Vite+ (pnpm and versions pinned by web/package.json + pnpm-lock.yaml)
 FROM node:26-slim AS web
+# pnpm goes on first: npm refuses to run in web/, whose devEngines names pnpm
+RUN npm install --global pnpm@12.25.1
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN npx --yes pnpm@12.25.1 install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 COPY web/ ./
-RUN npx --yes pnpm@12.25.1 exec vp build
+# the path the UI is served under (/tool/powertree/ behind the Cloudflare Worker in deploy/cloudflare)
+ARG POWERTREE_BASE=/
+RUN POWERTREE_BASE=$POWERTREE_BASE pnpm exec vp build
 
 # -- 2. the API server
 FROM python:3.13-slim

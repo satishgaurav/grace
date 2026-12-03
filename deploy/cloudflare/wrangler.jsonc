@@ -1,0 +1,34 @@
+// PowerTree at https://satishgaurav.com/tool/powertree: a Worker on that route forwards each request
+// (with the /tool/powertree prefix taken off) to the PowerTree container built from the repo's Dockerfile.
+//   cd deploy/cloudflare && npx wrangler deploy      (Docker must be running)
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "powertree",
+  "account_id": "64c454440b95224dd6072b53a71bcd76", // satishgaurav (owns the satishgaurav.com zone)
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "upload_source_maps": true,
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "satishgaurav.com/tool/powertree", "zone_name": "satishgaurav.com" },
+    { "pattern": "satishgaurav.com/tool/powertree/*", "zone_name": "satishgaurav.com" }
+  ],
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "PowerTree",
+      "image": "../../Dockerfile",
+      "image_build_context": "../..",
+      "image_vars": { "POWERTREE_BASE": "/tool/powertree/" },
+      "instance_type": "basic",
+      // one instance: hand-off links and the parts library live in that container
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "POWERTREE", "class_name": "PowerTree" }]
+  },
+  "exports": {
+    "PowerTree": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

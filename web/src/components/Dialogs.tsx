@@ -453,7 +453,7 @@ export function AboutDialog({
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="About PowerTree" wide>
       <div className="mb-3 flex items-start gap-3">
-        <img src="/favicon.svg" alt="" className="h-10 w-10" />
+        <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-10 w-10" />
         <div>
           <p className="text-sm font-semibold">
             PowerTree {__APP_VERSION__}

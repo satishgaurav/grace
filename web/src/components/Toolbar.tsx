@@ -337,7 +337,7 @@ export function Toolbar({
           className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1"
         >
           <div className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800">
-            <img src="/favicon.svg" alt="" className="h-5 w-5" /> PowerTree
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-5 w-5" /> PowerTree
             <span
               className="max-w-40 truncate text-xs font-normal text-slate-500"
               title={fileName ?? "untitled"}
