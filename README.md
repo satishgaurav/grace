@@ -215,6 +215,12 @@ label (CLK, REF, EN) or remove it. A link means: if the provider fails, the depe
   (`signal_links`), copied with copy/paste, and removed with either block.
 * A link covers "loses its function". Partial effects (a drifting clock degrading the sensor) still go through the
   provider's failure modes with a severity you set.
+* **From a KiCad import**: the importer looks for clock, reference, enable and reset nets (by pin or net name, or
+  an oscillator's output) that run from one block's output to another block's input - directly, through a
+  series resistor up to 100 ohm or through an AC-coupling capacitor. It doesn't add them: after opening, a
+  *Signal links found in the schematic* list lets you tick the real ones and add them (undoable). Close it to
+  decide later - they stay with the project (`link_suggestions`) and *review…* under the panel's empty
+  selection reopens it. Data buses and nets with several drivers are not suggested.
 
 **Negative-voltage rails** (inverting charge pumps, negative LDOs like the LT3094, negative load
 rails) are supported directly - just enter a negative Voltage/Vout/Vnom. A regulator's own output

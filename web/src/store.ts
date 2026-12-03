@@ -143,3 +143,11 @@ export const useNotice = create<NoticeState>()((set) => ({
     noticeTimer = setTimeout(() => set({ text: null }), tone === "warn" ? 8000 : 3500);
   },
 }));
+
+/** Whether the review of a KiCad import's signal-link suggestions is open (see LinkSuggestionsDialog). */
+export const useLinkReview = create<{ open: boolean; setOpen: (open: boolean) => void }>()(
+  (set) => ({
+    open: false,
+    setOpen: (open) => set({ open }),
+  }),
+);

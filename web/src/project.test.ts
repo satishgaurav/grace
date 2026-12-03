@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import {
+  acceptSuggestions,
   addLink,
   linkError,
   arrange,
@@ -483,6 +484,26 @@ describe("signal links", () => {
   const base = (): Project => ({
     ...newProject(),
     blocks: [block("OSC", "load"), block("S1", "load"), block("S2", "load")],
+  });
+
+  it("adds the ticked KiCad suggestions as links and drops the rest", () => {
+    const why = "Y1 OUT -> U2 MCLK";
+    const p: Project = {
+      ...addLink(base(), "OSC", "S2", "CLK"),
+      link_suggestions: [
+        { provider: "OSC", dependent: "S1", label: "CLK", why },
+        { provider: "OSC", dependent: "S2", label: "CLK", why }, // already linked: skipped
+        { provider: "S1", dependent: "S2", label: "EN", why },
+      ],
+    };
+    const q = acceptSuggestions(p, new Set([0, 1]));
+    expect(q.link_suggestions).toBeUndefined();
+    expect(q.signal_links?.map((l) => `${l.provider}>${l.dependent}`)).toEqual([
+      "OSC>S2",
+      "OSC>S1",
+    ]);
+    expect(acceptSuggestions(p, new Set()).signal_links).toHaveLength(1);
+    expect(removeBlocks(p, new Set(["S1"])).link_suggestions).toHaveLength(1);
   });
 
   it("refuses self-links and duplicates", () => {

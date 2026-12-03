@@ -1182,6 +1182,50 @@ def test_kicad_value_parsers():
         [24900.0, 4990.0, 0.02, 39.0, 2.2, 0.0, 1e6, 100.0, None]
 
 
+def _signal_netlist():
+    """+3V3 feeds an oscillator Y1, a sensor U2, an MCU U3 and an LDO U4 (-> 1V8). Y1 clocks U2 through a 33R
+    damping resistor and an AC-coupling capacitor; U3 enables U4 and reads U2's data (not a dependency)."""
+    from powertree.kicad.schematic import Component, Netlist, Pin
+    parts = {
+        "Y1": ("SIT8008", "MEMS oscillator", [("1", "EN", "input", ""), ("2", "GND", "power_in", "GND"),
+                                              ("3", "OUT", "output", "Net-(R5-Pad1)"), ("4", "VDD", "power_in", "+3V3")]),
+        "R5": ("33R", "", [("1", "~", "passive", "Net-(R5-Pad1)"), ("2", "~", "passive", "Net-(C1-Pad1)")]),
+        "C1": ("100nF", "", [("1", "~", "passive", "Net-(C1-Pad1)"), ("2", "~", "passive", "/SEN_MCLK")]),
+        "C2": ("100nF", "", [("1", "~", "passive", "+3V3"), ("2", "~", "passive", "GND")]),
+        "U2": ("CIS125", "image sensor", [("1", "VDD", "power_in", "+3V3"), ("2", "MCLK", "input", "/SEN_MCLK"),
+                                          ("3", "DOUT", "output", "/DATA"), ("4", "GND", "power_in", "GND")]),
+        "U3": ("STM32", "MCU", [("1", "VDD", "power_in", "+3V3"), ("2", "PA0", "input", "/DATA"),
+                                ("3", "PB1", "output", "/EN_LDO"), ("4", "VSS", "power_in", "GND")]),
+        "U4": ("TPS7A20", "LDO regulator", [("1", "IN", "power_in", "+3V3"), ("2", "OUT", "power_out", "/1V8"),
+                                            ("3", "EN", "input", "/EN_LDO"), ("4", "GND", "power_in", "GND")]),
+        "U5": ("ADC", "ADC", [("1", "VDD", "power_in", "/1V8"), ("2", "GND", "power_in", "GND")]),
+    }
+    comps, nets = {}, {}
+    for ref, (val, desc, pins) in parts.items():
+        comps[ref] = Component(ref, val, f"lib:{val}", {}, desc, [Pin(n, nm, t, net) for n, nm, t, net in pins])
+        for n, _nm, _t, net in pins:
+            if net:
+                nets.setdefault(net, []).append((ref, n))
+    return Netlist(comps, nets, root="sig.kicad_sch")
+
+
+def test_kicad_import_suggests_signal_links_without_adding_them():
+    from powertree.kicad.importer import build_project
+    p, rep = build_project(_signal_netlist())
+    name = {b.id: b.name for b in p.blocks.values()}
+    got = {(x["label"], name[x["dependent"]], name[x["provider"]]) for x in p.link_suggestions}
+    assert got == {("CLK", "U2 CIS125", "Y1 SIT8008"), ("EN", "1V8", "U3 STM32")}  # not U3 <- U2 on /DATA
+    clk = next(x for x in p.link_suggestions if x["label"] == "CLK")
+    assert clk["why"] == "Y1 OUT -> U2 MCLK on SEN_MCLK"  # through R5 and C1
+    assert p.signal_links == [] and len(rep.link_suggestions) == 2
+    assert compute(p).blocks  # suggestions don't affect the analysis
+    q = Project.from_dict(p.to_dict())
+    assert q.link_suggestions == p.link_suggestions
+    q.remove_block(clk["provider"])
+    assert [x["label"] for x in q.link_suggestions] == ["EN"]
+    assert "link_suggestions" not in Project().to_dict()  # files without any stay as they were
+
+
 def test_kicad_xml_netlist_import_matches_schematic_import():
     from powertree.kicad.importer import import_schematic
     xml = os.path.join(os.path.dirname(KICAD_MINI), "mini.xml")

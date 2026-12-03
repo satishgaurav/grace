@@ -343,6 +343,9 @@ class Project:
         # non-power dependencies (clock, reference, enable, control/data link): {id, provider, dependent,
         # label} - the dependent block loses its function when the provider fails (see reliability)
         self.signal_links: list[dict] = []
+        # signal links a KiCad import found, waiting for the user to accept or dismiss them: {provider,
+        # dependent, label, why} - not used by any analysis
+        self.link_suggestions: list[dict] = []
         self.id: str = uuid.uuid4().hex  # stable identity - names this project's local part library file
         self.id_unsaved = True  # id not yet written to the project file
 
@@ -369,6 +372,7 @@ class Project:
         self.connections = [c for c in self.connections if c.src != bid and c.dst != bid]
         self.clean_redundancy_groups()
         self.clean_signal_links()
+        self.link_suggestions = [x for x in self.link_suggestions if bid not in (x["provider"], x["dependent"])]
 
     # -- signal links (non-power dependencies) -------------------------------
     def add_signal_link(self, provider: str, dependent: str, label: str = "") -> dict:
@@ -641,7 +645,8 @@ class Project:
         return {"version": SCHEMA_VERSION, "settings": self.settings, "system_states": self.system_states,
                 "blocks": [b.to_dict() for b in self.blocks.values()],
                 "connections": [c.to_dict() for c in self.connections], "id": self.id,
-                "redundancy_groups": self.redundancy_groups, "signal_links": self.signal_links}
+                "redundancy_groups": self.redundancy_groups, "signal_links": self.signal_links,
+                **({"link_suggestions": self.link_suggestions} if self.link_suggestions else {})}
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
@@ -660,6 +665,8 @@ class Project:
         p.clean_redundancy_groups()
         p.signal_links = [dict(l) for l in d.get("signal_links", []) if isinstance(l, dict)]
         p.clean_signal_links()
+        p.link_suggestions = [dict(x) for x in d.get("link_suggestions", []) if isinstance(x, dict)
+                              and x.get("provider") in p.blocks and x.get("dependent") in p.blocks]
         return p
 
     def save(self, path: str) -> None:

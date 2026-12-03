@@ -203,7 +203,8 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         return {"project": proj.to_dict(), "report": {
             "source": rep.source, "summary": rep.summary(), "warnings": rep.warnings, "regulators": rep.regulators,
             "switches": rep.switches, "loads": rep.loads, "sources": rep.sources, "merged": rep.merged,
-            "from_library": rep.from_library, "lookup_candidates": rep.lookup_candidates}}
+            "from_library": rep.from_library, "lookup_candidates": rep.lookup_candidates,
+            "link_suggestions": rep.link_suggestions}}
 
     # -- online part lookup (Claude) -------------------------------------------------------------------
     @app.post("/api/parts/lookup")

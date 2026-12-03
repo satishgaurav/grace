@@ -17,7 +17,7 @@ import {
   updateBlock,
 } from "../project";
 import { sortRails } from "../untangle";
-import { edgeId, useStore } from "../store";
+import { edgeId, useLinkReview, useStore } from "../store";
 import type { Block, Port, Schema, SignalLink } from "../types";
 import { FieldInput, FieldRows } from "./Field";
 import { RedundancyBox } from "./RedundancyBox";
@@ -46,6 +46,16 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
     return (
       <div className="space-y-2 p-3 text-xs text-slate-500">
         <p>Select a block to edit it.</p>
+        {!!project.link_suggestions?.length && (
+          <button
+            className="w-full rounded border border-violet-300 bg-violet-50 px-2 py-1.5 text-left text-violet-800 hover:bg-violet-100"
+            onClick={() => useLinkReview.getState().setOpen(true)}
+          >
+            {project.link_suggestions.length} signal link
+            {project.link_suggestions.length === 1 ? "" : "s"} suggested by the KiCad import -
+            review…
+          </button>
+        )}
         <ul className="list-disc space-y-1 pl-4">
           <li>Drag parts from the palette onto the canvas</li>
           <li>Drag from an output dot to an input dot to wire them</li>

@@ -9,7 +9,10 @@ Recognises, from the netlist (see schematic.py):
 * rails: every regulator output, every power-symbol net (except grounds) and every named net with a
   voltage in its name that a part draws power from; a rail nobody drives becomes a source (a connector
   feeding it, or flagged as undriven);
-* loads: any other part drawing power from a rail - one input port per rail.
+* loads: any other part drawing power from a rail - one input port per rail;
+* signal-link suggestions: a clock, reference, enable or reset net from one block's output to another block's
+  input (directly or through a small series resistor) - put in ``Project.link_suggestions`` for the user to
+  confirm, not added as links.
 Voltages come from the rail name (3V3, 1V8, -2V7, 5V, 2.15V...) or, for SET-pin LDOs (LT3042/45/93/94),
 from the SET resistor. Currents, efficiencies and reliability data are not in a schematic: they are left
 at the defaults (or taken from a library part with the same part number) and listed in the report.
@@ -35,6 +38,15 @@ REGULATOR_WORDS = ("regulator", "ldo", "dc-dc", "dc/dc", "buck", "boost", "conve
 LINEAR_WORDS = ("ldo", "linear", "low dropout", "low-dropout")
 SET_PIN_LDOS = {"LT3041": 50e-6, "LT3042": 100e-6, "LT3045": 100e-6, "LT3093": -100e-6, "LT3094": -100e-6}
 CONNECTOR_REF = re.compile(r"^(J|P|CN|X|CON)\d", re.I)
+# signal links: which nets make a block depend on another one, by pin or net name
+LINK_CLASSES = (  # (label, name pattern) - first match wins
+    ("CLK", re.compile(r"(CLK|CLOCK|XIN|XI|XTAL\w*|OSC\w*|MCLK|SYSCLK|REFCLK\w*|EXTCLK|CLKIN\w*)", re.I)),
+    ("REF", re.compile(r"(V?REF\w*|REFIN|REFOUT|VREF[PN+-]?)", re.I)),
+    ("EN", re.compile(r"(N?EN|ENABLE|N?SHDN|SHUTDOWN|RUN|ON|N?CE|PWR_?EN|EN_?\w+|\w+_EN|PG|PGOOD|POWER_?GOOD)", re.I)),
+    ("RST", re.compile(r"(N?RST|N?RESET|RESET_?N|RST_?N|POR|N?MR)", re.I)),
+)
+DRIVER_TYPES = ("output", "power_out", "tri_state", "open_collector", "open_emitter")
+OSC_WORDS = ("oscillator", "xo", "tcxo", "ocxo", "vcxo", "mems osc", "clock generator", "clock buffer")
 
 
 def net_voltage(name: str) -> float | None:
@@ -76,6 +88,7 @@ class ImportReport:
     warnings: list[str] = field(default_factory=list)
     from_library: list[str] = field(default_factory=list)
     lookup_candidates: list[str] = field(default_factory=list)  # part numbers without library data
+    link_suggestions: list[str] = field(default_factory=list)  # suggested signal links, as text
 
     def summary(self) -> str:
         return (f"{len(self.regulators)} regulators, {len(self.switches)} switches, {len(self.loads)} loads, "
@@ -378,6 +391,9 @@ def build_project(nl: Netlist, library=None) -> tuple[Project, ImportReport]:
     if n_loads_no_current:
         rep.warnings.append(f"{n_loads_no_current} loads have no current yet - enter typ/max per rail (or look the "
                             "parts up online)")
+    p.link_suggestions = _suggest_links(nl, comps, block_of, rails, rail, is_gnd, p)
+    rep.link_suggestions = [f"{x['label']}: {p.blocks[x['dependent']].name} needs {p.blocks[x['provider']].name} "
+                            f"({x['why']})" for x in p.link_suggestions]
     _layout(p)
     rep.lookup_candidates = sorted({str(b.get("mpn")) for b in p.blocks.values()
                                     if b.kind != "source" and b.get("mpn") and not float(b.get("rel_value") or 0)})
@@ -441,6 +457,59 @@ def _apply_library(b, lib: dict, rep: ImportReport) -> None:
                 if k in tp:
                     port[k] = tp[k]
     rep.from_library.append(f"{b.name} <- {t.label}")
+
+
+def _link_class(*names: str) -> str:
+    for label, pat in LINK_CLASSES:
+        for n in names:
+            for tok in re.split(r"[/\s.]", n.rsplit("/", 1)[-1]):
+                if tok and pat.fullmatch(tok.lstrip("~{}").rstrip("}")):
+                    return label
+    return ""
+
+
+def _suggest_links(nl: Netlist, comps, block_of: dict, rails: set, rail, is_gnd, p: Project) -> list[dict]:
+    """Signal-link suggestions: a non-power net that runs from one block's output (or an oscillator's) to
+    another block's input and is a clock, reference, enable or reset by its pin / net name. A series resistor
+    up to 100 ohm (clock damping, 0R option, LVDS termination) or a capacitor between two signal nets (AC
+    coupling) joins the nets on either side."""
+    sig = _UF()
+    for c in comps.values():
+        nets = {q.net for q in c.pins if q.net}
+        if len(nets) != 2 or any(is_gnd(n) or rail(n) in rails for n in nets):
+            continue
+        val = parse_resistance(c.value) if re.match(r"^R\d", c.ref.upper()) else None
+        if (val is not None and val <= 100) or re.match(r"^C\d", c.ref.upper()):
+            sig.union(*sorted(nets))
+    groups: dict[str, list[str]] = defaultdict(list)
+    for n in nl.nets:
+        if n and not is_gnd(n) and rail(n) not in rails:
+            groups[sig.find(n)].append(n)
+    found: dict[tuple[str, str], dict] = {}
+    for nets in groups.values():
+        pins = [(ref, q) for n in nets for ref, num in nl.nets[n] if ref in block_of and ref in comps
+                for q in comps[ref].pins if q.number == num]
+        is_osc = lambda ref: any(w in _text(comps[ref]) for w in OSC_WORDS) or re.match(r"^(OSC|XO|Y|X)\d", ref, re.I)
+        drivers = {ref for ref, q in pins if q.etype in DRIVER_TYPES}
+        if not drivers:  # untyped (passive) pins: an oscillator's output still drives the net
+            drivers = {ref for ref, q in pins if is_osc(ref) and re.search(r"OUT|CLK", q.name, re.I)}
+        if len(drivers) != 1:
+            continue  # nothing drives it, or a shared bus / several drivers: no single provider
+        prov = next(iter(drivers))
+        for ref, q in pins:
+            if ref == prov or q.etype in DRIVER_TYPES or q.etype == "power_in":
+                continue
+            pin_name = lambda pn: pn.name if pn.name not in ("", "~") else f"pin {pn.number}"
+            drv_pin = pin_name(next((d for r2, d in pins if r2 == prov and d.etype in DRIVER_TYPES),
+                                    next(d for r2, d in pins if r2 == prov)))
+            label = "CLK" if is_osc(prov) else _link_class(q.name, *nets)
+            if not label:
+                continue
+            dep, pv = block_of[ref], block_of[prov]
+            name = min(nets, key=lambda n: (n.startswith("Net-("), len(n))).rsplit("/", 1)[-1]
+            found.setdefault((pv, dep), {"provider": pv, "dependent": dep, "label": label,
+                                         "why": f"{prov} {drv_pin} -> {ref} {pin_name(q)} on {name}"})
+    return [x for x in found.values() if x["provider"] != x["dependent"]]
 
 
 def _rail_voltage(r: str, nl: Netlist, rail) -> float | None:
@@ -533,6 +602,8 @@ def main(argv=None) -> int:
     print(rep.summary())
     for w in rep.warnings:
         print("  check:", w)
+    for x in rep.link_suggestions:
+        print("  suggested signal link:", x)
     if ns.out:
         proj.save(ns.out)
         print(f"saved {ns.out}")

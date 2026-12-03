@@ -141,6 +141,9 @@ export function removeBlocks(project: Project, ids: Set<string>): Project {
     blocks: project.blocks.filter((b) => !ids.has(b.id)),
     connections: project.connections.filter((c) => !ids.has(c.src) && !ids.has(c.dst)),
     signal_links: linksOf(project).filter((l) => !ids.has(l.provider) && !ids.has(l.dependent)),
+    link_suggestions: project.link_suggestions?.filter(
+      (x) => !ids.has(x.provider) && !ids.has(x.dependent),
+    ),
   });
 }
 
@@ -162,6 +165,16 @@ export function addLink(p: Project, provider: string, dependent: string, label =
   if (err) throw new Error(err);
   const link = { id: randomId(4), provider, dependent, label: label.trim() };
   return { ...p, signal_links: [...linksOf(p), link] };
+}
+
+/** Make the chosen KiCad link suggestions (indices into ``link_suggestions``) links; drops all of them. */
+export function acceptSuggestions(p: Project, chosen: Set<number>): Project {
+  let out: Project = { ...p, link_suggestions: undefined };
+  (p.link_suggestions ?? []).forEach((x, i) => {
+    if (chosen.has(i) && !linkError(out, x.provider, x.dependent))
+      out = addLink(out, x.provider, x.dependent, x.label);
+  });
+  return out;
 }
 
 export const updateLink = (p: Project, id: string, patch: Partial<SignalLink>): Project => ({

@@ -6,6 +6,7 @@ import { packages as webPackages } from "virtual:open-source";
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { TAGLINE } from "../brand";
+import { acceptSuggestions } from "../project";
 import { untangleImport } from "../untangle";
 import { useStore } from "../store";
 import type { ImportReport, LookupResult, Project } from "../types";
@@ -51,6 +52,71 @@ const btn =
   "rounded border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40";
 const primary =
   "rounded bg-blue-600 px-3 py-1 text-xs text-white hover:bg-blue-700 disabled:opacity-40";
+
+/** Review the signal links a KiCad import found: tick the real ones and add them as links. */
+export function LinkSuggestionsDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const project = useStore((s) => s.project);
+  const edit = useStore((s) => s.edit);
+  const list = project.link_suggestions ?? [];
+  const [chosen, setChosen] = useState(() => new Set(list.map((_, i) => i)));
+  const name = (id: string) => project.blocks.find((b) => b.id === id)?.name ?? id;
+  const finish = (keep: Set<number>) => {
+    edit((p) => acceptSuggestions(p, keep));
+    onOpenChange(false);
+  };
+  const toggle = (i: number) =>
+    setChosen((s) => {
+      const n = new Set(s);
+      if (n.has(i)) n.delete(i);
+      else n.add(i);
+      return n;
+    });
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Signal links found in the schematic">
+      <p className="mb-2 text-slate-600">
+        These clock, reference, enable and reset nets run from one block's output to another block's
+        input. As a signal link, the block that needs the signal fails with its provider in the
+        reliability analysis (severity, FMECA). Tick the ones that are real dependencies.
+      </p>
+      <ul className="mb-3 divide-y divide-slate-100 rounded border border-slate-200">
+        {list.map((x, i) => (
+          <li key={`${x.provider}-${x.dependent}`}>
+            <label className="flex cursor-pointer items-start gap-2 px-2 py-1.5 hover:bg-slate-50">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={chosen.has(i)}
+                onChange={() => toggle(i)}
+              />
+              <span className="w-9 shrink-0 font-semibold text-violet-700">{x.label}</span>
+              <span>
+                <b>{name(x.dependent)}</b> needs <b>{name(x.provider)}</b>
+                <span className="block text-slate-500">{x.why}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2">
+        <button className={primary} disabled={!chosen.size} onClick={() => finish(chosen)}>
+          Add {chosen.size} link{chosen.size === 1 ? "" : "s"}
+        </button>
+        <button className={btn} onClick={() => finish(new Set())}>
+          Dismiss all
+        </button>
+        <span className="ml-auto text-slate-500">
+          Close to decide later - they stay with the project.
+        </span>
+      </div>
+    </Modal>
+  );
+}
 
 export function KiCadImportDialog({
   open,
@@ -107,6 +173,10 @@ export function KiCadImportDialog({
         [`Sources (${r.sources.length})`, r.sources],
         [`Passed through - inductors, ferrites, shunts, 0R links (${r.merged.length})`, r.merged],
         [`Filled from your part library (${r.from_library.length})`, r.from_library],
+        [
+          `Suggested signal links - you confirm them after opening (${r.link_suggestions.length})`,
+          r.link_suggestions,
+        ],
       ]
     : [];
   return (

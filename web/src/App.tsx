@@ -9,7 +9,7 @@ import { Toolbar } from "./components/Toolbar";
 import { useAnalysis, useLibrary, useSchema } from "./hooks";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import { saveProject } from "./files";
-import { useNotice, useStore, useView } from "./store";
+import { useLinkReview, useNotice, useStore, useView } from "./store";
 
 const KiCadImportDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.KiCadImportDialog })),
@@ -19,6 +19,9 @@ const AboutDialog = lazy(() =>
 );
 const PartLookupDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.PartLookupDialog })),
+);
+const LinkSuggestionsDialog = lazy(() =>
+  import("./components/Dialogs").then((m) => ({ default: m.LinkSuggestionsDialog })),
 );
 
 function useResizable(initial: number, min: number, axis: "x" | "y", invert = false) {
@@ -52,6 +55,12 @@ export default function App() {
   const [bottom, startBottom] = useResizable(260, 120, "y", true);
   const shown = useView((s) => s.shown);
   const notice = useNotice();
+  const suggestions = useStore((s) => s.project.link_suggestions);
+  const review = useLinkReview();
+  useEffect(() => {
+    // a project just opened or imported with suggestions (an edit marks it dirty and doesn't reopen this)
+    if (suggestions?.length && !useStore.getState().dirty) useLinkReview.getState().setOpen(true);
+  }, [suggestions]);
   const theme = useView((s) => s.theme);
   useEffect(() => {
     // the "dark" class on <html> switches the palette (theme-dark.css) and React Flow's own dark styles
@@ -164,6 +173,9 @@ export default function App() {
             onOpenChange={setKicadOpen}
             onLookup={(parts) => setLookup(parts.join("\n"))}
           />
+        )}
+        {review.open && !kicadOpen && lookup === null && !!suggestions?.length && (
+          <LinkSuggestionsDialog open onOpenChange={review.setOpen} />
         )}
         {lookup !== null && (
           <PartLookupDialog

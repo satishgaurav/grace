@@ -52,6 +52,15 @@ export interface Project {
   connections: Connection[];
   redundancy_groups?: RedundancyGroup[];
   signal_links?: SignalLink[];
+  /** Signal links a KiCad import found, until the user accepts or dismisses them. */
+  link_suggestions?: LinkSuggestion[];
+}
+
+export interface LinkSuggestion {
+  provider: string;
+  dependent: string;
+  label: string;
+  why: string; // e.g. "U29 OUTPUT_Q -> U1 MCLK_P on MCLK_P"
 }
 
 export interface FieldSpec {
@@ -236,6 +245,7 @@ export interface ImportReport {
   merged: string[];
   from_library: string[];
   lookup_candidates: string[];
+  link_suggestions: string[];
 }
 
 export interface LookupResult {
