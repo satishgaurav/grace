@@ -132,7 +132,7 @@ and edit the shared global part library.
   `ant auth login`. Batch from the command line: `uv run powertree-parts LT3045 TPS7H4003 --json parts.json`.
 
 ## Model
-Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching or linear) /
+Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching, linear or push-pull) /
 **switch** (diode, load switch, ferrite) -> **load** (N input rails). Any block in the middle is both a load to the
 stage above and a source to the stage below.
 
@@ -140,6 +140,7 @@ stage above and a source to the stage below.
 |---|---|
 | Switching output | `Iin = \|Vout\|*Iout / (eta(Iout) * \|Vin\|)` |
 | Linear output | `Iin = Iout`, heat `(\|Vin\|-\|Vout\|)*Iout`; output sags toward 0 when headroom is short (flagged) |
+| Push-pull output (op-amp, VTT) | sourcing: as linear; sinking (`Iout < 0`): nothing from Vin, heat `\|Vout\|*\|Iout\|` to ground |
 | Quiescent current | `+ Iq` on the input of every regulator/switch, heat `\|Vin\|*Iq` (shown separately) |
 | Series switch | `Vout = Vin - Vdrop - I*Ron` (or `Vin + Vdrop + I*Ron` on a negative rail) |
 | Heat / passed | `Pdiss = Pin - Pout`; loads: all of `Pin` is heat |
@@ -244,6 +245,21 @@ selecting the wire):
 A source group's MTBF contribution to the headline system figure is computed from its exact `R(t)`
 (numerically integrated); the per-block table shows each member's FIT/share for reference, but that per-row
 number is an approximation (see Limits).
+
+### Op-amps: outputs that source and sink
+A regulator output of Type **push-pull** is an op-amp or VTT buffer: linear when it sources current, and it can
+also *sink* current pushed into its output. The *Op-amps* palette group has a generic op-amp buffer, a rail
+splitter (virtual ground) and a DDR VTT termination regulator; set *Sink limit* for the most it may sink.
+* A load rail's Typical/Maximum/Idle can be **negative**: the device returns that current into the rail.
+  *Termination network (VDDQ to VTT)* in *Loads* is the usual case - it draws from VDDQ and pushes the same
+  current into VTT, and its own heat is the difference.
+* The rail's current is the sum of what its loads draw, so a VTT rail with some lines high and some low nets
+  out; edges show a negative current where it flows back.
+* A sunk current goes to ground through the buffer: nothing is taken from its input, all of it is heat in the
+  buffer (the block shows *Sinks ... W*), and its efficiency is left blank.
+* Sinking current into a switching or linear output is an error (they can only source); current back into a
+  source is a warning (a battery being charged, say). A sink current above *Sink limit* is an error.
+* Single-supply only: a sunk current goes to ground, not to a negative supply rail.
 
 ### Controlled vs. uncontrolled sources
 A source's **Regulation** is `controlled` (always outputs its Voltage, e.g. a regulated rail) or

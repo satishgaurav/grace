@@ -437,7 +437,7 @@ def _apply_library(b, lib: dict, rep: ImportReport) -> None:
         b.params[k] = v
     if b.kind == "regulator" and t.ports:  # per-output efficiency/dropout/limit come from the part; Vout stays
         for port, tp in zip(b.ports, t.ports):
-            for k in ("mode", "eta", "eta_curve", "dropout", "imax"):
+            for k in ("mode", "eta", "eta_curve", "dropout", "imax", "isink_max"):
                 if k in tp:
                     port[k] = tp[k]
     rep.from_library.append(f"{b.name} <- {t.label}")

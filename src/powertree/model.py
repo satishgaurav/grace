@@ -6,9 +6,10 @@ to friendlier display units using ``FieldSpec.scale``.
 Block kinds
 -----------
 source     - supply / battery / connector.  Output ports only.
-regulator  - DC-DC converter, LDO or multi-rail PMIC.  One input, N outputs.
-             Every output channel is either ``switching`` (efficiency based)
-             or ``linear`` (Iin = Iout, dropout based).
+regulator  - DC-DC converter, LDO, multi-rail PMIC or op-amp buffer.  One input, N outputs.
+             Every output channel is ``switching`` (efficiency based), ``linear``
+             (Iin = Iout, dropout based) or ``push-pull`` (an op-amp / VTT buffer: linear
+             when sourcing, and it can also sink current, which it returns to ground).
 switch     - load switch / ferrite / diode / series element.  1 in, 1 out.
 load       - FPGA, NAND, MCU, sensor ...  N input rails, no outputs.
 """
@@ -171,11 +172,16 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
                       "shows each group's rail count."),
         FieldSpec("vout", "Vout", "float", 3.3, "V", 1.0, -1000, 1000, 3,
                   tip="Negative for an inverting charge pump or a negative LDO/regulator."),
-        FieldSpec("mode", "Type", "choice", "switching", choices=("switching", "linear")),
+        FieldSpec("mode", "Type", "choice", "switching", choices=("switching", "linear", "push-pull"),
+                  tip="push-pull: an op-amp or VTT termination buffer - linear when sourcing, and it can also "
+                      "sink current pushed into its output (it goes to ground, all of it as heat). "
+                      "Switching and linear outputs can only source."),
         FieldSpec("eta", "Efficiency", "float", 0.90, "", 1.0, 0.01, 1.0, 3,
                   tip="Switching only. Fraction (0.9 = 90 %), excluding Iq (modelled separately)."),
-        FieldSpec("dropout", "Dropout", "float", 0.0, "V", 1.0, 0, 100, 3, tip="Linear only."),
+        FieldSpec("dropout", "Dropout", "float", 0.0, "V", 1.0, 0, 100, 3, tip="Linear and push-pull: the headroom below Vin (an op-amp's output swing)."),
         FieldSpec("imax", "Imax (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3),
+        FieldSpec("isink_max", "Sink limit (0=none)", "float", 0.0, "A", 1.0, 0, 1e4, 3,
+                  tip="Push-pull only: the most current the output can sink."),
         FieldSpec("eta_curve", "Eff. curve  Iout:eta,...", "str", "",
                   tip="Optional, e.g. 0.01:0.6, 0.1:0.85, 1:0.92 (A:fraction). Overrides the flat value."),
     ],
@@ -188,10 +194,14 @@ PORT_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("tol", "Tol ±%", "float", 5.0, "%", 1.0, 0, 100, 1),
         FieldSpec("model", "Model", "choice", "current", choices=("current", "power"),
                   tip="current: values are amps.  power: constant-power load, values are watts."),
-        FieldSpec("typ", "Typical (A or W)", "float", 0.1, "", 1.0, 0, 1e6, 4),
-        FieldSpec("max", "Maximum (A or W)", "float", 0.15, "", 1.0, 0, 1e6, 4),
-        FieldSpec("idle", "Idle (A or W)", "float", 0.0, "", 1.0, 0, 1e6, 4,
-                  tip="Used instead of Typical/Maximum when this block's State = Idle."),
+        FieldSpec("typ", "Typical (A or W)", "float", 0.1, "", 1.0, -1e6, 1e6, 4,
+                  tip="Negative: the device returns current into this rail, e.g. termination resistors from "
+                      "VDDQ to VTT. The rail's supply must be able to sink it (a push-pull output)."),
+        FieldSpec("max", "Maximum (A or W)", "float", 0.15, "", 1.0, -1e6, 1e6, 4,
+                  tip="Negative: the device returns current into this rail, e.g. termination resistors from "
+                      "VDDQ to VTT. The rail's supply must be able to sink it (a push-pull output)."),
+        FieldSpec("idle", "Idle (A or W)", "float", 0.0, "", 1.0, -1e6, 1e6, 4,
+                  tip="Used instead of Typical/Maximum when this block's State = Idle. Negative returns current."),
         FieldSpec("redundancy", "Multi-source mode", "choice", "single", choices=REDUNDANCY_CHOICES,
                   tip="How multiple sources feeding this rail combine. 'single' keeps the old "
                       "one-driver-only rule."),

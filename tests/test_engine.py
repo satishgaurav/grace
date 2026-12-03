@@ -1570,3 +1570,64 @@ def test_signal_links_persist_and_follow_block_removal():
     del old["signal_links"]  # a file from before signal links
     assert Project.from_dict(old).signal_links == []
 
+
+# ---- push-pull outputs (op-amp / VTT buffer): source and sink
+def _vtt(vtt_a=-0.4, mode="push-pull", isink=0.0):
+    """1.2 V VDDQ supply and a VTT buffer on it at 0.6 V; a termination network draws 0.4 A from VDDQ and
+    ``vtt_a`` from VTT (negative: it pushes the current into VTT)."""
+    p = Project()
+    s = p.add_block("source", "VDDQ", ports=[{"name": "VDDQ", "v": 1.2}])
+    r = p.add_block("regulator", "VTT", {"iq": 0.0}, [{"name": "VTT", "vout": 0.6, "mode": mode, "dropout": 0.2,
+                                                      "isink_max": isink}])
+    t = p.add_block("load", "RTT", ports=[{"name": "VDDQ", "vnom": 1.2, "typ": 0.4, "max": 0.4},
+                                          {"name": "VTT", "vnom": 0.6, "typ": vtt_a, "max": vtt_a}])
+    p.connect(s.id, 0, r.id, 0)
+    p.connect(s.id, 0, t.id, 0)
+    p.connect(r.id, 0, t.id, 1)
+    return p, s, r, t
+
+
+def test_push_pull_sinks_to_ground_as_heat():
+    p, s, r, t = _vtt()
+    a = analyze(p)
+    br, bt = a.blocks[r.id], a.blocks[t.id]
+    assert br.outputs[0].i == pytest.approx(-0.4)
+    assert br.iin == pytest.approx(0.0)  # a sunk current goes to ground, nothing drawn from VDDQ
+    assert br.pdiss == pytest.approx(0.6 * 0.4)  # all of it heat in the buffer
+    assert br.eff is None
+    assert bt.pin == pytest.approx(1.2 * 0.4 - 0.6 * 0.4)  # the resistors take the difference
+    assert a.blocks[s.id].pout == pytest.approx(0.48)
+    assert sum(b.pdiss for b in a.blocks.values()) == pytest.approx(a.summary.p_source)
+    assert not [i for i in a.issues if i.severity != "info"]
+
+
+def test_push_pull_sources_like_linear():
+    p, s, r, t = _vtt(vtt_a=0.3)
+    br = analyze(p).blocks[r.id]
+    assert br.iin == pytest.approx(0.3)
+    assert br.pdiss == pytest.approx((1.2 - 0.6) * 0.3)
+
+
+def test_sink_limit_and_source_only_outputs():
+    a = analyze(_vtt(isink=0.25)[0])
+    assert any("sink limit" in i.message and i.severity == "error" for i in a.issues)
+    for mode in ("linear", "switching"):
+        a = analyze(_vtt(mode=mode)[0])
+        assert any("can only source" in i.message for i in a.issues), mode
+
+
+def test_current_back_into_a_source_warns():
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "V", "v": 3.3}])
+    l = p.add_block("load", "L", ports=[{"name": "V", "vnom": 3.3, "typ": -0.1, "max": -0.1}])
+    p.connect(s.id, 0, l.id, 0)
+    msgs = " ".join(i.message for i in analyze(p).issues)
+    assert "flows back into the source" in msgs and "returns more power" in msgs
+
+
+def test_opamp_library_parts():
+    from powertree.library import BUILTIN
+    keys = {t.key: t for t in BUILTIN}
+    for k in ("opamp", "rail_splitter", "vtt"):
+        assert keys[k].ports[0]["mode"] == "push-pull" and keys[k].ports[0]["isink_max"] > 0
+    assert keys["termination"].ports[1]["typ"] < 0

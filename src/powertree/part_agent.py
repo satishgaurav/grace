@@ -42,7 +42,7 @@ PART_SCHEMA = {
             "type": "object", "additionalProperties": False,
             "required": ["topology", "vin_min_v", "vin_max_v", "iq_a", "outputs"],
             "properties": {
-                "topology": {"type": "string", "enum": ["linear", "switching"]},
+                "topology": {"type": "string", "enum": ["linear", "switching", "push-pull"]},
                 "vin_min_v": _num, "vin_max_v": _num, "iq_a": _num,
                 "outputs": {"type": "array", "items": {
                     "type": "object", "additionalProperties": False,
@@ -97,11 +97,13 @@ Analog Devices' reliability data search, TI's MTBF/FIT estimator, Microchip/Rene
 reliability reports). Distributor pages only to find the datasheet.
 
 What to report:
-- kind: regulator (LDO, buck, boost, charge pump, PMIC - anything that produces output rails), switch (load \
+- kind: regulator (LDO, buck, boost, charge pump, PMIC, op-amp buffer, VTT termination regulator - anything \
+that produces output rails), switch (load \
 switch, eFuse, ideal diode, ORing diode), load (a device that consumes power: FPGA, sensor, MCU, ADC), source.
 - Units: volts, amps, ohms, watts, degC, degC/W. Efficiency as a fraction 0-1 at a typical operating point.
 - regulator outputs: one entry per output channel; for an adjustable output leave vout_v null and give the \
-range. iq_a is the quiescent current at no load, enabled.
+range. iq_a is the quiescent current at no load, enabled. topology push-pull is an output that can both \
+source and sink current (an op-amp, rail splitter or DDR VTT regulator); give its source limit as imax_a.
 - load rails: one entry per supply rail with nominal voltage, typical and max current.
 - thermal: theta_JA for the main package (say which in notes).
 - reliability: the FIT or MTBF exactly as published, with the temperature it is quoted at, its confidence \
@@ -289,7 +291,7 @@ def template_from_lookup(d: dict, category: str = "Looked up", scope: str = "glo
             imax = [o.get("imax_a") for o in reg.get("outputs") or []]
             if imax and all(x is not None for x in imax):
                 params["imax"] = float(sum(imax))
-        mode = "linear" if reg.get("topology") == "linear" else "switching"
+        mode = reg.get("topology") if reg.get("topology") in ("linear", "push-pull") else "switching"
         for i, o in enumerate(reg.get("outputs") or []):
             vout = _v(o.get("vout_v"), _v(o.get("vout_min_v"), _v(o.get("vout_max_v"), 1.0)))
             if kind == "source":
@@ -299,6 +301,8 @@ def template_from_lookup(d: dict, category: str = "Looked up", scope: str = "glo
                     "eta": float(_v(o.get("efficiency"), 0.9)), "dropout": float(_v(o.get("dropout_v"), 0.0))}
             if o.get("imax_a") is not None:
                 port["imax"] = float(o["imax_a"])
+                if mode == "push-pull":
+                    port["isink_max"] = float(o["imax_a"])  # sink limit: usually the same, check the datasheet
             ports.append(port)
     elif kind == "switch":
         sw = d.get("switch") or {}

@@ -136,7 +136,8 @@ function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
             <>
               <div>
                 Heat {num(r.pdiss)} W
-                {b.kind !== "load" && <> · Pass {num(r.pout)} W</>}
+                {b.kind !== "load" &&
+                  (r.pout < 0 ? <> · Sinks {num(-r.pout)} W</> : <> · Pass {num(r.pout)} W</>)}
               </div>
               <div className="text-slate-500">
                 {r.eff !== null && b.kind !== "load" && <>η {(r.eff * 100).toFixed(1)} % · </>}

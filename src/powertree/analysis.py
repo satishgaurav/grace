@@ -283,7 +283,7 @@ def analyze(project: Project) -> AnalysisResult:
                 for j, p in enumerate(b.ports):
                     if off or vin is None:
                         v_out[(bid, j)] = None
-                    elif p["mode"] == "linear":
+                    elif p["mode"] in ("linear", "push-pull"):
                         v_out[(bid, j)] = _linear_vout(p, vin)
                     else:
                         v_out[(bid, j)] = float(p["vout"])
@@ -316,8 +316,8 @@ def analyze(project: Project) -> AnalysisResult:
                 else:
                     tot = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
                     for j, p in enumerate(b.ports):
-                        io = i_out[(bid, j)]
-                        if p["mode"] == "linear":
+                        io = max(i_out[(bid, j)], 0.0)  # a sunk (negative) current goes to ground, not to VIN
+                        if p["mode"] in ("linear", "push-pull"):
                             tot += io
                         else:
                             vo = v_out.get((bid, j)) or 0.0
@@ -366,6 +366,9 @@ def analyze(project: Project) -> AnalysisResult:
                 io = i_out[(bid, j)]
                 v = v_out.get((bid, j)) or 0.0
                 r.outputs.append(PortResult(p["name"], v, io, abs(v) * io))
+                if io < -1e-12:
+                    add("warn", bid, f"{b.name}/{p['name']}: {-io:.3g} A flows back into the source - it must be "
+                                     f"able to sink it")
             r.pout = sum(o.p for o in r.outputs)
             r.pin = r.pout
             summary.p_source += r.pout
@@ -399,6 +402,9 @@ def analyze(project: Project) -> AnalysisResult:
             r.pin = sum(x.p for x in r.inputs)
             r.iin = sum(x.i for x in r.inputs)
             r.pdiss = r.pin
+            if r.pin < -1e-12:
+                add("warn", bid, f"{b.name}: returns more power ({-r.pin:.3g} W) than it draws - "
+                                 f"check the negative rail currents")
             r.vin = r.inputs[0].v if len(r.inputs) == 1 else None
         else:
             vin = v_in(bid, 0)
@@ -414,8 +420,8 @@ def analyze(project: Project) -> AnalysisResult:
                 io = i_out[(bid, j)]
                 r.outputs.append(PortResult(b.out_label(j), v, io, (abs(v) if v is not None else 0.0) * io))
             r.pout = sum(o.p for o in r.outputs)
-            r.pdiss = max(r.pin - r.pout, 0.0) if r.powered else 0.0
-            if r.pin > 0:
+            r.pdiss = max(r.pin - r.pout, 0.0) if r.powered else 0.0  # a sunk output's power adds to the heat
+            if r.pin > 0 and all(o.i >= 0 for o in r.outputs):
                 r.eff = r.pout / r.pin
             eff_iq = float(b.get("iq_idle") if state == "idle" else b.get("iq"))
             r.p_iq = abs(vin) * eff_iq if r.powered and vin is not None else 0.0
@@ -441,9 +447,16 @@ def analyze(project: Project) -> AnalysisResult:
                     im = float(p.get("imax", 0))
                     if im > 0 and i_out[(bid, j)] > im:
                         add("error", bid, f"{b.name}/{p['name']}: {i_out[(bid, j)]:.3g} A exceeds port limit {im:g} A")
+                    sink = -i_out[(bid, j)]
+                    if sink > 1e-12 and p["mode"] != "push-pull":
+                        add("error", bid, f"{b.name}/{p['name']}: {sink:.3g} A pushed into a {p['mode']} output, "
+                                          f"which can only source - use a push-pull output (op-amp / VTT buffer)")
+                    elif sink > 0 and float(p.get("isink_max", 0)) > 0 and sink > float(p["isink_max"]):
+                        add("error", bid, f"{b.name}/{p['name']}: sinks {sink:.3g} A, above its sink limit "
+                                          f"{float(p['isink_max']):g} A")
             if b.kind in ("regulator", "switch") and state != "off":
                 im = float(b.get("imax"))
-                tot = sum(i_out[(bid, j)] for j in range(b.n_out()))
+                tot = sum(max(i_out[(bid, j)], 0.0) for j in range(b.n_out()))
                 if im > 0 and tot > im:
                     add("error", bid, f"{b.name}: total output {tot:.3g} A exceeds limit {im:g} A")
 
