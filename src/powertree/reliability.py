@@ -425,6 +425,11 @@ def criticality(project: Project) -> dict[str, tuple[int, str]]:
     for c in project.connections:
         if c.src in consumers and c.dst in project.blocks and c.dst not in consumers[c.src]:
             consumers[c.src].append(c.dst)
+    # a signal link (clock, reference, enable...): the dependent loses its function with the provider
+    needs = {(l["provider"], l["dependent"]) for l in getattr(project, "signal_links", [])}
+    for prov, dep in needs:
+        if prov in consumers and dep in project.blocks and dep not in consumers[prov]:
+            consumers[prov].append(dep)
     out: dict[str, tuple[int, str]] = {}
     visiting: set[str] = set()
 
@@ -448,7 +453,8 @@ def criticality(project: Project) -> dict[str, tuple[int, str]]:
                 lv = inherited(worst)
                 res = (lv, "" if lv == 2 else f"level {lv} from {project.blocks[worst].name}")
         else:
-            takes_out = [d for d in kids if _single_input(project.blocks[d]) and inherited(d) < explicit]
+            takes_out = [d for d in kids if ((bid, d) in needs or _single_input(project.blocks[d]))
+                         and inherited(d) < explicit]
             if takes_out:
                 worst = min(takes_out, key=inherited)
                 lv = inherited(worst)
@@ -723,6 +729,9 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
     # -- severity of losing each block, then its failure modes (FMEA) and their end effects
     crit = criticality(project)
     nets = _nets(project)
+    dependents: dict[str, list[str]] = {}  # provider -> names of the blocks that need its signal
+    for l in getattr(project, "signal_links", []):
+        dependents.setdefault(l["provider"], []).append(project.blocks[l["dependent"]].name)
     for r in rows:
         r.severity, why = crit.get(r.block_id, (2, ""))
         if r.included and why:
@@ -734,7 +743,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         r.alpha_loss = 0.0
         for m in block_modes(b):
             if m["effect"] == LOSS:
-                level, hits = r.severity, []
+                level, hits = r.severity, sorted(dependents.get(r.block_id, []))  # lose their function too
                 r.alpha_loss += m["share"]
             elif m["effect"] == DEGRADED:
                 level, hits = parse_severity(m["severity"]) or 4, []

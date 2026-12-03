@@ -197,6 +197,22 @@ CN = SN × PN and the critical-item flag (severity 1, single point with severity
 propagation - ECSS-Q-ST-30C 6.5a). SN is 4..1 for severity 1..4 and PN is 4 (P > 1e-1), 3 (> 1e-3),
 2 (> 1e-5) or 1 per ECSS-Q-ST-30-02 - that standard isn't in `standards/`, so check these bands against it.
 
+**Signal links (non-power dependencies)**: a block can need another one without drawing power from it - a
+sensor and its oscillator, an ADC and its voltage reference, an enable or reset from a supervisor, a control or
+data link. Draw a link from the provider's bottom ◆ to the top ◆ of the block that needs it (dashed violet,
+right-angled), or use *+ Needs a signal from…* in the block's *Signal links* section; select a link to give it a
+label (CLK, REF, EN) or remove it. A link means: if the provider fails, the dependent loses its function.
+* An *auto* provider takes the dependent's severity, like a supplier does (an oscillator clocking a level-3
+  sensor is level 3, not loss of mission); an explicit lower severity is raised, with the reason in the Note.
+* The provider's loss-of-output FMECA line names the dependent ("loss of OSC; takes out SENSOR"). A lost signal
+  does not defeat redundancy the way a short does, and shorts still travel only along power wires.
+* Redundancy groups: blocks joined by a link count as one branch, so each sensor's own oscillator belongs to its
+  branch; a clock shared by both branches stays a single point in series.
+* No current flows on a link, so the power analysis is unchanged. Links are saved in the project file
+  (`signal_links`), copied with copy/paste, and removed with either block.
+* A link covers "loses its function". Partial effects (a drifting clock degrading the sensor) still go through the
+  provider's failure modes with a severity you set.
+
 **Negative-voltage rails** (inverting charge pumps, negative LDOs like the LT3094, negative load
 rails) are supported directly - just enter a negative Voltage/Vout/Vnom. A regulator's own output
 polarity is read from its Vout's sign, so one block can be an inverting charge pump (positive Vin,

@@ -8,6 +8,7 @@ import type {
   Project,
   RedundancyGroup,
   Schema,
+  SignalLink,
 } from "./types";
 
 export const randomId = (bytes: number) =>
@@ -33,6 +34,7 @@ export function newProject(): Project {
     blocks: [],
     connections: [],
     redundancy_groups: [],
+    signal_links: [],
   };
 }
 
@@ -138,8 +140,39 @@ export function removeBlocks(project: Project, ids: Set<string>): Project {
     ...project,
     blocks: project.blocks.filter((b) => !ids.has(b.id)),
     connections: project.connections.filter((c) => !ids.has(c.src) && !ids.has(c.dst)),
+    signal_links: linksOf(project).filter((l) => !ids.has(l.provider) && !ids.has(l.dependent)),
   });
 }
+
+// -- signal links: non-power dependencies (mirrors Project.add_signal_link) -----------------------------
+export const linksOf = (p: Project) => p.signal_links ?? [];
+export const linkEdgeId = (l: SignalLink) => `link:${l.id}`;
+
+export function linkError(p: Project, provider: string, dependent: string): string | null {
+  if (provider === dependent) return "a block can't depend on itself";
+  if (!p.blocks.some((b) => b.id === provider) || !p.blocks.some((b) => b.id === dependent))
+    return "unknown block";
+  if (linksOf(p).some((l) => l.provider === provider && l.dependent === dependent))
+    return "these blocks are already linked";
+  return null;
+}
+
+export function addLink(p: Project, provider: string, dependent: string, label = ""): Project {
+  const err = linkError(p, provider, dependent);
+  if (err) throw new Error(err);
+  const link = { id: randomId(4), provider, dependent, label: label.trim() };
+  return { ...p, signal_links: [...linksOf(p), link] };
+}
+
+export const updateLink = (p: Project, id: string, patch: Partial<SignalLink>): Project => ({
+  ...p,
+  signal_links: linksOf(p).map((l) => (l.id === id ? { ...l, ...patch } : l)),
+});
+
+export const removeLink = (p: Project, id: string): Project => ({
+  ...p,
+  signal_links: linksOf(p).filter((l) => l.id !== id),
+});
 
 // -- redundancy groups (mirrors Project.add_redundancy_group / clean_redundancy_groups) ---------------------
 export const groupsOf = (p: Project) => p.redundancy_groups ?? [];
@@ -164,6 +197,10 @@ export function splitBranches(p: Project, ids: string[]): string[][] {
   };
   for (const c of p.connections)
     if (inSel.has(c.src) && inSel.has(c.dst)) parent.set(find(c.src), find(c.dst));
+  // a block a branch needs a signal from (e.g. its own oscillator) belongs to that branch
+  for (const l of linksOf(p))
+    if (inSel.has(l.provider) && inSel.has(l.dependent))
+      parent.set(find(l.provider), find(l.dependent));
   const by = new Map<string, string[]>();
   for (const id of ids) by.set(find(id), [...(by.get(find(id)) ?? []), id]);
   const pos = new Map(p.blocks.map((b) => [b.id, b]));
@@ -321,6 +358,7 @@ export interface Clip {
   blocks: Block[];
   connections: Connection[];
   groups: RedundancyGroup[]; // groups wholly inside the copied blocks
+  links?: SignalLink[]; // signal links between the copied blocks
 }
 
 /** Snapshot of the selected blocks, the wires between them and any redundancy group they fully contain. */
@@ -332,6 +370,7 @@ export function copySelection(p: Project, ids: string[]): Clip | null {
     blocks,
     connections: p.connections.filter((c) => sel.has(c.src) && sel.has(c.dst)),
     groups: groupsOf(p).filter((g) => g.branches.flat().every((id) => sel.has(id))),
+    links: linksOf(p).filter((l) => sel.has(l.provider) && sel.has(l.dependent)),
   });
 }
 
@@ -368,6 +407,8 @@ export function pasteClip(
         connections: [...project.connections, { ...conn, priority: c.priority, share: c.share }],
       };
   }
+  for (const l of clip.links ?? [])
+    project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label);
   for (const g of clip.groups)
     project = addGroup(
       project,

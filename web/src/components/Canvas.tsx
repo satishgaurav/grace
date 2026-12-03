@@ -13,7 +13,18 @@ import {
 } from "@xyflow/react";
 import { useCallback, useMemo, useState, type DragEvent } from "react";
 import { num } from "../format";
-import { blockFromTemplate, connect, connectError, removeBlocks, sameConn } from "../project";
+import {
+  addLink,
+  blockFromTemplate,
+  connect,
+  connectError,
+  linkEdgeId,
+  linkError,
+  linksOf,
+  removeBlocks,
+  removeLink,
+  sameConn,
+} from "../project";
 import { edgeId, useStore, useView } from "../store";
 import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
 import { ArrangeBar } from "./ArrangeBar";
@@ -158,6 +169,24 @@ export function Canvas({
       };
     });
   }, [project.connections, analysis, selectedEdge]);
+  const linkEdges: Edge[] = useMemo(
+    () =>
+      linksOf(project).map((l) => ({
+        id: linkEdgeId(l),
+        type: "smoothstep", // right-angled: distinct from the curved power wires, and routed around the ends
+        source: l.provider,
+        sourceHandle: "sig-out",
+        target: l.dependent,
+        targetHandle: "sig-in",
+        selected: selectedEdge === linkEdgeId(l),
+        label: l.label || undefined,
+        labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
+        labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
+        style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
+      })),
+    [project, selectedEdge],
+  );
+  const allEdges = useMemo(() => [...edges, ...linkEdges], [edges, linkEdges]);
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<BlockNodeType>) => {
@@ -198,7 +227,9 @@ export function Canvas({
       // Edge "select" changes are ignored on purpose: a box selection also reports the wires inside the box,
       // which would replace the selected blocks with one connection. A wire is selected by clicking it.
       for (const ch of changes) {
-        if (ch.type === "remove")
+        if (ch.type === "remove" && ch.id.startsWith("link:"))
+          edit((p) => removeLink(p, ch.id.slice(5)));
+        else if (ch.type === "remove")
           edit((p) => ({ ...p, connections: p.connections.filter((c) => edgeId(c) !== ch.id) }));
       }
     },
@@ -212,8 +243,27 @@ export function Canvas({
     dst_port: parseHandle(c.targetHandle),
   });
 
+  const isSignal = (c: FlowConnection) =>
+    c.sourceHandle === "sig-out" || c.targetHandle === "sig-in";
+  const validity = (c: FlowConnection) =>
+    isSignal(c)
+      ? c.sourceHandle === "sig-out" && c.targetHandle === "sig-in"
+        ? linkError(useStore.getState().project, c.source, c.target)
+        : "a signal link goes from a block's bottom diamond to another block's top diamond"
+      : connectError(useStore.getState().project, toConn(c));
+
   const onConnect = useCallback(
     (c: FlowConnection) => {
+      if (isSignal(c)) {
+        const err = validity(c);
+        if (err) {
+          setToast(err);
+          setTimeout(() => setToast(null), 3500);
+          return;
+        }
+        edit((p) => addLink(p, c.source, c.target));
+        return;
+      }
       const conn = toConn(c);
       const err = connectError(useStore.getState().project, conn);
       if (err) {
@@ -244,17 +294,17 @@ export function Canvas({
     <div className="relative h-full w-full" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={allEdges}
         nodeTypes={nodeTypes}
         // the default badge is replaced by our own React Flow credit (ReactFlowCredit) and the About dialog
         proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onEdgeClick={(_e, edge) => selectEdge(edge.id)}
+        // a selected wire or link stays under the blocks, so it never stops a block being clicked
+        elevateEdgesOnSelect={false}
         onConnect={onConnect}
-        isValidConnection={(c) =>
-          connectError(useStore.getState().project, toConn(c as FlowConnection)) === null
-        }
+        isValidConnection={(c) => validity(c as FlowConnection) === null}
         onPaneClick={() => select([])}
         deleteKeyCode={["Backspace", "Delete"]}
         multiSelectionKeyCode={["Meta", "Shift", "Control"]}

@@ -1511,3 +1511,62 @@ def test_launcher_loads_projects_and_kicad_schematics(tmp_path):
     assert name == "board.json" and proj["blocks"] and note == "Opened board.json"
     proj, name, note = load(KICAD_MINI)
     assert name == "mini.json" and note.startswith("Imported ") and proj["blocks"]
+
+
+# ------------------------------------------------------------- signal links (non-power dependencies)
+def _with_oscillator():
+    """The sensor tree plus an oscillator OSC (100 FIT) powered from MAIN that clocks SENSOR."""
+    p, main, tx, pre, labg, sensor = _sensor_tree()
+    osc = p.add_block("load", "OSC", {"rel_unit": "FIT", "rel_value": 100.0, "ea": 0.0},
+                      [{"name": "VDD", "vnom": 5.0, "tol": 5, "typ": 0.001, "max": 0.001}])
+    p.connect(main.id, 0, osc.id, 0)
+    return p, sensor, osc
+
+
+def test_signal_link_gives_the_provider_its_dependents_severity():
+    p, sensor, osc = _with_oscillator()
+    sensor.params["severity"] = MAJOR  # a non-essential sensor channel
+    by = {b.name: b for b in compute(p, analyze(p)).blocks}
+    assert by["OSC"].severity == 2  # without the link: feeds nothing, so loss of mission (pessimistic)
+    p.add_signal_link(osc.id, sensor.id, "CLK")
+    rel = compute(p, analyze(p))
+    by = {b.name: b for b in rel.blocks}
+    assert by["OSC"].severity == 3 and "level 3 from SENSOR" in by["OSC"].note
+    assert by["OSC"].share == 0.0  # out of the loss-of-mission figure, like the sensor
+
+
+def test_signal_link_raises_an_explicit_lower_severity():
+    p, sensor, osc = _with_oscillator()
+    osc.params["severity"] = MINOR  # set too low by mistake: losing the clock loses the (level 2) sensor
+    p.add_signal_link(osc.id, sensor.id, "CLK")
+    by = {b.name: b for b in compute(p, analyze(p)).blocks}
+    assert by["OSC"].severity == 2 and "takes out SENSOR" in by["OSC"].note
+
+
+def test_signal_link_names_the_dependent_in_the_fmeca_without_propagating():
+    p, sensor, osc = _with_oscillator()
+    p.add_signal_link(osc.id, sensor.id, "CLK")
+    rel = compute(p, analyze(p))
+    m = next(m for m in rel.fmeca if m.block_name == "OSC")
+    assert m.end_effect == "loss of OSC; takes out SENSOR"
+    assert not m.propagates  # a lost signal doesn't defeat redundancy the way a short does
+
+
+def test_signal_links_persist_and_follow_block_removal():
+    p, sensor, osc = _with_oscillator()
+    p.add_signal_link(osc.id, sensor.id, " CLK ")
+    with pytest.raises(ValueError):
+        p.add_signal_link(osc.id, sensor.id)
+    with pytest.raises(ValueError):
+        p.add_signal_link(osc.id, osc.id)
+    q = Project.from_dict(p.to_dict())
+    assert [(l["provider"], l["dependent"], l["label"]) for l in q.signal_links] == [(osc.id, sensor.id, "CLK")]
+    q.remove_block(osc.id)
+    assert q.signal_links == []
+    d = p.to_dict()
+    d["signal_links"].append({"provider": "nope", "dependent": sensor.id})
+    assert len(Project.from_dict(d).signal_links) == 1  # unknown blocks dropped
+    old = p.to_dict()
+    del old["signal_links"]  # a file from before signal links
+    assert Project.from_dict(old).signal_links == []
+

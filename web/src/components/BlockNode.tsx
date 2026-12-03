@@ -113,6 +113,21 @@ function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
           );
         })}
       </div>
+      {/* signal links (clock, reference, enable...): provide at the bottom, receive at the top */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        id="sig-in"
+        title="Needs a signal from: drop a signal link here"
+        className="!h-2 !w-2 !rotate-45 !rounded-none !border-violet-600 !bg-violet-100"
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="sig-out"
+        title="Provides a signal (clock, reference, enable...): drag to the block that needs it"
+        className="!h-2 !w-2 !rotate-45 !rounded-none !border-violet-600 !bg-violet-100"
+      />
       <div className="space-y-0.5 border-t border-slate-200 px-2 py-1 text-slate-700">
         {r ? (
           b.kind === "source" ? (
@@ -120,7 +135,8 @@ function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
           ) : (
             <>
               <div>
-                Heat {num(r.pdiss)} W{b.kind !== "load" && <> · Pass {num(r.pout)} W</>}
+                Heat {num(r.pdiss)} W
+                {b.kind !== "load" && <> · Pass {num(r.pout)} W</>}
               </div>
               <div className="text-slate-500">
                 {r.eff !== null && b.kind !== "load" && <>η {(r.eff * 100).toFixed(1)} % · </>}

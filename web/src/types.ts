@@ -34,6 +34,15 @@ export interface RedundancyGroup {
   branches: string[][]; // block ids per branch
 }
 
+/** A non-power dependency: ``dependent`` loses its function when ``provider`` fails (a clock, reference,
+ * enable or control/data link). No current flows (see Project.add_signal_link). */
+export interface SignalLink {
+  id: string;
+  provider: string;
+  dependent: string;
+  label: string;
+}
+
 export interface Project {
   version: number;
   id: string;
@@ -42,6 +51,7 @@ export interface Project {
   blocks: Block[];
   connections: Connection[];
   redundancy_groups?: RedundancyGroup[];
+  signal_links?: SignalLink[];
 }
 
 export interface FieldSpec {

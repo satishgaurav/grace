@@ -330,6 +330,9 @@ class Project:
         # redundant parallel paths (see reliability.BranchGroup): {id, name, mode: active|standby, k,
         # branches: [[block id, ...], ...]} - the group works while k of its branches work
         self.redundancy_groups: list[dict] = []
+        # non-power dependencies (clock, reference, enable, control/data link): {id, provider, dependent,
+        # label} - the dependent block loses its function when the provider fails (see reliability)
+        self.signal_links: list[dict] = []
         self.id: str = uuid.uuid4().hex  # stable identity - names this project's local part library file
         self.id_unsaved = True  # id not yet written to the project file
 
@@ -355,6 +358,32 @@ class Project:
         self.blocks.pop(bid)
         self.connections = [c for c in self.connections if c.src != bid and c.dst != bid]
         self.clean_redundancy_groups()
+        self.clean_signal_links()
+
+    # -- signal links (non-power dependencies) -------------------------------
+    def add_signal_link(self, provider: str, dependent: str, label: str = "") -> dict:
+        """``dependent`` needs ``provider`` to work (e.g. a sensor and its oscillator); no current flows."""
+        if provider not in self.blocks or dependent not in self.blocks:
+            raise ValueError("unknown block")
+        if provider == dependent:
+            raise ValueError("a block can't depend on itself")
+        if any(l["provider"] == provider and l["dependent"] == dependent for l in self.signal_links):
+            raise ValueError("these blocks are already linked")
+        link = {"id": uuid.uuid4().hex[:8], "provider": provider, "dependent": dependent, "label": label.strip()}
+        self.signal_links.append(link)
+        return link
+
+    def clean_signal_links(self) -> None:
+        """Known, distinct blocks only; one link per provider/dependent pair."""
+        seen: set[tuple[str, str]] = set()
+        out = []
+        for l in self.signal_links:
+            key = (l.get("provider"), l.get("dependent"))
+            if key[0] in self.blocks and key[1] in self.blocks and key[0] != key[1] and key not in seen:
+                seen.add(key)
+                out.append({"id": l.get("id") or uuid.uuid4().hex[:8], "provider": key[0], "dependent": key[1],
+                            "label": str(l.get("label", "")).strip()})
+        self.signal_links = out
 
     # -- redundancy groups (parallel branches) -------------------------------
     def add_redundancy_group(self, branches: list[list[str]], name: str = "", k: int = 1,
@@ -602,7 +631,7 @@ class Project:
         return {"version": SCHEMA_VERSION, "settings": self.settings, "system_states": self.system_states,
                 "blocks": [b.to_dict() for b in self.blocks.values()],
                 "connections": [c.to_dict() for c in self.connections], "id": self.id,
-                "redundancy_groups": self.redundancy_groups}
+                "redundancy_groups": self.redundancy_groups, "signal_links": self.signal_links}
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
@@ -619,6 +648,8 @@ class Project:
                       int(cd.get("priority", 0)), float(cd.get("share", 1.0)))
         p.redundancy_groups = [dict(g) for g in d.get("redundancy_groups", []) if isinstance(g, dict)]
         p.clean_redundancy_groups()
+        p.signal_links = [dict(l) for l in d.get("signal_links", []) if isinstance(l, dict)]
+        p.clean_signal_links()
         return p
 
     def save(self, path: str) -> None:

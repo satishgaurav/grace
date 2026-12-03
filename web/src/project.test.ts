@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import {
+  addLink,
+  linkError,
   arrange,
   movePort,
   reorderPorts,
@@ -474,5 +476,53 @@ describe("reordering and removing rails", () => {
     expect(Object.fromEntries(q.connections.map((c) => [c.dst, R.ports[c.src_port].name]))).toEqual(
       { X: "O1", Y: "O2" },
     );
+  });
+});
+
+describe("signal links", () => {
+  const base = (): Project => ({
+    ...newProject(),
+    blocks: [block("OSC", "load"), block("S1", "load"), block("S2", "load")],
+  });
+
+  it("refuses self-links and duplicates", () => {
+    const p = addLink(base(), "OSC", "S1", " CLK ");
+    expect(p.signal_links).toMatchObject([{ provider: "OSC", dependent: "S1", label: "CLK" }]);
+    expect(linkError(p, "OSC", "S1")).toMatch(/already/);
+    expect(linkError(p, "S1", "S1")).toMatch(/itself/);
+    expect(() => addLink(p, "OSC", "S1")).toThrow();
+  });
+
+  it("go when either block is deleted", () => {
+    const p = addLink(addLink(base(), "OSC", "S1"), "OSC", "S2");
+    expect(removeBlocks(p, new Set(["S1"])).signal_links).toHaveLength(1);
+    expect(removeBlocks(p, new Set(["OSC"])).signal_links).toHaveLength(0);
+  });
+
+  it("are copied with the blocks they join", () => {
+    const p = addLink(base(), "OSC", "S1", "CLK");
+    const clip = copySelection(p, ["OSC", "S1"])!;
+    const { project, ids } = pasteClip(p, clip, 40);
+    const copies = project.signal_links!.filter((l) => ids.includes(l.provider));
+    expect(copies).toHaveLength(1);
+    expect(ids).toContain(copies[0].dependent);
+    expect(copies[0].label).toBe("CLK");
+  });
+
+  it("put a branch's own oscillator in its redundancy branch", () => {
+    // two sensors each with its own clock, no power wires inside the selection
+    const p = addLink(
+      addLink({ ...base(), blocks: [...base().blocks, block("OSC2", "load")] }, "OSC", "S1"),
+      "OSC2",
+      "S2",
+    );
+    const branches = splitBranches(p, ["OSC", "S1", "OSC2", "S2"]).map((br) => [...br].sort());
+    expect(branches).toEqual(
+      expect.arrayContaining([
+        ["OSC", "S1"],
+        ["OSC2", "S2"],
+      ]),
+    );
+    expect(branches).toHaveLength(2);
   });
 });

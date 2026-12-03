@@ -4,6 +4,11 @@ import { useState } from "react";
 import { fieldLabel, text } from "../format";
 import {
   PART_REL_KEYS,
+  addLink,
+  linkEdgeId,
+  linksOf,
+  removeLink,
+  updateLink,
   groupOf,
   movePort,
   pushPartReliability,
@@ -13,7 +18,7 @@ import {
 } from "../project";
 import { sortRails } from "../untangle";
 import { edgeId, useStore } from "../store";
-import type { Block, Port, Schema } from "../types";
+import type { Block, Port, Schema, SignalLink } from "../types";
 import { FieldInput, FieldRows } from "./Field";
 import { RedundancyBox } from "./RedundancyBox";
 import { Section } from "./Section";
@@ -25,6 +30,7 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
   const selectedEdge = useStore((s) => s.selectedEdge);
   if (!schema)
     return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
+  if (selectedEdge?.startsWith("link:")) return <LinkProps />;
   if (selectedEdge) return <EdgeProps />;
   if (selected.length > 1)
     return (
@@ -134,6 +140,7 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
         </Section>
       )}
       {schema.port_fields[b.kind].length > 0 && <PortsEditor schema={schema} block={b} />}
+      <SignalLinks block={b} />
       <Section title="Reliability">
         {member && (
           <p className="mb-1 flex items-center justify-between gap-2 rounded bg-blue-50 px-1.5 py-1 text-[11px] text-blue-900">
@@ -510,6 +517,132 @@ function MultiProps({ schema, ids }: { schema: Schema; ids: string[] }) {
             </label>
           );
         })}
+      </div>
+    </Section>
+  );
+}
+
+const LINK_HELP =
+  "A signal link says a block needs another one to work without drawing power from it - a clock, voltage " +
+  "reference, enable/reset or control/data link. If the provider fails, the dependent loses its function: the " +
+  "provider takes the dependent's severity and its FMECA end effect names it. No current flows.";
+
+/** A block's signal links: what it needs and what needs it, with a picker to add one. */
+function SignalLinks({ block: b }: { block: Block }) {
+  const project = useStore((s) => s.project);
+  const edit = useStore((s) => s.edit);
+  const selectEdge = useStore((s) => s.selectEdge);
+  const name = (id: string) => project.blocks.find((x) => x.id === id)?.name ?? id;
+  const needs = linksOf(project).filter((l) => l.dependent === b.id);
+  const feeds = linksOf(project).filter((l) => l.provider === b.id);
+  const candidates = project.blocks
+    .filter((o) => o.id !== b.id && !needs.some((l) => l.provider === o.id))
+    .sort((x, y) => x.name.localeCompare(y.name));
+  const row = (l: SignalLink, other: string) => (
+    <li key={l.id} className="flex items-center gap-1">
+      <button
+        className="truncate text-left text-violet-700 hover:underline"
+        title="Select this link"
+        onClick={() => selectEdge(linkEdgeId(l))}
+      >
+        {name(other)}
+        {l.label && <span className="text-slate-500"> · {l.label}</span>}
+      </button>
+      <button
+        className="ml-auto rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+        title="Remove this link"
+        aria-label={`Remove link with ${name(other)}`}
+        onClick={() => edit((p) => removeLink(p, l.id))}
+      >
+        <Trash2 size={12} />
+      </button>
+    </li>
+  );
+  return (
+    <Section title="Signal links (non-power)">
+      <p className="mb-1 text-[11px] text-slate-500" title={LINK_HELP}>
+        Clocks, references, enables, control/data links this block needs or provides. On the canvas:
+        drag from a block's bottom ◆ to the top ◆ of the block that needs it.
+      </p>
+      <div className="mb-1 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
+        <span className="text-slate-600">Needs</span>
+        <ul>
+          {needs.length ? (
+            needs.map((l) => row(l, l.provider))
+          ) : (
+            <li className="text-slate-400">–</li>
+          )}
+        </ul>
+        <span className="text-slate-600">Provides to</span>
+        <ul>
+          {feeds.length ? (
+            feeds.map((l) => row(l, l.dependent))
+          ) : (
+            <li className="text-slate-400">–</li>
+          )}
+        </ul>
+      </div>
+      <select
+        className="w-full rounded border border-slate-300 px-1 py-0.5 text-[11px]"
+        value=""
+        aria-label="Add a block this one needs a signal from"
+        onChange={(e) => e.target.value && edit((p) => addLink(p, e.target.value, b.id))}
+      >
+        <option value="">+ Needs a signal from…</option>
+        {candidates.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </Section>
+  );
+}
+
+/** A selected signal link: its label, and removing it. */
+function LinkProps() {
+  const project = useStore((s) => s.project);
+  const selectedEdge = useStore((s) => s.selectedEdge);
+  const edit = useStore((s) => s.edit);
+  const select = useStore((s) => s.select);
+  const l = linksOf(project).find((x) => linkEdgeId(x) === selectedEdge);
+  if (!l) return null;
+  const name = (id: string) => project.blocks.find((x) => x.id === id)?.name ?? id;
+  return (
+    <Section title="Signal link">
+      <p className="mb-2 text-xs text-slate-700">
+        <b>{name(l.dependent)}</b> needs <b>{name(l.provider)}</b>
+      </p>
+      <div className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] items-center gap-x-2 text-xs">
+        <span className="text-slate-600">Label</span>
+        <input
+          key={l.id}
+          className="rounded border border-slate-300 px-1"
+          placeholder="e.g. CLK, REF, EN"
+          defaultValue={l.label}
+          onBlur={(e) =>
+            e.target.value.trim() !== l.label &&
+            edit((p) => updateLink(p, l.id, { label: e.target.value.trim() }))
+          }
+        />
+      </div>
+      <p className="mb-2 text-[11px] text-slate-500">{LINK_HELP}</p>
+      <div className="flex gap-1">
+        <button
+          className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50"
+          onClick={() => select([l.provider])}
+        >
+          Select {name(l.provider)}
+        </button>
+        <button
+          className="rounded border border-slate-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"
+          onClick={() => {
+            edit((p) => removeLink(p, l.id));
+            select([]);
+          }}
+        >
+          Remove link
+        </button>
       </div>
     </Section>
   );
