@@ -34,6 +34,7 @@ import {
 } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { api } from "../api";
+import { TAGLINE } from "../brand";
 import { canWriteFiles, exportResults, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
 import { newProject } from "../project";
@@ -336,8 +337,12 @@ export function Toolbar({
           ref={header}
           className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1"
         >
-          <div className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800">
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-5 w-5" /> PowerTree
+          <div
+            className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800"
+            title={`PowerTree - ${TAGLINE}`}
+          >
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-5 w-5" />{" "}
+            PowerTree
             <span
               className="max-w-40 truncate text-xs font-normal text-slate-500"
               title={fileName ?? "untitled"}

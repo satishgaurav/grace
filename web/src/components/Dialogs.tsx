@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { packages as webPackages } from "virtual:open-source";
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
+import { TAGLINE } from "../brand";
 import { untangleImport } from "../untangle";
 import { useStore } from "../store";
 import type { ImportReport, LookupResult, Project } from "../types";
@@ -465,10 +466,11 @@ export function AboutDialog({
                 target="_blank"
                 rel="noreferrer"
               >
-                {server.data?.license || "MIT"} licence
+                {server.data?.license || "Apache-2.0"} licence
               </a>
             </span>
           </p>
+          <p className="font-medium text-emerald-700 italic">{TAGLINE}</p>
           <p className="text-slate-600">
             Power-tree, heat and reliability (MTBF, ECSS-Q-ST-30 severity, FMEA / FMECA) analysis
             for electronics.

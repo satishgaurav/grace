@@ -1,5 +1,7 @@
 # PowerTree
 
+*Mother Tree for System Architecture*
+
 Tool for (1) steady-state power / heat estimation of an electronics power architecture and
 (2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data.
 The app runs in the browser (React + React Flow, built with Vite+) on a local or hosted FastAPI server that
