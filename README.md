@@ -310,5 +310,6 @@ min/max` and headroom across the whole unregulated range.
 
 ## Licence
 
-MIT - see [LICENSE](LICENSE). The open-source packages PowerTree uses keep their own licences; the web
+Apache License 2.0 - see [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including 0.2.0 were
+published under the MIT licence and stay available under it. The open-source packages PowerTree uses keep their own licences; the web
 app's About dialog lists each one with its version, licence and project link.

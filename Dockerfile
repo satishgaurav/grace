@@ -19,7 +19,7 @@ RUN POWERTREE_BASE=$POWERTREE_BASE pnpm exec vp build
 FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src/ src/
 RUN uv pip install --system --no-cache --no-deps . \
  && uv pip install --system --no-cache "fastapi>=0.120" "uvicorn[standard]>=0.30" "python-multipart>=0.0.9" "anthropic>=1.7" "openpyxl>=3.1"

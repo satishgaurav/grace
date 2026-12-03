@@ -1449,7 +1449,7 @@ def test_api_reports_redundancy_groups(api):
 
 def test_api_about_lists_the_python_packages_with_licences(api):
     out = api.get("/api/about").json()
-    assert out["version"] == "0.2.0" and out["license"] == "MIT" and out["python"].count(".") == 2
+    assert out["version"] == "0.2.0" and out["license"] == "Apache-2.0" and out["python"].count(".") == 2
     by = {p["name"].lower(): p for p in out["packages"]}
     assert {"fastapi", "anthropic", "openpyxl", "uvicorn"} <= set(by)
     assert by["fastapi"]["license"] == "MIT" and by["fastapi"]["url"].startswith("https://")

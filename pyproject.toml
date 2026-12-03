@@ -7,8 +7,8 @@ name = "powertree"
 version = "0.2.0"
 description = "Power-tree estimation and MTBF reliability for electronics architectures"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=1.7",
