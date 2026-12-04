@@ -133,7 +133,7 @@ const fmecaColumns: Column<FmecaRow>[] = [
 ];
 
 const tabCls =
-  "border-b-2 border-transparent px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 data-[state=active]:border-blue-600 data-[state=active]:font-medium data-[state=active]:text-slate-900";
+  "shrink-0 border-b-2 border-transparent px-3 py-1.5 text-xs whitespace-nowrap text-slate-600 hover:text-slate-900 data-[state=active]:border-blue-600 data-[state=active]:font-medium data-[state=active]:text-slate-900";
 
 function Level({ name, level, mission }: { name: string; level: SuccessLevel; mission: string }) {
   return (
@@ -185,7 +185,7 @@ export function ResultsPanel({
 
   return (
     <Tabs.Root defaultValue="power" className="flex h-full flex-col">
-      <Tabs.List className="flex items-center border-b border-slate-200 bg-slate-50 px-2">
+      <Tabs.List className="flex items-center overflow-x-auto border-b border-slate-200 bg-slate-50 px-2">
         <Tabs.Trigger value="power" className={tabCls}>
           Power &amp; heat
         </Tabs.Trigger>
@@ -201,7 +201,7 @@ export function ResultsPanel({
             <span className="ml-1 rounded bg-red-600 px-1 text-[10px] text-white">{errors}</span>
           )}
         </Tabs.Trigger>
-        <div className="ml-auto truncate pl-4 text-[11px]">{status}</div>
+        <div className="ml-auto min-w-0 truncate pl-4 text-[11px] max-[899px]:hidden">{status}</div>
       </Tabs.List>
       <Tabs.Content value="power" className="min-h-0 flex-1">
         <DataTable

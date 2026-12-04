@@ -199,6 +199,20 @@ describe("view toggles", () => {
     toggle("minimap");
   });
 
+  it("start following the device's theme and cycle auto -> light -> dark -> auto", () => {
+    const { toggleTheme } = useView.getState();
+    expect(useView.getState().theme).toBe("system");
+    const seen = [1, 2, 3].map(() => (toggleTheme(), useView.getState().theme));
+    expect(seen).toEqual(["light", "dark", "system"]);
+  });
+
+  it("treat a stored light theme from before version 1 as the old default, not a choice", async () => {
+    const migrate = useView.persist.getOptions().migrate!;
+    expect(await migrate({ theme: "light" }, 0)).toMatchObject({ theme: "system" });
+    expect(await migrate({ theme: "dark" }, 0)).toMatchObject({ theme: "dark" });
+    expect(await migrate({ theme: "light" }, 1)).toMatchObject({ theme: "light" });
+  });
+
   it("a saved preference from before a pane existed keeps the new pane shown", async () => {
     localStorage.setItem(
       "powertree-view",

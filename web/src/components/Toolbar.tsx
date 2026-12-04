@@ -8,7 +8,10 @@ import {
   Cpu,
   Info,
   Map as MapIcon,
+  Monitor,
   Moon,
+  MoreHorizontal,
+  SlidersHorizontal,
   Sun,
   PanelBottom,
   PanelLeft,
@@ -37,8 +40,9 @@ import { api } from "../api";
 import { TAGLINE } from "../brand";
 import { canWriteFiles, exportResults, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
+import { useCompact, useResolvedTheme } from "../hooks";
 import { newProject } from "../project";
-import { useStore, useView, type Pane } from "../store";
+import { usePanels, useStore, useView, type Pane } from "../store";
 import { Tip, TipProvider } from "./Tip";
 
 const btn =
@@ -82,16 +86,18 @@ interface Action {
   label: string;
   title: string;
   run: () => void;
+  disabled?: boolean;
 }
 
 /** A labelled toolbar button opening a menu of actions (each with its name and what it does). */
 function ToolMenu({ icon, label, actions }: { icon: ReactNode; label: string; actions: Action[] }) {
+  const labels = useContext(Labels);
   return (
     <DropdownMenu.Root>
       <Tip name={label} detail={actions.map((a) => a.label.replace(/…$/, "")).join(", ")}>
         <DropdownMenu.Trigger className={btn} aria-label={label}>
           {icon}
-          <span>{label}</span>
+          {labels && <span>{label}</span>}
           <ChevronDown size={12} className="text-slate-500" />
         </DropdownMenu.Trigger>
       </Tip>
@@ -105,7 +111,8 @@ function ToolMenu({ icon, label, actions }: { icon: ReactNode; label: string; ac
             <DropdownMenu.Item
               key={a.label}
               onSelect={a.run}
-              className="flex cursor-default items-start gap-2 rounded px-2 py-1.5 outline-none data-[highlighted]:bg-slate-100"
+              disabled={a.disabled}
+              className="flex cursor-default items-start gap-2 rounded px-2 py-1.5 outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-slate-100"
             >
               <span className="mt-px text-slate-500">{a.icon}</span>
               <span>
@@ -137,32 +144,54 @@ function ViewToggles() {
   const shown = useView((s) => s.shown);
   const toggle = useView((s) => s.toggle);
   const theme = useView((s) => s.theme);
+  const resolved = useResolvedTheme();
   const toggleTheme = useView((s) => s.toggleTheme);
+  const compact = useCompact();
+  const drawer = usePanels((s) => s.drawer);
+  const toggleDrawer = usePanels((s) => s.toggleDrawer);
+  const next = ({ system: "light", light: "dark", dark: "system" } as const)[theme];
+  const themeName = { system: `Auto (${resolved} now)`, light: "Light", dark: "Dark" }[theme];
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label="Show or hide panes">
-      {PANES.map(({ pane, icon, label }) => (
-        <Tip key={pane} name={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}>
-          <button
-            aria-pressed={shown[pane]}
-            aria-label={`${shown[pane] ? "Hide" : "Show"} ${label.toLowerCase()}`}
-            onClick={() => toggle(pane)}
-            className={
-              shown[pane]
-                ? "rounded bg-slate-200 p-1 text-slate-800 hover:bg-slate-300"
-                : "rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-            }
-          >
-            {icon}
-          </button>
-        </Tip>
-      ))}
-      <Tip name={theme === "light" ? "Dark mode" : "Light mode"} detail="Switch the colour theme">
+      {PANES.filter(({ pane }) => !(compact && pane === "minimap")).map(({ pane, icon, label }) => {
+        // small screens: the library and properties are drawers over the canvas (see usePanels)
+        const drawerPane = compact && (pane === "palette" || pane === "properties");
+        const on = drawerPane ? drawer === pane : shown[pane];
+        return (
+          <Tip key={pane} name={`${on ? "Hide" : "Show"} ${label.toLowerCase()}`}>
+            <button
+              aria-pressed={on}
+              aria-label={`${on ? "Hide" : "Show"} ${label.toLowerCase()}`}
+              onClick={() =>
+                drawerPane ? toggleDrawer(pane as "palette" | "properties") : toggle(pane)
+              }
+              className={
+                on
+                  ? "rounded bg-slate-200 p-1 text-slate-800 hover:bg-slate-300"
+                  : "rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+              }
+            >
+              {icon}
+            </button>
+          </Tip>
+        );
+      })}
+      <Tip
+        name={`Theme: ${themeName}`}
+        detail={`Click for ${next === "system" ? "auto (follow this device)" : next}`}
+      >
         <button
-          aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+          aria-label={`Theme: ${themeName}. Switch to ${next === "system" ? "auto" : next}`}
           onClick={toggleTheme}
           className="ml-1 rounded p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
         >
-          {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+          {theme === "system" ? (
+            <Monitor size={14} />
+          ) : theme === "light" ? (
+            <Sun size={14} />
+          ) : (
+            <Moon size={14} />
+          )}
         </button>
       </Tip>
     </div>
@@ -248,7 +277,10 @@ export function Toolbar({
   // file and export actions grouped into labelled menus -> icons only. A stage is skipped while its row
   // would wrap; the width where that happened is remembered, so it comes back once there is room again.
   // The fold button forces icons only.
-  const fold = useView((v) => v.foldToolbar);
+  const compact = useCompact(); // phones: icons only, grouped into menus; the settings row folds away
+  const settingsOpen = usePanels((p) => p.settings);
+  const toggleSettings = usePanels((p) => p.toggleSettings);
+  const fold = useView((v) => v.foldToolbar) || compact;
   const toggleFold = useView((v) => v.toggleFoldToolbar);
   const header = useRef<HTMLElement>(null);
   const lastButton = useRef<HTMLDivElement>(null);
@@ -323,6 +355,27 @@ export function Toolbar({
       run: () => void exportResults("xlsx"),
     },
   ];
+  const moreActions: Action[] = [
+    {
+      icon: <Cpu size={14} />,
+      label: "Import KiCad",
+      title: "Build the power tree from a KiCad schematic",
+      run: onImportKicad,
+    },
+    {
+      icon: <Globe size={14} />,
+      label: "Look up parts",
+      title: "Look up part data online (Claude)",
+      run: onLookup,
+    },
+    {
+      icon: <BookmarkPlus size={14} />,
+      label: "Save part",
+      title: "Save the selected block as a library part",
+      run: () => void saveToLibrary(),
+      disabled: selected.length !== 1,
+    },
+  ];
   const button = (a: Action) => (
     <ToolButton key={a.label} icon={a.icon} label={a.label} title={a.title} onClick={a.run} />
   );
@@ -338,20 +391,30 @@ export function Toolbar({
           className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1"
         >
           <div
-            className="mr-2 flex items-center gap-1.5 font-semibold text-slate-800"
+            className="mr-2 flex min-w-0 items-center gap-1.5 font-semibold text-slate-800"
             title={`PowerTree - ${TAGLINE}`}
           >
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-5 w-5" />{" "}
-            PowerTree
+            {!compact && "PowerTree"}
             <span
-              className="max-w-40 truncate text-xs font-normal text-slate-500"
+              className={`${compact ? "max-w-24" : "max-w-40"} truncate text-xs font-normal text-slate-500`}
               title={fileName ?? "untitled"}
             >
               {fileName ?? "untitled"}
               {dirty && " *"}
             </span>
           </div>
-          {stage === 1 ? (
+          {compact ? (
+            <>
+              <ToolMenu icon={<FileText size={14} />} label="File" actions={fileActions} />
+              <ToolMenu
+                icon={<FileSpreadsheet size={14} />}
+                label="Export"
+                actions={exportActions}
+              />
+              <ToolMenu icon={<MoreHorizontal size={14} />} label="More" actions={moreActions} />
+            </>
+          ) : stage === 1 ? (
             <>
               <ToolMenu
                 icon={<FileText size={14} />}
@@ -368,26 +431,21 @@ export function Toolbar({
           ) : (
             [...fileActions, ...exportActions].map(button)
           )}
-          <span className="mx-1 h-5 w-px bg-slate-300" />
-          <ToolButton
-            icon={<Cpu size={14} />}
-            label="Import KiCad"
-            title="Build the power tree from a KiCad schematic"
-            onClick={onImportKicad}
-          />
-          <ToolButton
-            icon={<Globe size={14} />}
-            label="Look up parts"
-            title="Look up part data online (Claude)"
-            onClick={onLookup}
-          />
-          <ToolButton
-            icon={<BookmarkPlus size={14} />}
-            label="Save part"
-            title="Save the selected block as a library part"
-            onClick={() => void saveToLibrary()}
-            disabled={selected.length !== 1}
-          />
+          {!compact && (
+            <>
+              <span className="mx-1 h-5 w-px bg-slate-300" />
+              {moreActions.map((a) => (
+                <ToolButton
+                  key={a.label}
+                  icon={a.icon}
+                  label={a.label}
+                  title={a.title}
+                  onClick={a.run}
+                  disabled={a.disabled}
+                />
+              ))}
+            </>
+          )}
           <span className="mx-1 h-5 w-px bg-slate-300" />
           <ToolButton
             icon={<Undo2 size={14} />}
@@ -407,25 +465,42 @@ export function Toolbar({
           <ViewToggles />
           {/* pinned to the right end of the row (ml-auto takes only spare space, so wrapping is still measured) */}
           <div ref={lastButton} className="ml-auto flex items-center gap-0.5">
-            <Tip
-              name={fold ? "Unfold toolbar" : "Fold toolbar"}
-              detail={
-                fold
-                  ? "Show the button labels"
-                  : stage === 2
-                    ? "Icons only - folded for now because the labels don't fit"
-                    : "Icons only; hover a button for its name"
-              }
-            >
-              <button
-                className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
-                aria-pressed={fold}
-                aria-label={fold ? "Unfold toolbar" : "Fold toolbar"}
-                onClick={toggleFold}
+            {compact && (
+              <Tip
+                name={settingsOpen ? "Hide settings" : "Settings"}
+                detail="Scenario, ambient, mission…"
               >
-                {fold ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
-              </button>
-            </Tip>
+                <button
+                  className={`rounded p-1 ${settingsOpen ? "bg-slate-200 text-slate-800" : "text-slate-500 hover:bg-slate-200"}`}
+                  aria-pressed={settingsOpen}
+                  aria-label="Settings"
+                  onClick={toggleSettings}
+                >
+                  <SlidersHorizontal size={14} />
+                </button>
+              </Tip>
+            )}
+            {!compact && (
+              <Tip
+                name={fold ? "Unfold toolbar" : "Fold toolbar"}
+                detail={
+                  fold
+                    ? "Show the button labels"
+                    : stage === 2
+                      ? "Icons only - folded for now because the labels don't fit"
+                      : "Icons only; hover a button for its name"
+                }
+              >
+                <button
+                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                  aria-pressed={fold}
+                  aria-label={fold ? "Unfold toolbar" : "Fold toolbar"}
+                  onClick={toggleFold}
+                >
+                  {fold ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+                </button>
+              </Tip>
+            )}
             <ToolButton
               icon={<Info size={14} />}
               label="About"
@@ -437,107 +512,114 @@ export function Toolbar({
             className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"
             style={{ paddingLeft: Math.max(canvasLeft - 8, 0) }} // minus the header's own 8 px padding
           >
-            <label className="flex items-center gap-1">
-              Scenario
-              <select
-                className={field}
-                value={text(s.scenario, "typ")}
-                onChange={(e) => set("scenario", e.target.value)}
-              >
-                <option value="typ">typical</option>
-                <option value="max">max</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-1" title="Voltage uncontrolled sources output">
-              Source corner
-              <select
-                className={field}
-                value={text(s.source_corner, "typ")}
-                onChange={(e) => set("source_corner", e.target.value)}
-              >
-                <option>min</option>
-                <option>typ</option>
-                <option>max</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-1">
-              System state
-              <select
-                className={field}
-                value={text(s.active_system_state)}
-                onChange={(e) => {
-                  if (e.target.value === "__add") {
-                    const n = prompt("New system state (operating mode), e.g. STANDBY")?.trim();
-                    if (n && !project.system_states.includes(n))
-                      edit((p) => ({
-                        ...p,
-                        system_states: [...p.system_states, n],
-                        settings: { ...p.settings, active_system_state: n },
-                      }));
-                  } else set("active_system_state", e.target.value || null);
-                }}
-              >
-                <option value="">Base</option>
-                {project.system_states.map((st) => (
-                  <option key={st}>{st}</option>
-                ))}
-                <option value="__add">+ Add state…</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-1">
-              Ambient
-              <input
-                className={`${field} w-14 text-right`}
-                type="number"
-                step="1"
-                value={Number(s.ambient_c ?? 25)}
-                onChange={(e) => set("ambient_c", Number(e.target.value))}
-              />
-              °C
-            </label>
-            <label className="flex items-center gap-1">
-              Mission
-              <input
-                className={`${field} w-20 text-right`}
-                type="number"
-                step={missionYears ? 0.5 : 100}
-                value={Number(mission.toFixed(missionYears ? 2 : 0))}
-                onChange={(e) =>
-                  set(
-                    "mission_h",
-                    Math.max(Number(e.target.value), 0.01) * (missionYears ? 8760 : 1),
-                  )
-                }
-              />
-              <select
-                className={field}
-                value={missionYears ? "y" : "h"}
-                onChange={(e) => set("mission_unit", e.target.value)}
-              >
-                <option value="h">hours</option>
-                <option value="y">years</option>
-              </select>
-            </label>
-            <label
-              className="flex items-center gap-1"
-              title="Thermal derating of MTBF/FIT (Arrhenius)"
-            >
-              <input
-                type="checkbox"
-                checked={s.thermal_derating !== false}
-                onChange={(e) => set("thermal_derating", e.target.checked)}
-              />
-              Arrhenius
-            </label>
-            <label className="flex items-center gap-1" title="Show part numbers on blocks">
-              <input
-                type="checkbox"
-                checked={s.show_mpn !== false}
-                onChange={(e) => set("show_mpn", e.target.checked)}
-              />
-              Part nos.
-            </label>
-            <div className="ml-auto pl-4">{summary}</div>
+            {(!compact || settingsOpen) && (
+              <>
+                <label className="flex items-center gap-1">
+                  Scenario
+                  <select
+                    className={field}
+                    value={text(s.scenario, "typ")}
+                    onChange={(e) => set("scenario", e.target.value)}
+                  >
+                    <option value="typ">typical</option>
+                    <option value="max">max</option>
+                  </select>
+                </label>
+                <label
+                  className="flex items-center gap-1"
+                  title="Voltage uncontrolled sources output"
+                >
+                  Source corner
+                  <select
+                    className={field}
+                    value={text(s.source_corner, "typ")}
+                    onChange={(e) => set("source_corner", e.target.value)}
+                  >
+                    <option>min</option>
+                    <option>typ</option>
+                    <option>max</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  System state
+                  <select
+                    className={field}
+                    value={text(s.active_system_state)}
+                    onChange={(e) => {
+                      if (e.target.value === "__add") {
+                        const n = prompt("New system state (operating mode), e.g. STANDBY")?.trim();
+                        if (n && !project.system_states.includes(n))
+                          edit((p) => ({
+                            ...p,
+                            system_states: [...p.system_states, n],
+                            settings: { ...p.settings, active_system_state: n },
+                          }));
+                      } else set("active_system_state", e.target.value || null);
+                    }}
+                  >
+                    <option value="">Base</option>
+                    {project.system_states.map((st) => (
+                      <option key={st}>{st}</option>
+                    ))}
+                    <option value="__add">+ Add state…</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  Ambient
+                  <input
+                    className={`${field} w-14 text-right`}
+                    type="number"
+                    step="1"
+                    value={Number(s.ambient_c ?? 25)}
+                    onChange={(e) => set("ambient_c", Number(e.target.value))}
+                  />
+                  °C
+                </label>
+                <label className="flex items-center gap-1">
+                  Mission
+                  <input
+                    className={`${field} w-20 text-right`}
+                    type="number"
+                    step={missionYears ? 0.5 : 100}
+                    value={Number(mission.toFixed(missionYears ? 2 : 0))}
+                    onChange={(e) =>
+                      set(
+                        "mission_h",
+                        Math.max(Number(e.target.value), 0.01) * (missionYears ? 8760 : 1),
+                      )
+                    }
+                  />
+                  <select
+                    className={field}
+                    value={missionYears ? "y" : "h"}
+                    onChange={(e) => set("mission_unit", e.target.value)}
+                  >
+                    <option value="h">hours</option>
+                    <option value="y">years</option>
+                  </select>
+                </label>
+                <label
+                  className="flex items-center gap-1"
+                  title="Thermal derating of MTBF/FIT (Arrhenius)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={s.thermal_derating !== false}
+                    onChange={(e) => set("thermal_derating", e.target.checked)}
+                  />
+                  Arrhenius
+                </label>
+                <label className="flex items-center gap-1" title="Show part numbers on blocks">
+                  <input
+                    type="checkbox"
+                    checked={s.show_mpn !== false}
+                    onChange={(e) => set("show_mpn", e.target.checked)}
+                  />
+                  Part nos.
+                </label>
+              </>
+            )}
+            <div className={compact ? "w-full" : "ml-auto pl-4"}>{summary}</div>
           </div>
         </header>
       </Labels.Provider>

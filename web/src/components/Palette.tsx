@@ -4,8 +4,9 @@ import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { text } from "../format";
+import { useCompact } from "../hooks";
 import { blockFromTemplate } from "../project";
-import { useStore } from "../store";
+import { usePanels, useStore } from "../store";
 import type { PartTemplate, Schema } from "../types";
 import { PALETTE_MIME } from "./Canvas";
 
@@ -23,6 +24,7 @@ export function Palette({ library, schema }: { library?: PartTemplate[]; schema?
   const projectId = useStore((s) => s.project.id);
   const qc = useQueryClient();
   const { screenToFlowPosition } = useReactFlow();
+  const compact = useCompact(); // the palette is a drawer there: a tap adds the part and closes it
 
   const groups = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -97,8 +99,13 @@ export function Palette({ library, schema }: { library?: PartTemplate[]; schema?
                     key={t.key}
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData(PALETTE_MIME, t.key)}
-                    onDoubleClick={() => add(t)}
-                    title={`${t.kind}${t.params.mpn ? ` - ${text(t.params.mpn)}` : ""}. Drag onto the canvas or double-click.`}
+                    onDoubleClick={() => !compact && add(t)}
+                    onClick={() => {
+                      if (!compact) return;
+                      add(t);
+                      usePanels.getState().closeDrawer();
+                    }}
+                    title={`${t.kind}${t.params.mpn ? ` - ${text(t.params.mpn)}` : ""}. ${compact ? "Tap to add it." : "Drag onto the canvas or double-click."}`}
                     className="group flex cursor-grab items-center gap-1 py-0.5 pr-1 pl-6 text-slate-700 hover:bg-blue-50"
                   >
                     <span className="truncate">{t.label}</span>

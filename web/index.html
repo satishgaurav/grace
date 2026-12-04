@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- both themes are built in, so browsers must not force their own dark mode onto the page -->
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // set the theme before the first paint (App keeps it up to date): the saved choice, or the device's
+      try {
+        const v = JSON.parse(localStorage.getItem("powertree-view") || "{}");
+        let t = (v.state && v.state.theme) || "system";
+        if (!v.version && t === "light") t = "system"; // the old default, not a choice (see store.ts)
+        if (t === "system")
+          t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.classList.add(t); // "dark" / "light" (React Flow reads both)
+      } catch {}
+    </script>
     <title>PowerTree - Mother Tree for System Architecture</title>
     <meta
       name="description"

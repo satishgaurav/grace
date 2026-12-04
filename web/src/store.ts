@@ -91,7 +91,8 @@ export const useStore = create<State>()(
 
 export type Pane = "minimap" | "palette" | "results" | "properties" | "arrange";
 
-export type Theme = "light" | "dark";
+/** "system" follows the device's light / dark setting. */
+export type Theme = "system" | "light" | "dark";
 
 interface ViewState {
   shown: Record<Pane, boolean>;
@@ -108,14 +109,24 @@ export const useView = create<ViewState>()(
   persist(
     (set) => ({
       shown: { minimap: true, palette: true, results: true, properties: true, arrange: true },
-      theme: "light",
+      theme: "system",
       foldToolbar: false,
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
-      toggleTheme: () => set((v) => ({ theme: v.theme === "light" ? "dark" : "light" })),
+      toggleTheme: () =>
+        set((v) => ({
+          theme: ({ system: "light", light: "dark", dark: "system" } as const)[v.theme],
+        })),
       toggleFoldToolbar: () => set((v) => ({ foldToolbar: !v.foldToolbar })),
     }),
     {
       name: "powertree-view",
+      // version 0 always stored "light" (the old default), so it can't be told from a choice: follow the
+      // device instead; a stored "dark" was picked on purpose and stays
+      version: 1,
+      migrate: (saved, version) => {
+        const s = (saved ?? {}) as Partial<ViewState>;
+        return (version < 1 && s.theme === "light" ? { ...s, theme: "system" } : s) as ViewState;
+      },
       // a saved preference from before a pane existed keeps that pane at its default (shown)
       merge: (saved, current) => {
         const s = (saved ?? {}) as Partial<ViewState>;
@@ -151,3 +162,19 @@ export const useLinkReview = create<{ open: boolean; setOpen: (open: boolean) =>
     setOpen: (open) => set({ open }),
   }),
 );
+
+/** Small screens: the parts library and properties slide over the canvas instead of taking its width, and the
+ * settings row folds away. Not persisted - each visit starts with the canvas clear. */
+export const usePanels = create<{
+  drawer: "palette" | "properties" | null;
+  settings: boolean;
+  toggleDrawer: (d: "palette" | "properties") => void;
+  closeDrawer: () => void;
+  toggleSettings: () => void;
+}>()((set) => ({
+  drawer: null,
+  settings: false,
+  toggleDrawer: (d) => set((s) => ({ drawer: s.drawer === d ? null : d })),
+  closeDrawer: () => set({ drawer: null }),
+  toggleSettings: () => set((s) => ({ settings: !s.settings })),
+}));

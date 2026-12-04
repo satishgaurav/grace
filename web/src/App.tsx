@@ -6,10 +6,18 @@ import { Palette } from "./components/Palette";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
-import { useAnalysis, useLibrary, useSchema } from "./hooks";
+import { X } from "lucide-react";
+import {
+  useAnalysis,
+  useCompact,
+  useLibrary,
+  useMedium,
+  useResolvedTheme,
+  useSchema,
+} from "./hooks";
 import { copy, cut, duplicate, paste } from "./clipboard";
 import { saveProject } from "./files";
-import { useLinkReview, useNotice, useStore, useView } from "./store";
+import { useLinkReview, useNotice, usePanels, useStore, useView } from "./store";
 
 const KiCadImportDialog = lazy(() =>
   import("./components/Dialogs").then((m) => ({ default: m.KiCadImportDialog })),
@@ -50,8 +58,12 @@ export default function App() {
   const [kicadOpen, setKicadOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [lookup, setLookup] = useState<string | null>(null);
-  const [left, startLeft] = useResizable(220, 140, "x");
-  const [right, startRight] = useResizable(340, 240, "x", true);
+  const compact = useCompact();
+  const medium = useMedium();
+  const drawer = usePanels((s) => s.drawer);
+  const closeDrawer = usePanels((s) => s.closeDrawer);
+  const [left, startLeft] = useResizable(medium ? 180 : 220, 140, "x");
+  const [right, startRight] = useResizable(medium ? 280 : 340, 240, "x", true);
   const [bottom, startBottom] = useResizable(260, 120, "y", true);
   const shown = useView((s) => s.shown);
   const notice = useNotice();
@@ -61,10 +73,13 @@ export default function App() {
     // a project just opened or imported with suggestions (an edit marks it dirty and doesn't reopen this)
     if (suggestions?.length && !useStore.getState().dirty) useLinkReview.getState().setOpen(true);
   }, [suggestions]);
-  const theme = useView((s) => s.theme);
+  const theme = useResolvedTheme();
   useEffect(() => {
-    // the "dark" class on <html> switches the palette (theme-dark.css) and React Flow's own dark styles
+    // the "dark" class on <html> switches the palette (theme-dark.css); "light" matters too: without either,
+    // React Flow's controls, minimap and wires follow the device's scheme, not the app's. index.html sets them
+    // before the first paint, so a dark device doesn't flash white
     document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("light", theme === "light");
   }, [theme]);
 
   useEffect(() => {
@@ -101,7 +116,7 @@ export default function App() {
           onImportKicad={() => setKicadOpen(true)}
           onLookup={() => setLookup("")}
           onAbout={() => setAboutOpen(true)}
-          canvasLeft={shown.palette ? left + 4 : 0} // palette width + its resize handle
+          canvasLeft={shown.palette && !compact ? left + 4 : 0} // palette width + its resize handle
           summary={<KpiBar data={analysis.data} loading={analysis.isFetching} />}
         />
         {schema.isError && (
@@ -110,8 +125,39 @@ export default function App() {
             <code>uv run powertree-web</code>.
           </div>
         )}
-        <div className="flex min-h-0 flex-1">
-          {shown.palette && (
+        <div className="relative flex min-h-0 flex-1">
+          {compact && drawer && (
+            // small screens: the parts library or properties slide over the canvas
+            <div className="absolute inset-0 z-30 flex">
+              <button
+                aria-label="Close panel"
+                className="absolute inset-0 bg-slate-900/30"
+                onClick={closeDrawer}
+              />
+              <aside
+                className={`relative flex w-[min(340px,88vw)] flex-col bg-white shadow-xl ${drawer === "properties" ? "ml-auto" : ""}`}
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                  {drawer === "palette" ? "Parts library" : "Properties"}
+                  <button
+                    aria-label="Close panel"
+                    className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                    onClick={closeDrawer}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {drawer === "palette" ? (
+                    <Palette library={library.data} schema={schema.data} />
+                  ) : (
+                    <PropertiesPanel schema={schema.data} />
+                  )}
+                </div>
+              </aside>
+            </div>
+          )}
+          {shown.palette && !compact && (
             <>
               <aside className="shrink-0 border-r border-slate-200" style={{ width: left }}>
                 <Palette library={library.data} schema={schema.data} />
@@ -134,7 +180,10 @@ export default function App() {
                   className="h-1 cursor-row-resize hover:bg-blue-200"
                   onPointerDown={startBottom}
                 />
-                <div className="shrink-0 border-t border-slate-200" style={{ height: bottom }}>
+                <div
+                  className="shrink-0 border-t border-slate-200"
+                  style={{ height: compact ? "38vh" : bottom }}
+                >
                   <ResultsPanel
                     data={analysis.data}
                     error={analysis.error}
@@ -144,7 +193,7 @@ export default function App() {
               </>
             )}
           </main>
-          {shown.properties && (
+          {shown.properties && !compact && (
             <>
               <div className="w-1 cursor-col-resize hover:bg-blue-200" onPointerDown={startRight} />
               <aside

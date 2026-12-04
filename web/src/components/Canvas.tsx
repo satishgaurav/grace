@@ -25,6 +25,7 @@ import {
   removeLink,
   sameConn,
 } from "../project";
+import { useCompact, useMedia, useMedium } from "../hooks";
 import { edgeId, useStore, useView } from "../store";
 import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
 import { ArrangeBar } from "./ArrangeBar";
@@ -123,7 +124,12 @@ export function Canvas({
   const select = useStore((s) => s.select);
   const selectEdge = useStore((s) => s.selectEdge);
   const { screenToFlowPosition } = useReactFlow();
-  const showMinimap = useView((s) => s.shown.minimap);
+  const compact = useCompact();
+  const medium = useMedium();
+  const showMinimap = useView((s) => s.shown.minimap) && !compact; // no room for it on a phone
+  // touch screens: a finger drag pans (there's no middle/right button); tap a block to select it
+  const touch = useMedia("(pointer: coarse)");
+  const wide = useMedia("(min-width: 1920px)"); // the React Flow pill is larger there
   const [toast, setToast] = useState<string | null>(null);
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
   // controlled mode: React Flow shows a node only once its measured size is handed back to it
@@ -308,8 +314,8 @@ export function Canvas({
         onPaneClick={() => select([])}
         deleteKeyCode={["Backspace", "Delete"]}
         multiSelectionKeyCode={["Meta", "Shift", "Control"]}
-        selectionOnDrag
-        panOnDrag={[1, 2]}
+        selectionOnDrag={!touch}
+        panOnDrag={touch ? true : [1, 2]}
         panOnScroll
         zoomOnPinch
         snapToGrid
@@ -324,7 +330,12 @@ export function Canvas({
         <Controls showInteractive={false} />
         {showMinimap && (
           // leave room for the React Flow credit at the right edge
-          <MiniMap pannable zoomable nodeStrokeWidth={3} style={{ marginRight: 36 }} />
+          <MiniMap
+            pannable
+            zoomable
+            nodeStrokeWidth={3}
+            style={{ marginRight: wide ? 40 : 36, ...(medium && { width: 150, height: 100 }) }}
+          />
         )}
         <ReactFlowCredit />
       </ReactFlow>

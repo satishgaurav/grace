@@ -63,7 +63,7 @@ export function ArrangeBar({ sizes }: { sizes: Record<string, Size | undefined> 
         aria-label="Arrange blocks"
       >
         <span
-          className="px-1 text-[11px] text-slate-500"
+          className="px-1 text-[11px] whitespace-nowrap text-slate-500 max-[899px]:hidden"
           title="Applies to the selected blocks, or to every block when nothing is selected"
         >
           Arrange {scope}

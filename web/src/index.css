@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "./theme-dark.css";
 
+:root {
+  color-scheme: light; /* native controls and scrollbars follow the app's theme, not the device's */
+}
+
+:root.dark {
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {

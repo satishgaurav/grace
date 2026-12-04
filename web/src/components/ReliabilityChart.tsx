@@ -3,7 +3,7 @@ import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/comp
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
-import { useView } from "../store";
+import { useResolvedTheme } from "../hooks";
 import type { Reliability } from "../types";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkLineComponent, SVGRenderer]);
@@ -13,7 +13,7 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
 
-  const theme = useView((s) => s.theme);
+  const theme = useResolvedTheme();
 
   useEffect(() => {
     if (!el.current) return;
