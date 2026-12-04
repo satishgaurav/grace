@@ -405,13 +405,8 @@ export function Toolbar({
           />
           <span className="mx-1 h-5 w-px bg-slate-300" />
           <ViewToggles />
-          <div ref={lastButton} className="flex items-center gap-0.5">
-            <ToolButton
-              icon={<Info size={14} />}
-              label="About"
-              title="Version, licence and the open-source software PowerTree uses"
-              onClick={onAbout}
-            />
+          {/* pinned to the right end of the row (ml-auto takes only spare space, so wrapping is still measured) */}
+          <div ref={lastButton} className="ml-auto flex items-center gap-0.5">
             <Tip
               name={fold ? "Unfold toolbar" : "Fold toolbar"}
               detail={
@@ -431,6 +426,12 @@ export function Toolbar({
                 {fold ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
               </button>
             </Tip>
+            <ToolButton
+              icon={<Info size={14} />}
+              label="About"
+              title="Version, licence and the open-source software PowerTree uses"
+              onClick={onAbout}
+            />
           </div>
           <div
             className="flex basis-full flex-wrap items-center gap-2 text-xs text-slate-600"

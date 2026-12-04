@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { openHandoff, saveProject, type FileHandle } from "./files";
+import { openHandoff, openStartupProject, saveProject, type FileHandle } from "./files";
 import { newProject } from "./project";
 import { useNotice, useStore } from "./store";
+import type { Project } from "./types";
 
 /** A stand-in for a file on disk, as the File System Access API hands it out. */
 function fakeFile(name: string) {
@@ -133,6 +134,31 @@ describe("a remembered file after a reload", () => {
     await saveProject();
     expect(pick).toHaveBeenCalledTimes(1);
     expect([a.writes.length, b.writes.length]).toEqual([0, 1]);
+  });
+});
+
+describe("the project shown on start-up", () => {
+  const example = { ...newProject(), blocks: [{ id: "S" }] } as unknown as Project;
+
+  it("is the example when nothing is open", async () => {
+    history.replaceState(null, "", "/");
+    useStore.getState().load(newProject());
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(example)));
+    await openStartupProject();
+    expect(fetchMock).toHaveBeenCalledWith("/api/example", undefined);
+    expect(useStore.getState()).toMatchObject({ fileName: "example.json", dirty: false });
+    expect(useStore.getState().project.blocks).toHaveLength(1);
+  });
+
+  it("keeps the project open last time", async () => {
+    history.replaceState(null, "", "/");
+    useStore.getState().load(example, "mine.json");
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    await openStartupProject();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(useStore.getState().fileName).toBe("mine.json");
   });
 });
 

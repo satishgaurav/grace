@@ -1,5 +1,6 @@
 // PowerTree at https://satishgaurav.com/tool/powertree: a Worker on that route forwards each request
 // (with the /tool/powertree prefix taken off) to the PowerTree container built from the repo's Dockerfile.
+// It also answers the site's home page, https://satishgaurav.com/, with a redirect to PowerTree.
 //   cd deploy/cloudflare && npx wrangler deploy      (Docker must be running)
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
@@ -10,6 +11,7 @@
   "upload_source_maps": true,
   "workers_dev": false,
   "routes": [
+    { "pattern": "satishgaurav.com/", "zone_name": "satishgaurav.com" }, // the home page only
     { "pattern": "satishgaurav.com/tool/powertree", "zone_name": "satishgaurav.com" },
     { "pattern": "satishgaurav.com/tool/powertree/*", "zone_name": "satishgaurav.com" }
   ],

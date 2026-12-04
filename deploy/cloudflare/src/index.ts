@@ -64,6 +64,8 @@ export class PowerTree extends DurableObject<Env> {
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    // the site's home page is PowerTree for now: a temporary redirect, so a real home page can replace it later
+    if (url.pathname === "/") return Response.redirect(`${url.origin}${PREFIX}/${url.search}`, 302);
     // the UI loads its assets and API relative to /tool/powertree/, so the bare path needs the slash
     if (url.pathname === PREFIX) {
       url.pathname = PREFIX + "/";

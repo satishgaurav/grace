@@ -168,6 +168,18 @@ export async function exportResults(format: "csv" | "xlsx"): Promise<void> {
 }
 
 /** On start-up: open the project `powertree <file>` (or a KiCad launcher) handed over in the ?open= link. */
+/** On start-up: a project handed over by `powertree <file>`, else the one open last time; with neither (a
+ * first visit, or an empty canvas) the example, so there is something to look at. */
+export async function openStartupProject(): Promise<void> {
+  if (new URL(window.location.href).searchParams.has("open")) return openHandoff();
+  if (useStore.getState().project.blocks.length) return;
+  try {
+    useStore.getState().load(await api.example(), "example.json");
+  } catch {
+    // server not reachable yet: stay on the empty canvas
+  }
+}
+
 export async function openHandoff(): Promise<void> {
   const url = new URL(window.location.href);
   const token = url.searchParams.get("open");
