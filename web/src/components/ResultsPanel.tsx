@@ -259,6 +259,40 @@ function RelSettings() {
   );
 }
 
+/** The settings, folded to a one-line summary so the results keep the room (open while editing). */
+function RelSettingsBox() {
+  const s = useStore((st) => st.project.settings);
+  const states = useStore((st) => st.project.system_states);
+  const [open, setOpen] = useState(false);
+  const pc = (v: unknown, d: number) => `${Number((Number(v ?? d) * 100).toPrecision(4))} %`;
+  const shares = (s.state_shares ?? {}) as Record<string, number>;
+  const profile = ["", ...states].filter((k) => Number(shares[k]) > 0);
+  const parts = [
+    Number(s.target_r) > 0 ? `requirement R ≥ ${pc(s.target_r, 0)}` : "no requirement",
+    `switch-over ${pc(s.switch_p, 1)}`,
+    `dormant ${pc(s.dormant_ratio, 0.1)}`,
+    `derating Tj ≤ ${Number(s.derate_tj_c ?? 110) || "off"}${Number(s.derate_tj_c ?? 110) ? " °C" : ""}, I ≤ ${Number(s.derate_i ?? 0.75) ? pc(s.derate_i, 0.75) : "off"}`,
+    profile.length
+      ? `profile ${profile.map((k) => `${k || "Base"} ${Number(shares[k])} %`).join(", ")}`
+      : "no mission profile",
+  ];
+  return (
+    <details
+      open={open}
+      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
+      className="text-[11px] text-slate-600"
+    >
+      <summary className="cursor-pointer truncate text-slate-500 hover:text-slate-800">
+        <span className="font-medium text-slate-700">Settings</span> · {parts.join(" · ")}
+      </summary>
+      <div className="mt-1 space-y-1 rounded border border-slate-200 bg-slate-50 p-1.5">
+        <RelSettings />
+        <MissionProfile />
+      </div>
+    </details>
+  );
+}
+
 /** Whether the loss-of-mission figure meets the requirement, if one is set. */
 function Requirement({ r, target }: { r: number | null; target: number }) {
   if (!(target > 0) || r === null) return null;
@@ -376,12 +410,13 @@ export function ResultsPanel({
           }
         />
       </Tabs.Content>
-      <Tabs.Content value="rel" className="min-h-0 flex-1">
+      <Tabs.Content value="rel" className="min-h-0 flex-1 overflow-auto">
         {r && (
-          <div className="grid h-full grid-cols-[3fr_2fr]">
-            <div className="flex min-h-0 flex-col gap-1 p-2">
-              <RelSettings />
-              <MissionProfile />
+          // minmax(0, ...): the columns keep their 3:2 split - a wide table scrolls inside its own column
+          // instead of pushing over the chart and the properties panel. Small screens stack them.
+          <div className="grid h-full grid-cols-1 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <div className="flex min-h-0 min-w-0 flex-col gap-1 p-2">
+              <RelSettingsBox />
               <div className="grid gap-1 lg:grid-cols-3">
                 <Level
                   name="Loss of mission (severity 1-2)"
@@ -420,7 +455,7 @@ export function ResultsPanel({
                   ))}
                 </div>
               )}
-              <div className="min-h-0 flex-1 rounded border border-slate-200 bg-white">
+              <div className="min-h-0 min-w-0 flex-1 rounded border border-slate-200 bg-white">
                 <DataTable
                   columns={relColumns}
                   data={relRows}
@@ -428,7 +463,7 @@ export function ResultsPanel({
                 />
               </div>
             </div>
-            <div className="p-2">
+            <div className="min-w-0 p-2">
               <Suspense fallback={<div className="p-2 text-xs text-slate-400">Loading chart…</div>}>
                 <ReliabilityChart rel={r} />
               </Suspense>

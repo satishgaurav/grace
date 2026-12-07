@@ -181,7 +181,7 @@ export default function App() {
                   onPointerDown={startBottom}
                 />
                 <div
-                  className="shrink-0 border-t border-slate-200"
+                  className="shrink-0 overflow-hidden border-t border-slate-200"
                   style={{ height: compact ? "38vh" : bottom }}
                 >
                   <ResultsPanel
