@@ -672,9 +672,14 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         if row.redundant:
             row.note = f"{k}-of-{n} redundant"
 
-    # -- source redundancy groups: 2+ connections into one rail/VIN with a non-"single" mode
+    # -- source redundancy groups: 2+ connections into one rail/VIN with a non-"single" mode. Supplies that back
+    # each other up are one redundant set however many inputs they feed (two bucks feeding a PMIC and an LDO
+    # fail the system only when both are lost), so inputs fed by the same supplies share one group.
     by_id = {r.block_id: r for r in rows}
     groups: list = []  # SourceGroup, then BranchGroup
+    branch_of = {b: (g["id"], i) for g in getattr(project, "redundancy_groups", [])
+                 for i, br in enumerate(g["branches"]) for b in br}
+    sets: dict[frozenset, dict] = {}  # driver block ids -> {modes, inputs}
     seen_ports: set[tuple[str, int]] = set()
     for c in project.connections:
         key = (c.dst, c.dst_port)
@@ -689,18 +694,47 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
             continue
         if any(cc.src not in by_id for cc in conns):
             continue  # not all redundant branches are in scope - the ones present fall back to series
-        members = [by_id[cc.src] for cc in conns if by_id[cc.src].included]
+        drivers = frozenset(cc.src for cc in conns)
+        placed = [branch_of.get(d) for d in drivers]
+        if all(placed) and len({g for g, _ in placed}) == 1 and len({i for _, i in placed}) == len(placed):
+            continue  # each supply is in its own branch of one redundancy group: that group covers them
+        entry = sets.setdefault(drivers, {"modes": [], "inputs": []})
+        entry["modes"].append(mode)
+        entry["inputs"].append(project.blocks[c.dst].name)
+    for drivers, entry in sets.items():
+        members = [by_id[d] for d in sorted(drivers, key=lambda d: by_id[d].name) if by_id[d].included]
         if len(members) < 2:
             continue  # not enough parts with reliability data to form a real group
-        rail = project.blocks[c.dst].name
+        modes = set(entry["modes"])
+        # one set of supplies runs one way: if its inputs disagree, take hot (both running) - the cautious case
+        mode = next(iter(modes)) if len(modes) == 1 else "hot_shared" if "hot_shared" in modes else "hot_standby"
+        rail = ", ".join(entry["inputs"])
+        if len(modes) > 1:
+            notes.append(f"{' / '.join(m.name for m in members)}: the inputs they feed ({rail}) set different "
+                         f"redundancy modes - computed as {mode.replace('_', ' ')}")
         groups.append(SourceGroup(mode, members, rail))
         for m in members:
             m.in_group = True
             m.note = f"{mode.replace('_', ' ')} source for {rail}"
+    shared = [m.name for m in {id(m): m for g in groups for m in g.members}.values()
+              if sum(any(x is m for x in g.members) for g in groups) > 1]
+    if shared:
+        notes.append(f"{', '.join(sorted(shared))}: in more than one supply redundancy set (different partners on "
+                     "different inputs) - each set is counted on its own, an approximation")
 
     # -- redundancy groups of parallel branches: only when every member block is in scope
     for g in getattr(project, "redundancy_groups", []):
         ids = [b for br in g["branches"] for b in br]
+        inside = set(ids)
+        feeds = [any(c.src in br and c.dst not in inside for c in project.connections) for br in g["branches"]]
+        if any(feeds):
+            for i, br in enumerate(g["branches"], 1):
+                # a branch ending in a supply that powers nothing can't take over (a branch ending in its own
+                # load, like a second motor drive, needs no wire out)
+                if not feeds[i - 1] and all(project.blocks[b].kind != "load" for b in br if b in project.blocks):
+                    names = ", ".join(project.blocks[b].name for b in br if b in project.blocks)
+                    notes.append(f"{g['name']}: branch {i} ({names}) powers nothing outside the group while the "
+                                 "others do, so it can't take over - wire it in parallel (Wire in parallel)")
         if any(b not in by_id for b in ids):
             if any(b in by_id for b in ids):
                 notes.append(f"{g['name']}: only part of the redundancy group is in scope - its blocks count in series")

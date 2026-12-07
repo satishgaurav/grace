@@ -1,6 +1,15 @@
 import { GitFork } from "lucide-react";
 import { useState } from "react";
-import { addGroup, groupOf, groupsOf, removeGroup, splitBranches, updateGroup } from "../project";
+import {
+  addGroup,
+  groupExits,
+  groupOf,
+  groupsOf,
+  removeGroup,
+  splitBranches,
+  updateGroup,
+  wireParallel,
+} from "../project";
 import { useStore } from "../store";
 import type { RedundancyGroup } from "../types";
 import { Section } from "./Section";
@@ -67,6 +76,47 @@ function Branches({ branches }: { branches: string[][] }) {
   );
 }
 
+/** Whether every branch hands power on to the blocks after the group, and a button to make it so. */
+function ParallelWiring({
+  exits,
+  result,
+  onWire,
+}: {
+  exits: number[]; // per branch: wires leaving the group
+  result: { added: number; problems: string[] } | null;
+  onWire: () => void;
+}) {
+  const idle = exits.map((n, i) => (n ? 0 : i + 1)).filter(Boolean);
+  const uneven = exits.some((n) => n !== exits[0]);
+  return (
+    <div className="mt-2 space-y-1 text-[11px]">
+      {idle.length > 0 && exits.some(Boolean) ? (
+        <p className="rounded bg-amber-50 px-1.5 py-1 text-amber-900">
+          Branch {idle.join(", ")} feeds nothing outside the group, so it can't take over. Wire it
+          in parallel with the others.
+        </p>
+      ) : (
+        uneven && <p className="text-slate-500">The branches feed different numbers of inputs.</p>
+      )}
+      <button
+        className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50"
+        title="Connect each branch's matching output to every input the group feeds, and set those inputs' redundancy to the group's mode (active: shared, standby: spares in branch order)"
+        onClick={onWire}
+      >
+        Wire in parallel
+      </button>
+      {result && (
+        <p className={result.problems.length ? "text-amber-800" : "text-slate-500"}>
+          {result.added
+            ? `Added ${result.added} wire${result.added === 1 ? "" : "s"}.`
+            : "Nothing to add."}{" "}
+          {result.problems.join("; ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Make the selected parallel paths a redundancy group, or edit the group that is selected. */
 export function RedundancyBox({ ids }: { ids: string[] }) {
   const project = useStore((s) => s.project);
@@ -75,6 +125,9 @@ export function RedundancyBox({ ids }: { ids: string[] }) {
   const [k, setK] = useState(1);
   const [mode, setMode] = useState<RedundancyGroup["mode"]>("active");
   const [error, setError] = useState<string | null>(null);
+  const [wired, setWired] = useState<{ id: string; added: number; problems: string[] } | null>(
+    null,
+  );
 
   const sel = new Set(ids);
   const exact = groupsOf(project).find((g) => {
@@ -103,6 +156,15 @@ export function RedundancyBox({ ids }: { ids: string[] }) {
           mode={exact.mode}
           onK={(v) => edit((p) => updateGroup(p, exact.id, { k: v }))}
           onMode={(v) => edit((p) => updateGroup(p, exact.id, { mode: v }))}
+        />
+        <ParallelWiring
+          exits={groupExits(project, exact).map((e) => e.length)}
+          result={wired?.id === exact.id ? wired : null}
+          onWire={() => {
+            const r = wireParallel(project, exact.id);
+            if (r.added) edit(() => r.project);
+            setWired({ id: exact.id, added: r.added, problems: r.problems });
+          }}
         />
         <button
           className="mt-2 rounded border border-slate-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"

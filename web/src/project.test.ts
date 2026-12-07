@@ -15,6 +15,8 @@ import {
   removeBlocks,
   splitBranches,
   updateGroup,
+  wireParallel,
+  groupBuses,
   connect,
   connectError,
   nIn,
@@ -559,5 +561,89 @@ describe("signal links", () => {
       ]),
     );
     expect(branches).toHaveLength(2);
+  });
+});
+
+describe("wire a redundancy group in parallel", () => {
+  const reg = (id: string, vout: number): Block => ({
+    ...block(id, "regulator"),
+    ports: [{ name: "VOUT", vout, mode: "switching" }],
+  });
+  const src = (id: string): Block => ({ ...block(id, "source"), ports: [{ name: "12V", v: 12 }] });
+  const wire = (s: string, d: string, dp = 0) => ({
+    src: s,
+    src_port: 0,
+    dst: d,
+    dst_port: dp,
+    priority: 0,
+    share: 1,
+  });
+  const base = (mode: "active" | "standby", vout2 = 3.6): Project => ({
+    ...newProject(),
+    blocks: [
+      src("S1"),
+      reg("B1", 3.6),
+      src("S2"),
+      reg("B2", vout2),
+      reg("PMIC", 1.2),
+      block("LDO_LOAD", "load"),
+    ],
+    connections: [wire("S1", "B1"), wire("S2", "B2"), wire("B1", "PMIC"), wire("B1", "LDO_LOAD")],
+    redundancy_groups: [
+      {
+        id: "g",
+        name: "G",
+        mode,
+        k: 1,
+        branches: [
+          ["S2", "B2"],
+          ["S1", "B1"],
+        ],
+      },
+    ],
+  });
+
+  it("feeds every input the group feeds from each branch, shared when active", () => {
+    const { project: p, added, problems } = wireParallel(base("active"), "g");
+    expect([added, problems]).toEqual([2, []]);
+    const into = (d: string) =>
+      p.connections.filter((c) => c.dst === d).map((c) => `${c.src}@${c.priority}`);
+    expect(into("PMIC")).toEqual(["B1@0", "B2@1"]);
+    expect(into("LDO_LOAD")).toEqual(["B1@0", "B2@1"]);
+    expect(p.blocks.find((b) => b.id === "PMIC")!.params.vin_redundancy).toBe("hot_shared");
+    expect(p.blocks.find((b) => b.id === "LDO_LOAD")!.ports[0].redundancy).toBe("hot_shared");
+    expect(wireParallel(p, "g").added).toBe(0); // already parallel
+  });
+
+  it("joins the parallel wires at one junction per set of branch outputs", () => {
+    expect(groupBuses(base("active"))).toEqual([]); // only one branch feeds them yet
+    const buses = groupBuses(wireParallel(base("active"), "g").project);
+    expect(buses).toHaveLength(1);
+    expect(buses[0].sources).toEqual([
+      { src: "B2", src_port: 0 },
+      { src: "B1", src_port: 0 },
+    ]); // branch order
+    expect(buses[0].targets.map((t) => t.dst)).toEqual(["PMIC", "LDO_LOAD"]);
+    expect(buses[0].conns).toHaveLength(4);
+  });
+
+  it("moves the inputs to the group's new mode when it changes", () => {
+    const p = wireParallel(base("active"), "g").project;
+    const mode = (q: Project) => [
+      q.blocks.find((b) => b.id === "PMIC")!.params.vin_redundancy,
+      q.blocks.find((b) => b.id === "LDO_LOAD")!.ports[0].redundancy,
+    ];
+    const sb = updateGroup(p, "g", { mode: "standby" });
+    expect(mode(sb)).toEqual(["cold_standby", "cold_standby"]);
+    expect(mode(updateGroup(sb, "g", { mode: "active" }))).toEqual(["hot_shared", "hot_shared"]);
+    expect(updateGroup(p, "g", { k: 2 })).toMatchObject({ blocks: p.blocks }); // only a mode change does this
+  });
+
+  it("makes the other branches spares in standby, and reports an output that doesn't match", () => {
+    const sb = wireParallel(base("standby"), "g").project;
+    expect(sb.blocks.find((b) => b.id === "PMIC")!.params.vin_redundancy).toBe("cold_standby");
+    const r = wireParallel(base("active", 5), "g");
+    expect(r.added).toBe(0);
+    expect(r.problems[0]).toMatch(/branch 1 has no regulator 3.6 V output/);
   });
 });

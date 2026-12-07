@@ -276,16 +276,189 @@ export function updateGroup(
   id: string,
   patch: Partial<Omit<RedundancyGroup, "id">>,
 ): Project {
-  return cleanGroups({
+  const out = cleanGroups({
     ...p,
     redundancy_groups: groupsOf(p).map((g) => (g.id === id ? { ...g, ...patch } : g)),
   });
+  const g = groupsOf(out).find((x) => x.id === id);
+  return patch.mode && g ? syncInputModes(out, g) : out;
+}
+
+/** How an input fed by a group's branches in parallel shares them: active - every branch carries part of the
+ * load; standby - the first-wired one carries it all and the others are spares. */
+const inputMode = (m: RedundancyGroup["mode"]) => (m === "active" ? "hot_shared" : "cold_standby");
+
+function setInputMode(p: Project, dst: string, port: number, mode: string): Project {
+  return updateBlock(p, dst, (b) =>
+    b.kind === "load"
+      ? { ...b, ports: b.ports.map((q, i) => (i === port ? { ...q, redundancy: mode } : q)) }
+      : { ...b, params: { ...b.params, vin_redundancy: mode } },
+  );
+}
+
+/** Keep the inputs a group feeds in parallel (every wire into them from a different branch) on the group's
+ * mode, so switching a group to standby stops its spares sharing the load. */
+function syncInputModes(p: Project, g: RedundancyGroup): Project {
+  const branchOf = new Map(g.branches.flatMap((br, i) => br.map((id) => [id, i] as const)));
+  let out = p;
+  const done = new Set<string>();
+  for (const c of p.connections) {
+    const key = `${c.dst}:${c.dst_port}`;
+    if (done.has(key) || branchOf.has(c.dst)) continue;
+    done.add(key);
+    const into = p.connections.filter((x) => x.dst === c.dst && x.dst_port === c.dst_port);
+    const branches = new Set(into.map((x) => branchOf.get(x.src)));
+    if (into.length < 2 || branches.has(undefined) || branches.size !== into.length) continue;
+    const dst = p.blocks.find((b) => b.id === c.dst);
+    if (dst && portRedundancy(dst, c.dst_port) !== "single")
+      out = setInputMode(out, c.dst, c.dst_port, inputMode(g.mode));
+  }
+  return out;
 }
 
 export const removeGroup = (p: Project, id: string): Project => ({
   ...p,
   redundancy_groups: groupsOf(p).filter((g) => g.id !== id),
 });
+
+/** Where a group's branches hand power on: wires from a branch block to a block outside the group. */
+export function groupExits(p: Project, g: RedundancyGroup): Connection[][] {
+  const members = new Set(g.branches.flat());
+  return g.branches.map((br) =>
+    p.connections.filter((c) => br.includes(c.src) && !members.has(c.dst)),
+  );
+}
+
+/** A group's branches feeding the same inputs in parallel, drawn as one junction at the group's edge: a short
+ * wire from each branch output into it, one wire out per input (the connections underneath are unchanged). */
+export interface Bus {
+  id: string;
+  group: string;
+  sources: { src: string; src_port: number }[]; // one output per branch
+  targets: { dst: string; dst_port: number }[];
+  conns: Connection[];
+}
+
+export function groupBuses(p: Project): Bus[] {
+  const buses: Bus[] = [];
+  for (const g of groupsOf(p)) {
+    const branchOf = new Map(g.branches.flatMap((br, i) => br.map((id) => [id, i] as const)));
+    const byKey = new Map<string, Bus>();
+    const seen = new Set<string>();
+    for (const c of p.connections) {
+      const port = `${c.dst}:${c.dst_port}`;
+      if (seen.has(port) || branchOf.has(c.dst) || !branchOf.has(c.src)) continue;
+      seen.add(port);
+      const into = p.connections.filter((x) => x.dst === c.dst && x.dst_port === c.dst_port);
+      const branches = new Set(into.map((x) => branchOf.get(x.src)));
+      // every wire into it from a different branch of this group, and at least two of them
+      if (into.length < 2 || branches.has(undefined) || branches.size !== into.length) continue;
+      const sources = into
+        .map((x) => ({ src: x.src, src_port: x.src_port }))
+        .sort((a, b) => branchOf.get(a.src)! - branchOf.get(b.src)!);
+      const key = sources.map((x) => `${x.src}:${x.src_port}`).join("|");
+      const bus = byKey.get(key) ?? {
+        id: `bus:${g.id}:${byKey.size}`,
+        group: g.id,
+        sources,
+        targets: [],
+        conns: [],
+      };
+      byKey.set(key, bus);
+      bus.targets.push({ dst: c.dst, dst_port: c.dst_port });
+      bus.conns.push(...into);
+    }
+    buses.push(...byKey.values());
+  }
+  return buses;
+}
+
+/** Output voltage of a port, where the block sets one (a switch passes its input on). */
+function outVoltage(b: Block, port: number): number | undefined {
+  const q = b.ports[port];
+  if (b.kind === "regulator") return Number(q?.vout);
+  if (b.kind === "source")
+    return Number(q?.regulation === "uncontrolled" ? (q?.v_typ ?? q?.v) : q?.v);
+  return undefined;
+}
+
+/** The output in another branch that matches ``b``'s port ``port``: same kind and voltage, the same port
+ * number preferred. */
+function counterpart(
+  p: Project,
+  branch: string[],
+  b: Block,
+  port: number,
+): { id: string; port: number } | null {
+  const v = outVoltage(b, port);
+  const same = (x: Block, j: number) =>
+    v === undefined || Math.abs((outVoltage(x, j) ?? NaN) - v) < 1e-9;
+  for (const id of branch) {
+    const x = p.blocks.find((y) => y.id === id);
+    if (!x || x.kind !== b.kind) continue;
+    if (port < nOut(x) && same(x, port)) return { id, port };
+    for (let j = 0; j < nOut(x); j++) if (same(x, j)) return { id, port: j };
+  }
+  return null;
+}
+
+/** Wire a redundancy group's branches in parallel: every input one branch feeds outside the group gets the
+ * matching output of each other branch too, with its redundancy mode set from the group's (active: the
+ * branches share the load; standby: the first-wired one runs, the others are spares in branch order). */
+export function wireParallel(
+  p: Project,
+  groupId: string,
+): { project: Project; added: number; problems: string[] } {
+  const g = groupsOf(p).find((x) => x.id === groupId);
+  if (!g) return { project: p, added: 0, problems: ["no such group"] };
+  const mode = inputMode(g.mode);
+  const byId = new Map(p.blocks.map((b) => [b.id, b]));
+  const name = (id: string) => byId.get(id)?.name ?? id;
+  let out = p;
+  let added = 0;
+  const problems: string[] = [];
+  const targets = new Map<string, Connection>(); // dst:port -> one wire that feeds it from the group
+  groupExits(p, g).forEach((exits) =>
+    exits.forEach(
+      (c) => targets.has(`${c.dst}:${c.dst_port}`) || targets.set(`${c.dst}:${c.dst_port}`, c),
+    ),
+  );
+  for (const c of targets.values()) {
+    const src = byId.get(c.src)!;
+    const dst = byId.get(c.dst)!;
+    const label = `${name(c.dst)} ${inLabel(dst, c.dst_port)}`;
+    // the input takes several sources: set its mode (a load per rail, other blocks on VIN)
+    out = setInputMode(out, dst.id, c.dst_port, mode);
+    g.branches.forEach((br, i) => {
+      const feeding = out.connections.filter(
+        (x) => x.dst === c.dst && x.dst_port === c.dst_port && br.includes(x.src),
+      );
+      if (feeding.length) return; // this branch already feeds it
+      const twin = counterpart(out, br, src, c.src_port);
+      if (!twin) {
+        const v = outVoltage(src, c.src_port);
+        problems.push(
+          `branch ${i + 1} has no ${src.kind}${v === undefined ? "" : ` ${v} V`} output for ${label}`,
+        );
+        return;
+      }
+      const wire = { src: twin.id, src_port: twin.port, dst: c.dst, dst_port: c.dst_port };
+      const err = connectError(out, wire);
+      if (err) return void problems.push(`${name(twin.id)} -> ${label}: ${err}`);
+      const next =
+        Math.max(
+          -1,
+          ...out.connections
+            .filter((x) => x.dst === c.dst && x.dst_port === c.dst_port)
+            .map((x) => x.priority),
+        ) + 1;
+      out = { ...out, connections: [...out.connections, { ...wire, priority: next, share: 1 }] };
+      added++;
+    });
+  }
+  if (!targets.size) problems.push("no branch feeds anything outside the group yet");
+  return { project: out, added, problems };
+}
 
 export function updateBlock(project: Project, id: string, fn: (b: Block) => Block): Project {
   return { ...project, blocks: project.blocks.map((b) => (b.id === id ? fn(b) : b)) };

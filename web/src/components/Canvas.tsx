@@ -14,8 +14,12 @@ import {
 import { useCallback, useMemo, useState, type DragEvent } from "react";
 import { num } from "../format";
 import {
+  BLOCK_HEADER,
+  BLOCK_ROW,
   addLink,
   blockFromTemplate,
+  groupBuses,
+  groupsOf,
   connect,
   connectError,
   linkEdgeId,
@@ -27,13 +31,31 @@ import {
 } from "../project";
 import { useCompact, useMedia, useMedium } from "../hooks";
 import { edgeId, useStore, useView } from "../store";
-import type { Analysis, GroupResult, PartTemplate, RedundancyGroup, Schema } from "../types";
+import type {
+  Analysis,
+  Connection,
+  EdgeResult,
+  GroupResult,
+  PartTemplate,
+  RedundancyGroup,
+  Schema,
+} from "../types";
 import { ArrangeBar } from "./ArrangeBar";
 import { ReactFlowCredit } from "./ReactFlowCredit";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
+import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
 
 export const PALETTE_MIME = "application/x-powertree-part";
-const nodeTypes = { block: BlockNode };
+const nodeTypes = { block: BlockNode, junction: JunctionNode };
+
+/** "V · A · W" over several wires on one rail (their currents and powers add up). */
+function railLabel(rs: (EdgeResult | undefined)[]): string | undefined {
+  const live = rs.filter((r): r is EdgeResult => !!r && r.v !== null);
+  if (!live.length) return undefined;
+  const i = live.reduce((a, r) => a + r.i, 0);
+  const p = live.reduce((a, r) => a + r.p, 0);
+  return `${num(live[0].v!)} V · ${num(i)} A · ${num(p)} W`;
+}
 
 const parseHandle = (h: string | null | undefined) => Number((h ?? "").split("-")[1] ?? 0);
 
@@ -131,6 +153,9 @@ export function Canvas({
   const touch = useMedia("(pointer: coarse)");
   const wide = useMedia("(min-width: 1920px)"); // the React Flow pill is larger there
   const [toast, setToast] = useState<string | null>(null);
+  // the junction wire last clicked: several drawn wires can stand for the same connection, so only this one
+  // shows as selected (and is the one Delete removes)
+  const [busPick, setBusPick] = useState<string | null>(null);
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
   // controlled mode: React Flow shows a node only once its measured size is handed back to it
   const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
@@ -144,9 +169,42 @@ export function Canvas({
   };
   const showMpn = project.settings.show_mpn !== false;
   const ambient = Number(project.settings.ambient_c ?? 25);
-  const nodes: BlockNodeType[] = useMemo(
-    () =>
-      project.blocks.map((b) => ({
+  // a group's branches feeding the same inputs join at a junction on the group's edge (see groupBuses)
+  const junctions = useMemo(() => {
+    const at = (id: string): Box | null => {
+      const b = project.blocks.find((x) => x.id === id);
+      const m = measured[id];
+      if (!b || !m) return null;
+      const p = dragPos[id] ?? { x: b.x, y: b.y };
+      return { x: p.x, y: p.y, w: m.width, h: m.height };
+    };
+    return groupBuses(project).flatMap((bus) => {
+      const g = groupsOf(project).find((x) => x.id === bus.group);
+      const outer = g && boxOf(g.branches.flat(), at, 28);
+      const ys = bus.sources.map((s) => {
+        const b = at(s.src);
+        return b && b.y + BLOCK_HEADER + BLOCK_ROW * (s.src_port + 0.5);
+      });
+      if (!outer || ys.some((y) => y === null)) return []; // not measured yet: plain wires for now
+      // a bus bar a little outside the group, spanning its branch outputs (with a margin at each end)
+      const top = Math.min(...(ys as number[])) - 14;
+      const height = Math.max(...(ys as number[])) + 14 - top;
+      const src = project.blocks.find((b) => b.id === bus.sources[0].src);
+      const v = Number(src?.ports[bus.sources[0].src_port]?.vout ?? src?.ports[0]?.v);
+      return [
+        {
+          bus,
+          position: { x: outer.x + outer.w + 44, y: top },
+          inputs: (ys as number[]).map((y) => y - top),
+          height,
+          caption: Number.isFinite(v) ? `${num(v)} V bus` : "bus",
+        },
+      ];
+    });
+  }, [project, measured, dragPos]);
+  const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(
+    () => [
+      ...project.blocks.map((b): BlockNodeType => ({
         id: b.id,
         type: "block",
         position: dragPos[b.id] ?? { x: b.x, y: b.y },
@@ -154,27 +212,110 @@ export function Canvas({
         selected: selected.includes(b.id),
         data: { block: b, result: analysis?.blocks[b.id], showMpn, ambient },
       })),
-    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured],
+      ...junctions.map(({ bus, position, inputs, height, caption }): JunctionNodeType => ({
+        id: bus.id,
+        type: "junction",
+        position,
+        measured: measured[bus.id],
+        draggable: false,
+        selectable: false,
+        deletable: false,
+        data: { title: "Redundant branches joined in parallel", caption, inputs, height },
+      })),
+    ],
+    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured, junctions],
   );
+  // wires drawn through a junction stand for these connections (click selects one, Delete removes them all)
+  const busWires = useMemo(() => {
+    const m = new Map<string, Connection[]>();
+    for (const { bus } of junctions) {
+      bus.sources.forEach((s, k) =>
+        m.set(
+          `${bus.id}:in:${k}`,
+          bus.conns.filter((c) => c.src === s.src && c.src_port === s.src_port),
+        ),
+      );
+      for (const t of bus.targets)
+        m.set(
+          `${bus.id}:out:${t.dst}:${t.dst_port}`,
+          bus.conns
+            .filter((c) => c.dst === t.dst && c.dst_port === t.dst_port)
+            .sort((a, b) => a.priority - b.priority),
+        );
+    }
+    return m;
+  }, [junctions]);
   const edges: Edge[] = useMemo(() => {
     const byKey = new Map((analysis?.edges ?? []).map((e) => [edgeId(e), e]));
-    return project.connections.map((c) => {
-      const id = edgeId(c);
-      const r = byKey.get(id);
-      return {
-        id,
-        source: c.src,
-        sourceHandle: `out-${c.src_port}`,
-        target: c.dst,
-        targetHandle: `in-${c.dst_port}`,
-        selected: selectedEdge === id,
-        label: r && r.v !== null ? `${num(r.v)} V · ${num(r.i)} A · ${num(r.p)} W` : undefined,
-        labelStyle: { fontSize: 10, fill: "var(--color-slate-700)" },
-        labelBgStyle: { fill: "var(--color-slate-50)", fillOpacity: 0.85 },
-        style: { strokeWidth: r ? Math.min(1.2 + r.p, 5) : 1.2, stroke: "var(--color-slate-600)" },
-      };
+    const hidden = new Set([...busWires.values()].flat().map(edgeId));
+    const style = (p: number | undefined) => ({
+      strokeWidth: p !== undefined ? Math.min(1.2 + p, 5) : 1.2,
+      stroke: "var(--color-slate-600)",
     });
-  }, [project.connections, analysis, selectedEdge]);
+    const labelStyle = { fontSize: 10, fill: "var(--color-slate-700)" };
+    const labelBgStyle = { fill: "var(--color-slate-50)", fillOpacity: 0.85 };
+    const joined: Edge[] = [];
+    for (const { bus } of junctions) {
+      bus.sources.forEach((s, k) => {
+        const id = `${bus.id}:in:${k}`;
+        const rs = busWires.get(id)!.map((c) => byKey.get(edgeId(c)));
+        joined.push({
+          id,
+          type: "smoothstep", // straight across to the bar
+          source: s.src,
+          sourceHandle: `out-${s.src_port}`,
+          target: bus.id,
+          targetHandle: `in-${k}`,
+          selected: busPick === id && busWires.get(id)!.some((c) => edgeId(c) === selectedEdge),
+          // just this branch's share - the wires out of the bar carry the full V · A · W
+          label: rs.some((r) => r && r.v !== null)
+            ? `${num(rs.reduce((a, r) => a + (r?.i ?? 0), 0))} A`
+            : undefined,
+          labelStyle,
+          labelBgStyle,
+          style: style(rs.reduce((a, r) => a + (r?.p ?? 0), 0)),
+        });
+      });
+      for (const t of bus.targets) {
+        const id = `${bus.id}:out:${t.dst}:${t.dst_port}`;
+        const rs = busWires.get(id)!.map((c) => byKey.get(edgeId(c)));
+        joined.push({
+          id,
+          source: bus.id,
+          sourceHandle: "out",
+          target: t.dst,
+          targetHandle: `in-${t.dst_port}`,
+          selected: busPick === id && busWires.get(id)!.some((c) => edgeId(c) === selectedEdge),
+          label: railLabel(rs),
+          labelStyle,
+          labelBgStyle,
+          style: style(rs.reduce((a, r) => a + (r?.p ?? 0), 0)),
+        });
+      }
+    }
+    return project.connections
+      .filter((c) => !hidden.has(edgeId(c)))
+      .map((c): Edge => {
+        const id = edgeId(c);
+        const r = byKey.get(id);
+        return {
+          id,
+          source: c.src,
+          sourceHandle: `out-${c.src_port}`,
+          target: c.dst,
+          targetHandle: `in-${c.dst_port}`,
+          selected: selectedEdge === id,
+          label: r && r.v !== null ? `${num(r.v)} V · ${num(r.i)} A · ${num(r.p)} W` : undefined,
+          labelStyle: { fontSize: 10, fill: "var(--color-slate-700)" },
+          labelBgStyle: { fill: "var(--color-slate-50)", fillOpacity: 0.85 },
+          style: {
+            strokeWidth: r ? Math.min(1.2 + r.p, 5) : 1.2,
+            stroke: "var(--color-slate-600)",
+          },
+        };
+      })
+      .concat(joined);
+  }, [project.connections, analysis, selectedEdge, junctions, busWires, busPick]);
   const linkEdges: Edge[] = useMemo(
     () =>
       linksOf(project).map((l) => ({
@@ -195,7 +336,7 @@ export function Canvas({
   const allEdges = useMemo(() => [...edges, ...linkEdges], [edges, linkEdges]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChangeset<BlockNodeType>) => {
+    (changes: NodeChangeset<BlockNodeType | JunctionNodeType>) => {
       const moving: Record<string, { x: number; y: number }> = {};
       const done: Record<string, { x: number; y: number }> = {};
       let sel: string[] | null = null;
@@ -235,11 +376,14 @@ export function Canvas({
       for (const ch of changes) {
         if (ch.type === "remove" && ch.id.startsWith("link:"))
           edit((p) => removeLink(p, ch.id.slice(5)));
-        else if (ch.type === "remove")
+        else if (ch.type === "remove" && busWires.has(ch.id)) {
+          const gone = new Set(busWires.get(ch.id)!.map(edgeId));
+          edit((p) => ({ ...p, connections: p.connections.filter((c) => !gone.has(edgeId(c))) }));
+        } else if (ch.type === "remove")
           edit((p) => ({ ...p, connections: p.connections.filter((c) => edgeId(c) !== ch.id) }));
       }
     },
-    [edit],
+    [edit, busWires],
   );
 
   const toConn = (c: FlowConnection) => ({
@@ -306,7 +450,11 @@ export function Canvas({
         proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onEdgeClick={(_e, edge) => selectEdge(edge.id)}
+        // a wire through a junction selects the connection that carries the load first (its primary)
+        onEdgeClick={(_e, edge) => {
+          setBusPick(busWires.has(edge.id) ? edge.id : null);
+          selectEdge(busWires.has(edge.id) ? edgeId(busWires.get(edge.id)![0]) : edge.id);
+        }}
         // a selected wire or link stays under the blocks, so it never stops a block being clicked
         elevateEdgesOnSelect={false}
         onConnect={onConnect}

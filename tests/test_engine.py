@@ -1675,3 +1675,47 @@ def test_opamp_library_parts():
     for k in ("opamp", "rail_splitter", "vtt"):
         assert keys[k].ports[0]["mode"] == "push-pull" and keys[k].ports[0]["isink_max"] > 0
     assert keys["termination"].ports[1]["typ"] < 0
+
+
+# ---- redundant supplies feeding several inputs
+def _two_bucks(wired=True, group=True, modes=("hot_shared", "hot_shared")):
+    """The example with a second 12 V source and buck (BUCK_2); wired: BUCK_2 also feeds BUCK's consumers (PMIC
+    and LDO) with the given input redundancy modes; group: the two source -> buck chains are a 1-of-2 group."""
+    import copy
+    from powertree.example import build_example
+    p = build_example()
+    n = {b.name: b for b in p.blocks.values()}
+    src, buck = n["12V_IN"], n["BUCK"]
+    s2 = p.add_block("source", "12V_IN_2", dict(src.params), copy.deepcopy(src.ports))
+    b2 = p.add_block("regulator", "BUCK_2", dict(buck.params), copy.deepcopy(buck.ports))
+    p.connect(s2.id, 0, b2.id, 0)
+    if wired:
+        for c, mode in zip([c for c in p.connections if c.src == buck.id], modes):
+            p.blocks[c.dst].params["vin_redundancy"] = mode
+            p.connect(b2.id, 0, c.dst, c.dst_port, priority=1)
+    if group:
+        p.add_redundancy_group([[s2.id, b2.id], [src.id, buck.id]], "G", 1, "active")
+    return p
+
+
+def test_supplies_feeding_several_inputs_count_once():
+    from powertree.reliability import SourceGroup
+    r = compute(_two_bucks(group=False))
+    sg = [g for g in r._groups if isinstance(g, SourceGroup)]
+    assert len(sg) == 1 and sg[0].rail == "PMIC, LDO"  # not one pair per input
+    assert sorted(m.name for m in sg[0].members) == ["BUCK", "BUCK_2"]
+    # the same two bucks as a 1-of-2 active group give the same figure, and the group is kept
+    g = compute(_two_bucks(group=True))
+    assert g.r_mission == pytest.approx(r.r_mission, rel=1e-12)
+    assert [type(x).__name__ for x in g._groups] == ["BranchGroup"] and not g.notes
+
+
+def test_supply_set_with_mixed_input_modes_is_computed_hot():
+    r = compute(_two_bucks(group=False, modes=("hot_shared", "cold_standby")))
+    assert any("set different redundancy modes - computed as hot shared" in n for n in r.notes)
+
+
+def test_group_branch_that_powers_nothing_is_flagged():
+    r = compute(_two_bucks(wired=False))
+    assert any("branch 1 (12V_IN_2, BUCK_2) powers nothing outside the group" in n for n in r.notes)
+    assert not any("powers nothing" in n for n in compute(_two_bucks()).notes)
