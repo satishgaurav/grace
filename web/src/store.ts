@@ -92,6 +92,8 @@ export const useStore = create<State>()(
 export type Pane = "minimap" | "palette" | "results" | "properties" | "arrange";
 
 /** "system" follows the device's light / dark setting. */
+export type WireMode = "both" | "power" | "signal";
+
 export type Theme = "system" | "light" | "dark";
 
 interface ViewState {
@@ -99,6 +101,9 @@ interface ViewState {
   theme: Theme;
   /** toolbar folded to icons only (labels in the tooltips) */
   foldToolbar: boolean;
+  /** which wires the canvas shows in full; the others fade (see WireView) */
+  wires: WireMode;
+  setWires: (w: WireMode) => void;
   toggle: (pane: Pane) => void;
   toggleTheme: () => void;
   toggleFoldToolbar: () => void;
@@ -111,6 +116,8 @@ export const useView = create<ViewState>()(
       shown: { minimap: true, palette: true, results: true, properties: true, arrange: true },
       theme: "system",
       foldToolbar: false,
+      wires: "both",
+      setWires: (wires) => set({ wires }),
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
       toggleTheme: () =>
         set((v) => ({

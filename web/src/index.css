@@ -24,3 +24,19 @@ body {
 .react-flow__edge-textbg {
   rx: 3;
 }
+
+/* Wires view (WireView): the faded kind can't be clicked, and its handles can't start a wire */
+.react-flow__edge.wire-faded {
+  pointer-events: none;
+}
+
+[data-wires="power"] .react-flow__handle[data-handleid^="sig-"],
+[data-wires="signal"] .react-flow__node-block .react-flow__handle:not([data-handleid^="sig-"]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+[data-wires="signal"] .react-flow__node-junction {
+  opacity: 0.15;
+  pointer-events: none;
+}

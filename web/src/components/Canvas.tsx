@@ -45,6 +45,7 @@ import type {
 } from "../types";
 import { ArrangeBar } from "./ArrangeBar";
 import { ReactFlowCredit } from "./ReactFlowCredit";
+import { WireView } from "./WireView";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
 
@@ -361,7 +362,25 @@ export function Canvas({
       })),
     [project, selectedEdge],
   );
-  const allEdges = useMemo(() => [...edges, ...linkEdges], [edges, linkEdges]);
+  // Wires view (WireView): the kind not being worked on fades - no labels, and it can't be clicked or deleted
+  const wires = useView((s) => s.wires);
+  const allEdges = useMemo(() => {
+    const fade = (e: Edge): Edge => ({
+      ...e,
+      label: undefined,
+      selected: false,
+      selectable: false,
+      deletable: false,
+      focusable: false,
+      interactionWidth: 0,
+      className: "wire-faded",
+      style: { ...e.style, opacity: 0.12 },
+    });
+    return [
+      ...(wires === "signal" ? edges.map(fade) : edges),
+      ...(wires === "power" ? linkEdges.map(fade) : linkEdges),
+    ];
+  }, [edges, linkEdges, wires]);
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<BlockNodeType | JunctionNodeType>) => {
@@ -502,7 +521,12 @@ export function Canvas({
   );
 
   return (
-    <div className="relative h-full w-full" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div
+      className="relative h-full w-full"
+      data-wires={wires} // index.css hides the faded kind's handles
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+    >
       <ReactFlow
         nodes={nodes}
         edges={allEdges}
@@ -541,6 +565,7 @@ export function Canvas({
         <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
         <GroupOutlines at={boxAt} results={groupResults} />
         <ArrangeBar sizes={measured} />
+        <WireView />
         <Controls showInteractive={false} />
         {showMinimap && (
           // leave room for the React Flow credit at the right edge

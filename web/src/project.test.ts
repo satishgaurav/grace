@@ -203,6 +203,13 @@ describe("view toggles", () => {
     toggle("minimap");
   });
 
+  it("show both kinds of wire until one is picked", () => {
+    expect(useView.getState().wires).toBe("both");
+    useView.getState().setWires("signal");
+    expect(useView.getState().wires).toBe("signal");
+    useView.getState().setWires("both");
+  });
+
   it("start following the device's theme and cycle auto -> light -> dark -> auto", () => {
     const { toggleTheme } = useView.getState();
     expect(useView.getState().theme).toBe("system");
