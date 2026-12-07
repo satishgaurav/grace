@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Activity, Loader2, Zap } from "lucide-react";
 import { fit, num, pct } from "../format";
+import { useStore } from "../store";
 import type { AnalyzeResponse, SuccessLevel } from "../types";
 
 const rmission = (l: SuccessLevel) =>
@@ -15,6 +16,7 @@ const mtbf = (h: number | null) =>
 
 /** Always-visible headline numbers of the whole design: total power and loss-of-mission reliability. */
 export function KpiBar({ data, loading }: { data?: AnalyzeResponse; loading: boolean }) {
+  const target = Number(useStore((s) => s.project.settings.target_r) ?? 0);
   if (!data)
     return (
       <span className="flex items-center gap-1 text-slate-400">
@@ -50,6 +52,19 @@ export function KpiBar({ data, loading }: { data?: AnalyzeResponse; loading: boo
         <span className="text-slate-500">
           · {fit(lom.fit)} FIT · R({r.mission_label}) {rmission(lom)}
         </span>
+        {target > 0 && lom.r_mission !== null && (
+          <span
+            className={clsx(
+              "rounded px-1 text-[10px] font-medium",
+              lom.r_mission >= target
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-red-100 text-red-800",
+            )}
+            title={`Requirement R(${r.mission_label}) ≥ ${(target * 100).toPrecision(6)} %`}
+          >
+            {lom.r_mission >= target ? "✓ requirement" : "✗ requirement"}
+          </span>
+        )}
       </span>
       {(errors > 0 || loading) && (
         <span className={clsx("flex items-center gap-1", errors && "text-red-700")}>

@@ -164,6 +164,22 @@ sensor rail degrades the instrument while the PAN section keeps working. Each bl
   (redundant), and ⚠ marks **dependability critical items** - single point with severity 1-3, or any
   severity 1 (ECSS 6.5a). CSV/Excel exports carry the severity, the critical-item flag and all success levels.
 
+**Requirement, switch-over and derating** (top of the Reliability tab, saved in the project):
+* *Requirement R ≥* - the loss-of-mission R(mission) the design must meet; the result and the headline bar
+  show whether it does, and the exports carry a REQUIREMENT row.
+* *Switch-over success* - the probability that switching to a standby supply or branch works (sensing and
+  switching failures). Cold standby: R = sum over j of p^j (S_j+1(t) - S_j(t)), S_j the survival of the first
+  j units in turn; hot standby: R1 + p (1-R1) R2 + ... . A standby redundancy group can set its own figure.
+* *Derating* (design rule, e.g. ECSS-Q-ST-30-11) - a warning in Issues when a block runs hotter than *Tj ≤*
+  (default 110 °C) or a current is above *I ≤* (default 75 %) of its rating (port or block Imax). 0 turns a
+  check off.
+
+**FMECA worksheet**: a block's *Function* (Component section) and, per failure mode, *Failure cause*,
+*Local effect*, *Compensating provisions* and *Remarks* (under *FMECA worksheet* in the mode) fill the
+ECSS-Q-ST-30-02 worksheet columns of the FMECA table and the CSV/Excel export. The FMECA tab can show
+*critical items only* and a *criticality matrix* (severity number × probability number, red where
+CN = SN × PN ≥ 6); clicking a cell lists its failure modes.
+
 **Redundancy groups (parallel paths)**: when whole chains back each other up - e.g. two motor drives
 (load switch -> driver -> motor + encoder), either of which can do the job - select both chains in the web app;
 the right panel shows the branches found from the wiring (blocks wired to each other form one branch). Choose
@@ -289,8 +305,9 @@ min/max` and headroom across the whole unregulated range.
   fraction (optionally an Iout-dependent curve) rather than a loss model.
 * Reliability is a parts-count prediction with constant failure rates and no repair; failure propagation
   follows the failure modes and wiring described above, not a circuit simulation.
-* Source-group math assumes perfect, instantaneous switchover (no sensing/switching failures) and identical
-  voltage across a shared rail's live branches (mismatches are flagged as a warning, not resolved electrically).
+* A switch-over to a standby supply or branch works with the probability set as *Switch-over success*
+  (Reliability tab, or per redundancy group; 100 % = perfect), and is instantaneous. A shared rail's live
+  branches are assumed to agree in voltage (mismatches are flagged as a warning, not resolved electrically).
   A member's displayed per-row FIT/share is its own un-pooled rate, apportioned from the group's exact combined
   rate - a display approximation; the headline system MTBF/R(t) use the exact group formula.
 * **Library values are placeholders.** Replace with datasheet / FIDES / Telcordia / MIL-HDBK-217 data.

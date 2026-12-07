@@ -38,6 +38,8 @@ export interface RedundancyGroup {
   mode: "active" | "standby";
   k: number;
   branches: string[][]; // block ids per branch
+  /** standby: probability that switching in the next branch works (default: the project's switch_p) */
+  switch_p?: number;
   /** where the user moved a bus bar (Bus.key -> offset from its automatic place) and the length they gave
    * it, if any; see groupBuses */
   bus_offsets?: Record<string, BusPlace>;
@@ -226,6 +228,12 @@ export interface FmecaRow {
   propagates: boolean;
   detection: string;
   hits: string[];
+  // FMECA worksheet text (ECSS-Q-ST-30-02), from the block's failure modes
+  function: string;
+  cause: string;
+  local_effect: string;
+  provisions: string;
+  remarks: string;
 }
 
 export interface Reliability {

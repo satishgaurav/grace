@@ -388,7 +388,25 @@ function LossChain({ block: b }: { block: Block }) {
   );
 }
 
-type Mode = { mode: string; share: number; effect: string; severity: string; detection: string };
+type Mode = {
+  mode: string;
+  share: number;
+  effect: string;
+  severity: string;
+  detection: string;
+  // FMECA worksheet text (ECSS-Q-ST-30-02)
+  cause?: string;
+  local_effect?: string;
+  provisions?: string;
+  remarks?: string;
+};
+
+const WORKSHEET: { key: "cause" | "local_effect" | "provisions" | "remarks"; label: string }[] = [
+  { key: "cause", label: "Failure cause" },
+  { key: "local_effect", label: "Local effect" },
+  { key: "provisions", label: "Compensating provisions" },
+  { key: "remarks", label: "Remarks / recommendations" },
+];
 
 function FailureModes({
   schema,
@@ -478,10 +496,25 @@ function FailureModes({
           )}
           <input
             className="col-span-3 rounded border border-slate-300 px-1"
-            placeholder="Detection / compensating provisions"
+            placeholder="Detection method"
             value={m.detection}
             onChange={(e) => set(i, { detection: e.target.value })}
           />
+          <details className="col-span-3 text-[11px]" open={WORKSHEET.some((w) => m[w.key])}>
+            <summary className="cursor-pointer text-slate-500">FMECA worksheet</summary>
+            <div className="mt-1 grid gap-1">
+              {WORKSHEET.map((w) => (
+                <input
+                  key={w.key}
+                  className="rounded border border-slate-300 px-1"
+                  placeholder={w.label}
+                  title={w.label}
+                  value={m[w.key] ?? ""}
+                  onChange={(e) => set(i, { [w.key]: e.target.value })}
+                />
+              ))}
+            </div>
+          </details>
         </div>
       ))}
     </Section>

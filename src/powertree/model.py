@@ -45,6 +45,8 @@ class FieldSpec:
 
 
 COMPONENT_FIELDS = [
+    FieldSpec("function", "Function", "str", "",
+              tip="What the item does in the system (FMECA worksheet), e.g. '3.3 V rail for the sensor'."),
     FieldSpec("manufacturer", "Manufacturer", "str", ""),
     FieldSpec("mpn", "Part number", "str", ""),
     FieldSpec("datasheet_url", "Datasheet URL", "str", ""),
@@ -218,6 +220,11 @@ DEFAULT_SETTINGS = {
     "thermal_derating": True,
     "show_mpn": True,  # canvas: show a block's Part number in its header (instead of the kind label)
     "active_system_state": None,  # name of the active entry in Project.system_states, or None
+    # reliability requirement and design rules (see the Reliability tab)
+    "target_r": 0.0,  # required loss-of-mission R(mission), 0..1; 0 = no requirement
+    "switch_p": 1.0,  # probability a switch-over to a standby supply / branch works (1 = perfect)
+    "derate_tj_c": 110.0,  # derating: highest allowed junction temperature, degC (0 = no check)
+    "derate_i": 0.75,  # derating: highest allowed current as a fraction of the rating (0 = no check)
 }
 
 

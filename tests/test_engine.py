@@ -1767,3 +1767,60 @@ def test_explicit_level_on_one_rail_of_a_multi_rail_load_is_kept_with_a_note():
     by = {b.name: b for b in compute(p).blocks}
     assert by["LOAD_SW"].severity == 4
     assert "it powers one rail of NAND (level 2) - check that losing that rail only degrades it" in by["LOAD_SW"].note
+
+
+# ---- imperfect switch-over, derating, FMECA worksheet, requirement
+def test_standby_switch_over_success_closed_form():
+    from powertree.reliability import hot_standby_survival, standby_survival
+    lam, t, p = 1e-5, 8760.0, 0.9
+    # two identical cold-standby units: R = e^-lt (1 + p l t)
+    assert standby_survival([lam, lam], t, p) == pytest.approx(math.exp(-lam * t) * (1 + p * lam * t), rel=1e-6)
+    assert standby_survival([lam, lam], t, 1.0) == pytest.approx(math.exp(-lam * t) * (1 + lam * t), rel=1e-6)
+    assert standby_survival([lam, lam], t, 0.0) == pytest.approx(math.exp(-lam * t))  # never switches
+    r1, r2 = 0.9, 0.8  # hot standby: R1 + p (1 - R1) R2
+    assert hot_standby_survival([r1, r2], p) == pytest.approx(r1 + p * (1 - r1) * r2)
+    assert hot_standby_survival([r1, r2], 1.0) == pytest.approx(1 - (1 - r1) * (1 - r2))
+
+
+def test_switch_over_success_lowers_standby_groups():
+    base = compute(_two_bucks(group=False, modes=("cold_standby", "cold_standby")))
+    p = _two_bucks(group=False, modes=("cold_standby", "cold_standby"))
+    p.settings["switch_p"] = 0.9
+    assert compute(p).r_mission < base.r_mission
+    g = _two_bucks()  # a 1-of-2 group, made standby with its own figure
+    g.redundancy_groups[0].update(mode="standby", switch_p=0.0)
+    lone = compute(g)
+    g.redundancy_groups[0]["switch_p"] = 1.0
+    assert compute(g).r_mission > lone.r_mission
+
+
+def test_derating_warns_on_temperature_and_current_margins():
+    p, s, r, l = chain(vin=12, vout=3.3, load_a=0.9)
+    r.ports[0]["imax"] = 1.0
+    r.params["theta_ja"] = 30.0
+    p.settings.update(derate_tj_c=25.5, derate_i=0.75)  # every bit of heat crosses 25.5 C
+    msgs = [i.message for i in analyze(p).issues if "derating" in i.message]
+    assert any("R/O: derating - 0.9 A is 90% of its 1 A rating (limit 75%)" in m for m in msgs)
+    assert any("R: derating - Tj" in m and "above the 25.5 C derating limit" in m for m in msgs)
+    p.settings.update(derate_tj_c=0, derate_i=0)  # off
+    assert not [i for i in analyze(p).issues if "derating" in i.message]
+
+
+def test_fmeca_worksheet_fields_reach_the_rows_and_the_export():
+    from powertree.export import FMECA_HEADER, tables
+    p, s, r, l = chain()
+    r.params.update(rel_unit="FIT", rel_value=100.0, function="3.3 V rail for the sensor",
+                    failure_modes=[{"mode": "Output open", "share": 0.6, "effect": "loss of output",
+                                    "cause": "bond wire lift", "local_effect": "no 3V3", "provisions": "spare rail",
+                                    "remarks": "screen lot", "detection": "telemetry"}])
+    p.settings["target_r"] = 0.999999
+    a = analyze(p)
+    rel = compute(p, a)
+    m = next(x for x in rel.fmeca if x.mode == "Output open")
+    assert (m.function, m.cause, m.local_effect, m.provisions, m.remarks, m.detection) == (
+        "3.3 V rail for the sensor", "bond wire lift", "no 3V3", "spare rail", "screen lot", "telemetry")
+    t = {name: (head, rows) for name, head, rows in tables(p, a, rel)}
+    head, rows = t["FMECA"]
+    assert head == FMECA_HEADER and rows[0][head.index("failure_cause")] == "bond wire lift"
+    req = [r_ for r_ in t["Reliability"][1] if r_[0] == "REQUIREMENT"]
+    assert req and req[0][-1].endswith("NOT met")  # 100 FIT for a year is well below 0.999999

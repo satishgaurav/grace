@@ -199,12 +199,26 @@ def _linear_vout(port: dict, vin: float | None) -> float | None:
     return min(max(vout, vin + dropout), 0.0)  # negative rail: dropout reduces magnitude toward 0
 
 
+def _current_ratings(b: Block, i_out: dict, bid: str) -> list[tuple[str, float, float]]:
+    """(label, current, rated current) for each current limit a block has: per output and in total."""
+    out = []
+    if b.kind in ("regulator", "source"):
+        for j, p in enumerate(b.ports):
+            out.append((f"{b.name}/{p.get('name')}", i_out[(bid, j)], float(p.get("imax", 0) or 0)))
+    if b.kind in ("regulator", "switch"):
+        tot = sum(max(i_out[(bid, j)], 0.0) for j in range(b.n_out()))
+        out.append((b.name, tot, float(b.get("imax") or 0)))
+    return out
+
+
 # --------------------------------------------------------------------------
 def analyze(project: Project) -> AnalysisResult:
     st = project.settings
     scenario = st.get("scenario", "typ")
     corner = st.get("source_corner", "typ")
     ambient = float(st.get("ambient_c", 25.0))
+    derate_tj = float(st.get("derate_tj_c", 0.0) or 0.0)  # 0 = no derating check
+    derate_i = float(st.get("derate_i", 0.0) or 0.0)
     order = topo_order(project)
     blocks = project.blocks
 
@@ -469,6 +483,15 @@ def analyze(project: Project) -> AnalysisResult:
                 add("error", bid, f"{b.name}: Tj {r.tj:.1f} C exceeds {tjmax:g} C")
             elif r.tj > tjmax - 10:
                 add("warn", bid, f"{b.name}: Tj {r.tj:.1f} C within 10 C of limit {tjmax:g} C")
+        # ---- derating (design rule, e.g. ECSS-Q-ST-30-11): stress kept below a fraction of the rating
+        if state != "off" and b.kind != "source" and derate_tj > 0 and r.tj > derate_tj and r.pdiss > 0 \
+                and not (tjmax > 0 and r.tj > tjmax):
+            add("warn", bid, f"{b.name}: derating - Tj {r.tj:.1f} C above the {derate_tj:g} C derating limit")
+        if state != "off" and derate_i > 0:
+            for name, i, rating in _current_ratings(b, i_out, bid):
+                if rating > 0 and derate_i * rating < i <= rating:
+                    add("warn", bid, f"{name}: derating - {i:.3g} A is {i / rating:.0%} of its {rating:g} A rating "
+                                     f"(limit {derate_i:.0%})")
         if b.kind == "load":
             summary.p_load += r.pin
 

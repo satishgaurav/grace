@@ -9,8 +9,10 @@ from .analysis import AnalysisResult, analyze
 from .model import Project
 from .reliability import ReliabilityResult, compute
 
-FMECA_HEADER = ["item", "failure_mode", "share", "effect", "mode_fit", "end_effect", "severity", "p_mission",
-                "pn", "sn", "cn", "critical_item", "propagates", "detection_provisions"]
+# in the order of an ECSS-Q-ST-30-02 FMECA worksheet, then the criticality numbers
+FMECA_HEADER = ["item", "function", "failure_mode", "failure_cause", "share", "effect", "local_effect", "mode_fit",
+                "end_effect", "severity", "p_mission", "pn", "sn", "cn", "critical_item", "propagates",
+                "detection", "compensating_provisions", "remarks"]
 
 
 def tables(project: Project, a: AnalysisResult, rel: ReliabilityResult) -> list[tuple[str, list[str], list[list]]]:
@@ -30,8 +32,13 @@ def tables(project: Project, a: AnalysisResult, rel: ReliabilityResult) -> list[
         if r is not None:
             relrows.append([name, None, sev, None, r.fit, r.mtbf, None, None, None,
                             f"R({rel.mission_h:g}h)={r.r_mission}"])
-    fmeca = [[m.block_name, m.mode, m.share, m.effect, m.fit, m.end_effect, m.severity_label, m.probability,
-              m.pn, m.sn, m.cn, m.critical_item, m.propagates, m.detection] for m in rel.fmeca]
+    target = float(project.settings.get("target_r") or 0)
+    if target > 0 and rel.r_mission is not None:
+        relrows.append(["REQUIREMENT", None, "1-2", None, None, None, None, None, None,
+                        f"R({rel.mission_h:g}h) >= {target}: {'met' if rel.r_mission >= target else 'NOT met'}"])
+    fmeca = [[m.block_name, m.function, m.mode, m.cause, m.share, m.effect, m.local_effect, m.fit, m.end_effect,
+              m.severity_label, m.probability, m.pn, m.sn, m.cn, m.critical_item, m.propagates, m.detection,
+              m.provisions, m.remarks] for m in rel.fmeca]
     return [
         ("Power", ["block", "kind", "vin_V", "iin_A", "pin_W", "pout_W", "heat_W", "iq_loss_W", "efficiency",
                    "tj_C", "status"], power),

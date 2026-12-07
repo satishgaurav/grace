@@ -157,6 +157,37 @@ export function RedundancyBox({ ids }: { ids: string[] }) {
           onK={(v) => edit((p) => updateGroup(p, exact.id, { k: v }))}
           onMode={(v) => edit((p) => updateGroup(p, exact.id, { mode: v }))}
         />
+        {exact.mode === "standby" && (
+          <div className="mt-1 grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] items-center gap-x-2 text-xs">
+            <span
+              className="text-slate-600"
+              title="Probability that switching in the next branch works. Empty: the project's figure (Reliability tab)"
+            >
+              Switch-over success %
+            </span>
+            <input
+              className={field}
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              placeholder="project's"
+              value={
+                exact.switch_p === undefined ? "" : Number((exact.switch_p * 100).toPrecision(6))
+              }
+              onChange={(e) =>
+                edit((p) =>
+                  updateGroup(p, exact.id, {
+                    switch_p:
+                      e.target.value === ""
+                        ? undefined
+                        : Math.min(Math.max(Number(e.target.value), 0), 100) / 100,
+                  }),
+                )
+              }
+            />
+          </div>
+        )}
         <ParallelWiring
           exits={groupExits(project, exact).map((e) => e.length)}
           result={wired?.id === exact.id ? wired : null}

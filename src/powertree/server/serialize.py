@@ -71,6 +71,8 @@ def reliability(r: ReliabilityResult) -> dict:
         "fit": m.fit, "end_effect": m.end_effect, "severity_label": m.severity_label, "level": m.level,
         "probability": m.probability, "pn": m.pn, "pn_name": m.pn_name, "sn": m.sn, "cn": m.cn,
         "critical_item": m.critical_item, "propagates": m.propagates, "detection": m.detection, "hits": m.hits,
+        "cause": m.cause, "local_effect": m.local_effect, "provisions": m.provisions, "remarks": m.remarks,
+        "function": m.function,
     } for m in r.fmeca]
     groups = []
     for g in r.branch_groups:  # as counted at loss of mission

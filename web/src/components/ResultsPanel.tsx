@@ -1,7 +1,7 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import clsx from "clsx";
 import { AlertTriangle, CircleAlert, Info } from "lucide-react";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { fit, fixed, hours, num, pct } from "../format";
 import { useStore } from "../store";
 import type {
@@ -11,6 +11,7 @@ import type {
   FmecaRow,
   SuccessLevel,
 } from "../types";
+import { CriticalityMatrix } from "./CriticalityMatrix";
 import { DataTable, type Column } from "./DataTable";
 
 // ECharts is most of the bundle: load it only when the Reliability tab is shown
@@ -94,15 +95,19 @@ const relColumns: Column<BlockReliability>[] = [
   { accessorKey: "note", header: "Note" },
 ];
 
+// in the order of an ECSS-Q-ST-30-02 FMECA worksheet, then the criticality numbers
 const fmecaColumns: Column<FmecaRow>[] = [
   { accessorKey: "block_name", header: "Item" },
+  { accessorKey: "function", header: "Function" },
   { accessorKey: "mode", header: "Failure mode" },
+  { accessorKey: "cause", header: "Cause" },
   {
     accessorKey: "share",
     header: "Share",
     cell: (c) => `${Number(((c.getValue() as number) * 100).toPrecision(3))} %`,
   },
   { accessorKey: "fit", header: "Mode FIT", cell: (c) => fit(c.getValue() as number) },
+  { accessorKey: "local_effect", header: "Local effect" },
   { accessorKey: "end_effect", header: "End effect" },
   {
     accessorKey: "severity_label",
@@ -129,19 +134,109 @@ const fmecaColumns: Column<FmecaRow>[] = [
     header: "Critical item",
     cell: (c) => (c.getValue() ? <span className="text-red-700">yes</span> : ""),
   },
-  { accessorKey: "detection", header: "Detection / provisions" },
+  { accessorKey: "detection", header: "Detection" },
+  { accessorKey: "provisions", header: "Compensating provisions" },
+  { accessorKey: "remarks", header: "Remarks" },
 ];
+
+/** The requirement and design rules the results are checked against (project settings). */
+function RelSettings() {
+  const s = useStore((st) => st.project.settings);
+  const edit = useStore((st) => st.edit);
+  const set = (key: string, v: number) =>
+    edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }));
+  const pctField = (key: string, label: string, tip: string, fallback: number) => (
+    <label className="flex items-center gap-1" title={tip}>
+      {label}
+      <input
+        type="number"
+        min={0}
+        max={100}
+        step="any"
+        className="w-16 rounded border border-slate-300 bg-white px-1 text-right"
+        value={Number((Number(s[key] ?? fallback) * 100).toPrecision(6))}
+        onChange={(e) => set(key, Math.min(Math.max(Number(e.target.value) || 0, 0), 100) / 100)}
+      />
+      %
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+      {pctField(
+        "target_r",
+        "Requirement R ≥",
+        "Required loss-of-mission reliability over the mission (0 = none)",
+        0,
+      )}
+      {pctField(
+        "switch_p",
+        "Switch-over success",
+        "Probability that switching to a standby supply or branch works (100 = perfect); a redundancy group can set its own",
+        1,
+      )}
+      <span className="text-slate-400">Derating:</span>
+      <label
+        className="flex items-center gap-1"
+        title="Warn when a block runs hotter than this (0 = no check)"
+      >
+        Tj ≤
+        <input
+          type="number"
+          min={0}
+          className="w-14 rounded border border-slate-300 bg-white px-1 text-right"
+          value={Number(s.derate_tj_c ?? 110)}
+          onChange={(e) => set("derate_tj_c", Math.max(Number(e.target.value) || 0, 0))}
+        />
+        °C
+      </label>
+      {pctField(
+        "derate_i",
+        "I ≤",
+        "Warn when a current is above this share of its rating (0 = no check)",
+        0.75,
+      )}
+    </div>
+  );
+}
+
+/** Whether the loss-of-mission figure meets the requirement, if one is set. */
+function Requirement({ r, target }: { r: number | null; target: number }) {
+  if (!(target > 0) || r === null) return null;
+  const met = r >= target;
+  return (
+    <span
+      className={clsx(
+        "ml-1 rounded px-1 text-[10px] font-medium",
+        met ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800",
+      )}
+      title={`Requirement R ≥ ${(target * 100).toPrecision(6)} %`}
+    >
+      {met ? "meets" : "below"} {(target * 100).toPrecision(6).replace(/\.?0+$/, "")} %
+    </span>
+  );
+}
 
 const tabCls =
   "shrink-0 border-b-2 border-transparent px-3 py-1.5 text-xs whitespace-nowrap text-slate-600 hover:text-slate-900 data-[state=active]:border-blue-600 data-[state=active]:font-medium data-[state=active]:text-slate-900";
 
-function Level({ name, level, mission }: { name: string; level: SuccessLevel; mission: string }) {
+function Level({
+  name,
+  level,
+  mission,
+  target = 0,
+}: {
+  name: string;
+  level: SuccessLevel;
+  mission: string;
+  target?: number;
+}) {
   return (
     <div className="rounded border border-slate-200 bg-white px-2 py-1">
       <div className="text-[10px] tracking-wide text-slate-500 uppercase">{name}</div>
       <div className="text-xs">
         <b>MTBF</b> {hours(level.mtbf)} · <b>{fit(level.fit)}</b> FIT · <b>R({mission})</b>{" "}
         {level.r_mission === null ? "n/a" : `${(level.r_mission * 100).toFixed(3)} %`}
+        <Requirement r={level.r_mission} target={target} />
       </div>
     </div>
   );
@@ -157,6 +252,10 @@ export function ResultsPanel({
   loading: boolean;
 }) {
   const select = useStore((s) => s.select);
+  const target = Number(useStore((s) => s.project.settings.target_r) ?? 0);
+  const [criticalOnly, setCriticalOnly] = useState(false);
+  const [showMatrix, setShowMatrix] = useState(false);
+  const [cell, setCell] = useState<{ sn: number; pn: number } | null>(null);
   const a = data?.analysis;
   const r = data?.reliability;
   const blocks = a ? a.order.map((id) => a.blocks[id]).filter(Boolean) : [];
@@ -221,11 +320,13 @@ export function ResultsPanel({
         {r && (
           <div className="grid h-full grid-cols-[3fr_2fr]">
             <div className="flex min-h-0 flex-col gap-1 p-2">
+              <RelSettings />
               <div className="grid gap-1 lg:grid-cols-3">
                 <Level
                   name="Loss of mission (severity 1-2)"
                   level={r.loss_of_mission}
                   mission={r.mission_label}
+                  target={target}
                 />
                 {r.no_major && (
                   <Level
@@ -274,13 +375,57 @@ export function ResultsPanel({
           </div>
         )}
       </Tabs.Content>
-      <Tabs.Content value="fmeca" className="min-h-0 flex-1">
+      <Tabs.Content value="fmeca" className="flex min-h-0 flex-1 flex-col">
         {r && (
-          <DataTable
-            columns={fmecaColumns}
-            data={r.fmeca}
-            onRowClick={(m) => select([m.block_id])}
-          />
+          <>
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-2 py-1 text-[11px] text-slate-600">
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={criticalOnly}
+                  onChange={(e) => setCriticalOnly(e.target.checked)}
+                />
+                Critical items only ({nCritical})
+              </label>
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={showMatrix}
+                  onChange={(e) => {
+                    setShowMatrix(e.target.checked);
+                    if (!e.target.checked) setCell(null);
+                  }}
+                />
+                Criticality matrix
+              </label>
+              {cell && (
+                <button
+                  className="rounded bg-blue-50 px-1.5 text-blue-800 hover:bg-blue-100"
+                  onClick={() => setCell(null)}
+                >
+                  SN {cell.sn} × PN {cell.pn} ✕
+                </button>
+              )}
+            </div>
+            <div className="flex min-h-0 flex-1">
+              {showMatrix && (
+                <div className="shrink-0 border-r border-slate-100 p-2">
+                  <CriticalityMatrix rows={r.fmeca} pick={cell} onPick={setCell} />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <DataTable
+                  columns={fmecaColumns}
+                  data={r.fmeca.filter(
+                    (m) =>
+                      (!criticalOnly || m.critical_item) &&
+                      (!cell || (m.sn === cell.sn && m.pn === cell.pn)),
+                  )}
+                  onRowClick={(m) => select([m.block_id])}
+                />
+              </div>
+            </div>
+          </>
         )}
       </Tabs.Content>
       <Tabs.Content value="issues" className="min-h-0 flex-1 overflow-auto">

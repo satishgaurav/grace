@@ -98,6 +98,12 @@ class ModeResult:
     pn: int = 1
     pn_name: str = ""
     stages: list = field(default_factory=list)  # loss of output: the blocks lost in turn (names per step)
+    # FMECA worksheet (ECSS-Q-ST-30-02): free text from the user, carried to the table and the exports
+    cause: str = ""
+    local_effect: str = ""
+    provisions: str = ""  # compensating provisions (design or operational)
+    remarks: str = ""  # remarks / recommendations
+    function: str = ""  # the item's function
 
     @property
     def propagates(self) -> bool:
@@ -243,19 +249,56 @@ def hypoexp_survival(lams: list[float], t: float) -> float:
     return total
 
 
+def _probability(value, default: float) -> float:
+    try:
+        return min(max(float(value), 0.0), 1.0)
+    except (TypeError, ValueError):
+        return default
+
+
+def standby_survival(lams: list[float], t: float, p: float = 1.0) -> float:
+    """Cold standby in the order given, each switch-over to the next unit succeeding with probability ``p``:
+    the system works at ``t`` if unit 1 is still running, or the first j units have failed, all j switch-overs
+    worked and unit j+1 is still running. Sum over j of p^j * (S_{j+1}(t) - S_j(t)), S_j = P(T1+...+Tj > t)."""
+    if p >= 1.0:
+        return hypoexp_survival(lams, t)
+    total, prev = 0.0, 0.0
+    for j in range(len(lams)):
+        s_next = hypoexp_survival(lams[: j + 1], t)
+        total += p**j * (s_next - prev)
+        prev = s_next
+    return total
+
+
+def hot_standby_survival(rs: list[float], p: float = 1.0) -> float:
+    """Hot (powered, ageing) spares switched in, in the order given, each switch-over working with probability
+    ``p``: unit 1 survives, or it fails and the switch to unit 2 works and unit 2 survives, and so on. With p = 1
+    this is active parallel (at least one survives)."""
+    total, lost, gain = 0.0, 1.0, 1.0
+    for r in rs:
+        total += gain * lost * r
+        lost *= 1.0 - r
+        gain *= p
+    return total
+
+
 @dataclass
 class SourceGroup:
     """Multiple sources feeding one rail/VIN (see ``Project.port_redundancy``). Only the members' loss-of-output
     failures are masked by the group; their propagating modes are series terms (see _assemble)."""
     mode: str  # hot_shared | hot_standby | cold_standby
-    members: list[BlockReliability]
+    members: list[BlockReliability]  # standby: in the order they are switched in
     rail: str = ""
+    switch_p: float = 1.0  # standby: probability that a switch-over to the next supply works
 
     def reliability_at(self, t: float) -> float:
         lams = [m.lam_eq_loss for m in self.members]
         if self.mode == "cold_standby":
-            return hypoexp_survival(lams, t)
-        return 1.0 - math.prod(1.0 - math.exp(-lam * t) for lam in lams)  # hot: active-parallel, >=1 survives
+            return standby_survival(lams, t, self.switch_p)
+        rs = [math.exp(-lam * t) for lam in lams]
+        if self.mode == "hot_standby":
+            return hot_standby_survival(rs, self.switch_p)
+        return 1.0 - math.prod(1.0 - r for r in rs)  # hot shared: active parallel, >= 1 survives
 
     def tail_rate(self) -> float:
         lams = [m.lam_eq_loss for m in self.members]
@@ -293,6 +336,7 @@ class BranchGroup:
     mode: str  # active | standby
     k: int
     branches: list[list[BlockReliability]]
+    switch_p: float = 1.0  # standby: probability that switching in the next branch works
 
     @property
     def members(self) -> list[BlockReliability]:
@@ -310,7 +354,7 @@ class BranchGroup:
             lams = [self.branch_rate(br) for br in self.branches]
             if any(lam <= 0 for lam in lams):
                 return 1.0  # a branch that never fails
-            return hypoexp_survival(lams, t)
+            return standby_survival(lams, t, self.switch_p)
         return at_least_k([math.prod(self._member_r(m, t) for m in br) for br in self.branches], self.k)
 
     def tail_rate(self) -> float:
@@ -332,7 +376,7 @@ class BranchGroup:
         branches = [[m for m in br if keep(m)] for br in self.branches]
         if not any(branches):
             return None
-        return BranchGroup(self.name, self.mode, self.k, branches)
+        return BranchGroup(self.name, self.mode, self.k, branches, self.switch_p)
 
 
 @dataclass
@@ -616,6 +660,9 @@ def mode_effect(project: Project, bid: str, effect: str, crit: dict[str, tuple[i
     return min(hit.values()), sorted(project.blocks[x].name for x in hit)
 
 
+WORKSHEET_KEYS = ("cause", "local_effect", "provisions", "remarks")
+
+
 def block_modes(b) -> list[dict]:
     """The block's failure modes as entered, made consistent: unknown effects become loss of output, shares
     are clamped to 0..1, and any share left below 100 % is an implied "loss of output" mode."""
@@ -628,14 +675,16 @@ def block_modes(b) -> list[dict]:
             continue
         effect = m.get("effect") if m.get("effect") in FAILURE_EFFECTS else LOSS
         out.append({"mode": str(m.get("mode", "")).strip() or effect, "share": share, "effect": effect,
-                    "severity": m.get("severity", "4"), "detection": str(m.get("detection", ""))})
+                    "severity": m.get("severity", "4"), "detection": str(m.get("detection", "")),
+                    **{k: str(m.get(k, "") or "") for k in WORKSHEET_KEYS}})
     total = sum(m["share"] for m in out)
     if total > 1.0 + 1e-9:
         for m in out:
             m["share"] /= total
     elif total < 1.0 - 1e-9:
         out.append({"mode": "Loss of function" if not out else "Other / unspecified (loss of output)",
-                    "share": 1.0 - total, "effect": LOSS, "severity": "", "detection": ""})
+                    "share": 1.0 - total, "effect": LOSS, "severity": "", "detection": "",
+                    **{k: "" for k in WORKSHEET_KEYS}})
     return out
 
 
@@ -705,6 +754,8 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
     st = project.settings
     mission = float(st.get("mission_h", 8760.0))
     derate = bool(st.get("thermal_derating", True))
+    # standby switch-over success: the project's figure, or a redundancy group's own
+    switch_p = _probability(st.get("switch_p"), 1.0)
     ambient = float(st.get("ambient_c", 25.0))
 
     rows: list[BlockReliability] = []
@@ -772,11 +823,14 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         placed = [branch_of.get(d) for d in drivers]
         if all(placed) and len({g for g, _ in placed}) == 1 and len({i for _, i in placed}) == len(placed):
             continue  # each supply is in its own branch of one redundancy group: that group covers them
-        entry = sets.setdefault(drivers, {"modes": [], "inputs": []})
+        entry = sets.setdefault(drivers, {"modes": [], "inputs": [], "rank": {}})
+        for cc in conns:  # standby: switched in by priority (lowest first), as the power analysis does
+            entry["rank"][cc.src] = min(entry["rank"].get(cc.src, cc.priority), cc.priority)
         entry["modes"].append(mode)
         entry["inputs"].append(project.blocks[c.dst].name)
     for drivers, entry in sets.items():
-        members = [by_id[d] for d in sorted(drivers, key=lambda d: by_id[d].name) if by_id[d].included]
+        members = [by_id[d] for d in sorted(drivers, key=lambda d: (entry["rank"][d], by_id[d].name))
+                   if by_id[d].included]
         if len(members) < 2:
             continue  # not enough parts with reliability data to form a real group
         modes = set(entry["modes"])
@@ -786,7 +840,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         if len(modes) > 1:
             notes.append(f"{' / '.join(m.name for m in members)}: the inputs they feed ({rail}) set different "
                          f"redundancy modes - computed as {mode.replace('_', ' ')}")
-        groups.append(SourceGroup(mode, members, rail))
+        groups.append(SourceGroup(mode, members, rail, switch_p))
         for m in members:
             m.in_group = True
             m.note = f"{mode.replace('_', ' ')} source for {rail}"
@@ -826,7 +880,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         if mode == "standby" and k > 1:
             notes.append(f"{g['name']}: standby with {k} of {len(branches)} required is computed as active")
             mode = "active"
-        bg = BranchGroup(g["name"], mode, k, branches)
+        bg = BranchGroup(g["name"], mode, k, branches, _probability(g.get("switch_p"), switch_p))
         groups.append(bg)
         for i, br in enumerate(branches, 1):
             for m in br:
@@ -861,7 +915,8 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
                 level = min(r.severity, hit_level) if hit_level is not None else r.severity
             single = not (m["effect"] == LOSS and not r.single_point)
             mr = ModeResult(r.block_id, r.name, m["mode"], m["share"], m["effect"], level, whole * m["share"],
-                            hits, m["detection"], single, stages=stages)
+                            hits, m["detection"], single, stages=stages,
+                            function=str(b.get("function", "") or ""), **{k: m[k] for k in WORKSHEET_KEYS})
             mr.probability = 1.0 - math.exp(-mr.lam * mission)
             mr.pn, mr.pn_name = probability_number(mr.probability)
             r.modes.append(mr)
