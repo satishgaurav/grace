@@ -19,6 +19,7 @@ import {
 import { sortRails } from "../untangle";
 import { edgeId, useLinkReview, useStore } from "../store";
 import type { Block, Port, Schema, SignalLink } from "../types";
+import { useAnalysis } from "../hooks";
 import { FieldInput, FieldRows } from "./Field";
 import { RedundancyBox } from "./RedundancyBox";
 import { Section } from "./Section";
@@ -172,6 +173,7 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
             update them too.
           </p>
         )}
+        <LossChain block={b} />
         <FieldRows specs={schema.reliability_fields} values={b.params} onChange={setParam} />
       </Section>
       <FailureModes
@@ -361,6 +363,28 @@ function PortsEditor({ schema, block: b }: { schema: Schema; block: Block }) {
         </table>
       </div>
     </Section>
+  );
+}
+
+/** What else stops working when this block is lost (power and signal links, followed until redundancy steps
+ * in), and the severity that follows from it. */
+function LossChain({ block: b }: { block: Block }) {
+  const row = useAnalysis().data?.reliability.blocks.find((x) => x.block_id === b.id);
+  if (!row) return null;
+  return (
+    <p className="mb-1 rounded bg-slate-50 px-1.5 py-1 text-[11px] text-slate-600">
+      {row.takes_out.length ? (
+        <>
+          Losing it takes out{" "}
+          <span className="font-medium text-slate-800">
+            {row.takes_out.map((st) => st.join(", ")).join(" → ")}
+          </span>
+        </>
+      ) : (
+        "Losing it takes out no other block"
+      )}{" "}
+      · severity <b>{row.severity_label}</b>
+    </p>
   );
 }
 

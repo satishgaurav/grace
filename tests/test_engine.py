@@ -1719,3 +1719,51 @@ def test_group_branch_that_powers_nothing_is_flagged():
     r = compute(_two_bucks(wired=False))
     assert any("branch 1 (12V_IN_2, BUCK_2) powers nothing outside the group" in n for n in r.notes)
     assert not any("powers nothing" in n for n in compute(_two_bucks()).notes)
+
+
+# ---- what is lost with a block: power and signal, step by step
+def _mcu_chain(nand_level=None, data_link=False):
+    """The example with the MCU enabling LOAD_SW (which powers NAND's VCC); optionally NAND -> FPGA as data."""
+    from powertree.example import build_example
+    p = build_example()
+    n = {b.name: b for b in p.blocks.values()}
+    p.add_signal_link(n["MCU"].id, n["LOAD_SW"].id, "EN")
+    if data_link:
+        p.add_signal_link(n["NAND"].id, n["FPGA"].id, "DATA")
+    n["FPGA"].params["severity"] = CRITICAL
+    if nand_level:
+        n["NAND"].params["severity"] = nand_level
+    return p, n
+
+
+def test_loss_chain_follows_power_and_signal_links():
+    p, n = _mcu_chain(data_link=True)
+    r = compute(p)
+    by = {b.name: b for b in r.blocks}
+    assert by["MCU"].takes_out == [["LOAD_SW"], ["NAND (VCC)"], ["FPGA"]]  # NAND loses one of its two rails
+    assert by["LOAD_SW"].takes_out == [["NAND (VCC)"], ["FPGA"]]
+    assert by["NAND"].takes_out == [["FPGA"]]
+    mcu = next(m for m in r.fmeca if m.block_name == "MCU" and m.effect == "loss of output")
+    assert mcu.end_effect == "loss of MCU; takes out LOAD_SW → NAND (VCC) → FPGA"
+    assert [by[x].severity for x in ("MCU", "LOAD_SW", "NAND")] == [2, 2, 2]
+
+
+def test_loss_chain_stops_at_data_storage_that_only_degrades():
+    p, n = _mcu_chain(nand_level=MAJOR)  # no NAND -> FPGA link: the FPGA keeps working without its storage
+    by = {b.name: b for b in compute(p).blocks}
+    assert by["MCU"].takes_out == [["LOAD_SW"], ["NAND (VCC)"]]
+    assert [by[x].severity for x in ("MCU", "LOAD_SW", "NAND")] == [3, 3, 3]
+    assert "level 3 from LOAD_SW" in by["MCU"].note
+
+
+def test_loss_chain_stops_where_a_redundant_supply_takes_over():
+    by = {b.name: b for b in compute(_two_bucks()).blocks}
+    assert by["BUCK"].takes_out == [] and by["BUCK_2"].takes_out == []  # the other buck keeps PMIC and LDO up
+
+
+def test_explicit_level_on_one_rail_of_a_multi_rail_load_is_kept_with_a_note():
+    p, n = _mcu_chain()
+    n["LOAD_SW"].params["severity"] = MINOR
+    by = {b.name: b for b in compute(p).blocks}
+    assert by["LOAD_SW"].severity == 4
+    assert "it powers one rail of NAND (level 2) - check that losing that rail only degrades it" in by["LOAD_SW"].note

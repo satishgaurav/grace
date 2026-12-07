@@ -192,6 +192,8 @@ export interface BlockReliability {
   redundant: boolean;
   in_group: boolean;
   in_branch: string;
+  /** names of the blocks lost with it, step by step (powered or signalled by it, then by those, ...) */
+  takes_out: string[][];
 }
 
 export interface GroupResult {

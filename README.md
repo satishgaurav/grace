@@ -207,8 +207,15 @@ right-angled), or use *+ Needs a signal from…* in the block's *Signal links* s
 label (CLK, REF, EN) or remove it. A link means: if the provider fails, the dependent loses its function.
 * An *auto* provider takes the dependent's severity, like a supplier does (an oscillator clocking a level-3
   sensor is level 3, not loss of mission); an explicit lower severity is raised, with the reason in the Note.
-* The provider's loss-of-output FMECA line names the dependent ("loss of OSC; takes out SENSOR"). A lost signal
-  does not defeat redundancy the way a short does, and shorts still travel only along power wires.
+* Losing a block takes out a chain: what it powers or signals, then what those power or signal, and so on,
+  until a redundant supply takes over. Its loss-of-output FMECA line lists it ("loss of MCU; takes out LOAD_SW →
+  NAND (VCC)"), a load that loses only some of its rails shows which, and the Reliability section of a selected
+  block shows the same chain with the severity that follows from it. A lost signal does not defeat redundancy the
+  way a short does, and shorts still travel only along power wires.
+* Link only what really stops working: a NAND that stores the FPGA's data is not a dependency of the FPGA if the
+  FPGA keeps running without it - give the NAND its own severity (e.g. 3, loss of data storage) instead.
+* A severity you set on a block feeding one rail of a multi-rail load is kept (losing that rail may only degrade
+  the load, like one channel of an instrument), with a note asking you to check it.
 * Redundancy groups: blocks joined by a link count as one branch, so each sensor's own oscillator belongs to its
   branch; a clock shared by both branches stays a single point in series.
 * No current flows on a link, so the power analysis is unchanged. Links are saved in the project file

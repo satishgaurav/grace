@@ -97,6 +97,7 @@ class ModeResult:
     probability: float = 0.0  # over the mission
     pn: int = 1
     pn_name: str = ""
+    stages: list = field(default_factory=list)  # loss of output: the blocks lost in turn (names per step)
 
     @property
     def propagates(self) -> bool:
@@ -129,6 +130,8 @@ class ModeResult:
             return "degraded performance"
         if not self.hits:
             return f"loss of {self.block_name}"
+        if self.stages:  # a chain: what it powers or signals, then what those power or signal, ...
+            return f"loss of {self.block_name}; takes out {_chain_text(self.stages)}"
         shown = ", ".join(self.hits[:4]) + (f" + {len(self.hits) - 4} more" if len(self.hits) > 4 else "")
         verb = "damages" if self.effect == OVERVOLTAGE else "takes out"
         return f"loss of {self.block_name}; {verb} {shown}"
@@ -155,6 +158,7 @@ class BlockReliability:
     severity: int = 2  # ECSS-Q-ST-30 severity category of losing this block (see criticality())
     alpha_loss: float = 1.0  # share of failures that are "loss of output" (what redundancy can mask)
     modes: list[ModeResult] = field(default_factory=list)
+    takes_out: list = field(default_factory=list)  # names of the blocks lost with it, step by step
 
     @property
     def critical(self) -> bool:
@@ -407,6 +411,68 @@ def _group_mtbf_factor(n: int, k: int) -> float:
     return sum(1.0 / i for i in range(k, n + 1))
 
 
+def _chain_text(stages: list[list[str]], limit: int = 6) -> str:
+    """'LOAD_SW → NAND → FPGA', blocks lost at the same step joined by commas, at most ``limit`` names."""
+    shown, parts = 0, []
+    for st in stages:
+        names = st[: max(limit - shown, 0)]
+        if not names:
+            break
+        shown += len(names)
+        parts.append(", ".join(names))
+    more = sum(len(st) for st in stages) - shown
+    return " → ".join(parts) + (f" + {more} more" if more else "")
+
+
+class Dependencies:
+    """What stops working when a block is lost: the blocks it powers or signals, then what those power or
+    signal, and so on. A block is lost when a signal provider of it is, or when every supply of one of its
+    inputs is (a rail with a redundant supply still running keeps it working)."""
+
+    def __init__(self, project: Project) -> None:
+        self.project = project
+        self.drivers: dict[tuple[str, int], set[str]] = {}
+        self.fed: dict[str, set[str]] = {}  # supplier -> blocks it feeds (power or signal)
+        for c in project.connections:
+            self.drivers.setdefault((c.dst, c.dst_port), set()).add(c.src)
+            self.fed.setdefault(c.src, set()).add(c.dst)
+        self.providers: dict[str, set[str]] = {}
+        for l in getattr(project, "signal_links", []):
+            self.providers.setdefault(l["dependent"], set()).add(l["provider"])
+            self.fed.setdefault(l["provider"], set()).add(l["dependent"])
+        self._cache: dict[str, list[list[str]]] = {}
+
+    def chain(self, bid: str) -> list[list[str]]:
+        """Ids of the blocks lost with ``bid``, step by step (each step sorted by name). A multi-rail load that
+        loses only some of its rails is in it too (see ``rails``)."""
+        if bid in self._cache:
+            return self._cache[bid]
+        lost, stages, frontier = {bid}, [], [bid]
+        name = lambda x: self.project.blocks[x].name
+        while frontier:
+            step = []
+            for d in sorted({d for x in frontier for d in self.fed.get(x, ())} - lost, key=name):
+                ports = [srcs for (dst, _p), srcs in self.drivers.items() if dst == d]
+                if self.providers.get(d, set()) & lost or any(srcs <= lost for srcs in ports):
+                    step.append(d)
+            lost.update(step)
+            if step:
+                stages.append(step)
+            frontier = step
+        self._cache[bid] = stages
+        return stages
+
+    def label(self, bid: str, d: str) -> str:
+        """``d``'s name in ``bid``'s chain: with the rails it loses when it doesn't lose all of them."""
+        b = self.project.blocks[d]
+        lost = {bid} | {x for st in self.chain(bid) for x in st}
+        if b.kind != "load" or len(b.ports) < 2 or self.providers.get(d, set()) & lost:
+            return b.name
+        gone = [str(b.ports[p].get("name", f"IN{p}")) for (dst, p), srcs in sorted(self.drivers.items())
+                if dst == d and srcs <= lost]
+        return b.name if len(gone) == len(b.ports) else f"{b.name} ({', '.join(gone)})"
+
+
 def _single_input(b) -> bool:
     """Losing its (only) input means the block itself is lost: regulators, switches, single-rail loads."""
     return b.kind in ("regulator", "switch") or (b.kind == "load" and len(b.ports) == 1)
@@ -455,10 +521,18 @@ def criticality(project: Project) -> dict[str, tuple[int, str]]:
         else:
             takes_out = [d for d in kids if ((bid, d) in needs or _single_input(project.blocks[d]))
                          and inherited(d) < explicit]
+            # one rail of a multi-rail load: the level set is kept (losing that rail may only degrade the load,
+            # like an instrument channel), but say so - it may be an oversight
+            partial = [d for d in kids if d not in takes_out and (bid, d) not in needs
+                       and inherited(d) < explicit]
             if takes_out:
                 worst = min(takes_out, key=inherited)
                 lv = inherited(worst)
                 res = (lv, f"set level {explicit}, but losing it takes out {project.blocks[worst].name} (level {lv})")
+            elif partial:
+                worst = min(partial, key=inherited)
+                res = (explicit, f"level {explicit} kept: it powers one rail of {project.blocks[worst].name} "
+                                 f"(level {inherited(worst)}) - check that losing that rail only degrades it")
             else:
                 res = (explicit, "")
         visiting.discard(bid)
@@ -763,10 +837,9 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
     # -- severity of losing each block, then its failure modes (FMEA) and their end effects
     crit = criticality(project)
     nets = _nets(project)
-    dependents: dict[str, list[str]] = {}  # provider -> names of the blocks that need its signal
-    for l in getattr(project, "signal_links", []):
-        dependents.setdefault(l["provider"], []).append(project.blocks[l["dependent"]].name)
+    deps = Dependencies(project)  # what is lost, step by step, when a block's output is
     for r in rows:
+        r.takes_out = [[deps.label(r.block_id, x) for x in st] for st in deps.chain(r.block_id)]
         r.severity, why = crit.get(r.block_id, (2, ""))
         if r.included and why:
             r.note = f"{r.note}; {why}" if r.note else why
@@ -776,8 +849,10 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         whole = r.quantity * r.n * r.lam_unit  # every installed unit can fail in any mode
         r.alpha_loss = 0.0
         for m in block_modes(b):
-            if m["effect"] == LOSS:
-                level, hits = r.severity, sorted(dependents.get(r.block_id, []))  # lose their function too
+            stages: list[list[str]] = []
+            if m["effect"] == LOSS:  # everything it powers or signals goes too, as far as no redundancy steps in
+                stages = r.takes_out
+                level, hits = r.severity, [x for st in stages for x in st]
                 r.alpha_loss += m["share"]
             elif m["effect"] == DEGRADED:
                 level, hits = parse_severity(m["severity"]) or 4, []
@@ -786,7 +861,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
                 level = min(r.severity, hit_level) if hit_level is not None else r.severity
             single = not (m["effect"] == LOSS and not r.single_point)
             mr = ModeResult(r.block_id, r.name, m["mode"], m["share"], m["effect"], level, whole * m["share"],
-                            hits, m["detection"], single)
+                            hits, m["detection"], single, stages=stages)
             mr.probability = 1.0 - math.exp(-mr.lam * mission)
             mr.pn, mr.pn_name = probability_number(mr.probability)
             r.modes.append(mr)
