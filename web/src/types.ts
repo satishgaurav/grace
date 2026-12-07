@@ -26,12 +26,21 @@ export interface Connection {
 }
 
 /** Redundant parallel paths: the group works while ``k`` of its branches work (see reliability.BranchGroup). */
+export interface BusPlace {
+  dx: number;
+  dy: number;
+  h?: number;
+}
+
 export interface RedundancyGroup {
   id: string;
   name: string;
   mode: "active" | "standby";
   k: number;
   branches: string[][]; // block ids per branch
+  /** where the user moved a bus bar (Bus.key -> offset from its automatic place) and the length they gave
+   * it, if any; see groupBuses */
+  bus_offsets?: Record<string, BusPlace>;
 }
 
 /** A non-power dependency: ``dependent`` loses its function when ``provider`` fails (a clock, reference,

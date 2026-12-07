@@ -17,6 +17,7 @@ import {
   updateGroup,
   wireParallel,
   groupBuses,
+  setBusOffset,
   connect,
   connectError,
   nIn,
@@ -625,6 +626,17 @@ describe("wire a redundancy group in parallel", () => {
     ]); // branch order
     expect(buses[0].targets.map((t) => t.dst)).toEqual(["PMIC", "LDO_LOAD"]);
     expect(buses[0].conns).toHaveLength(4);
+  });
+
+  it("remembers where a bus bar was moved, per set of branch outputs", () => {
+    const p = wireParallel(base("active"), "g").project;
+    const key = groupBuses(p)[0].key;
+    const moved = setBusOffset(p, "g", key, { dx: 40, dy: -20 });
+    expect(moved.redundancy_groups![0].bus_offsets).toEqual({ [key]: { dx: 40, dy: -20 } });
+    expect(groupBuses(moved)[0].key).toBe(key); // same wiring, same bar
+    expect(setBusOffset(moved, "g", key, null).redundancy_groups![0].bus_offsets).toEqual({});
+    const long = setBusOffset(moved, "g", key, { dx: 40, dy: -50, h: 120 }); // an end dragged out
+    expect(long.redundancy_groups![0].bus_offsets![key]).toEqual({ dx: 40, dy: -50, h: 120 });
   });
 
   it("moves the inputs to the group's new mode when it changes", () => {

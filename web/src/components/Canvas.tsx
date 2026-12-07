@@ -20,6 +20,8 @@ import {
   blockFromTemplate,
   groupBuses,
   groupsOf,
+  minBarHeight,
+  setBusOffset,
   connect,
   connectError,
   linkEdgeId,
@@ -157,6 +159,8 @@ export function Canvas({
   // shows as selected (and is the one Delete removes)
   const [busPick, setBusPick] = useState<string | null>(null);
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
+  // a bus bar whose end is being dragged: its length and how far its top moved
+  const [barSize, setBarSize] = useState<Record<string, { h: number; shift: number }>>({});
   // controlled mode: React Flow shows a node only once its measured size is handed back to it
   const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
 
@@ -186,22 +190,32 @@ export function Canvas({
         return b && b.y + BLOCK_HEADER + BLOCK_ROW * (s.src_port + 0.5);
       });
       if (!outer || ys.some((y) => y === null)) return []; // not measured yet: plain wires for now
-      // a bus bar a little outside the group, spanning its branch outputs (with a margin at each end)
-      const top = Math.min(...(ys as number[])) - 14;
-      const height = Math.max(...(ys as number[])) + 14 - top;
+      // a short bus bar outside the group, level with the middle of its branch outputs: the wires from the
+      // branches curve in to it the way the wires to the inputs curve out
+      const lo = Math.min(...(ys as number[]));
+      const hi = Math.max(...(ys as number[]));
+      const autoHeight = Math.max(32, (hi - lo) * 0.35 + 16);
+      const top = (lo + hi) / 2 - autoHeight / 2;
       const src = project.blocks.find((b) => b.id === bus.sources[0].src);
       const v = Number(src?.ports[bus.sources[0].src_port]?.vout ?? src?.ports[0]?.v);
+      // far enough out that the wires in have room for their full V · A · W label; the user can move it
+      const auto = { x: outer.x + outer.w + 150, y: top };
+      const off = g.bus_offsets?.[bus.key];
+      const live = barSize[bus.id]; // its ends being dragged
+      const placed = off ? { x: auto.x + off.dx, y: auto.y + off.dy } : auto;
+      const height = Math.max(live?.h ?? off?.h ?? autoHeight, minBarHeight(ys.length));
       return [
         {
           bus,
-          position: { x: outer.x + outer.w + 44, y: top },
-          inputs: (ys as number[]).map((y) => y - top),
+          auto,
+          off,
+          position: dragPos[bus.id] ?? { x: placed.x, y: placed.y + (live?.shift ?? 0) },
           height,
           caption: Number.isFinite(v) ? `${num(v)} V bus` : "bus",
         },
       ];
     });
-  }, [project, measured, dragPos]);
+  }, [project, measured, dragPos, barSize]);
   const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(
     () => [
       ...project.blocks.map((b): BlockNodeType => ({
@@ -212,18 +226,29 @@ export function Canvas({
         selected: selected.includes(b.id),
         data: { block: b, result: analysis?.blocks[b.id], showMpn, ambient },
       })),
-      ...junctions.map(({ bus, position, inputs, height, caption }): JunctionNodeType => ({
+      ...junctions.map(({ bus, off, position, height, caption }): JunctionNodeType => ({
         id: bus.id,
         type: "junction",
         position,
         measured: measured[bus.id],
-        draggable: false,
-        selectable: false,
+        selectable: false, // draggable: dropping it saves where it goes (see onNodesChange)
         deletable: false,
-        data: { title: "Redundant branches joined in parallel", caption, inputs, height },
+        data: {
+          title: "Redundant branches joined in parallel",
+          caption,
+          count: bus.sources.length,
+          height,
+          // dragging an end: shown live, saved (one undo step) when it's let go
+          onResize: (h, shift, done) => {
+            if (!done) return setBarSize((s) => ({ ...s, [bus.id]: { h, shift } }));
+            const base = off ?? { dx: 0, dy: 0 };
+            edit((p) => setBusOffset(p, bus.group, bus.key, { ...base, dy: base.dy + shift, h }));
+            setBarSize(({ [bus.id]: _done, ...rest }) => rest);
+          },
+        },
       })),
     ],
-    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured, junctions],
+    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured, junctions, edit],
   );
   // wires drawn through a junction stand for these connections (click selects one, Delete removes them all)
   const busWires = useMemo(() => {
@@ -261,16 +286,12 @@ export function Canvas({
         const rs = busWires.get(id)!.map((c) => byKey.get(edgeId(c)));
         joined.push({
           id,
-          type: "smoothstep", // straight across to the bar
           source: s.src,
           sourceHandle: `out-${s.src_port}`,
           target: bus.id,
           targetHandle: `in-${k}`,
           selected: busPick === id && busWires.get(id)!.some((c) => edgeId(c) === selectedEdge),
-          // just this branch's share - the wires out of the bar carry the full V · A · W
-          label: rs.some((r) => r && r.v !== null)
-            ? `${num(rs.reduce((a, r) => a + (r?.i ?? 0), 0))} A`
-            : undefined,
+          label: railLabel(rs), // this branch's share; the wires out of the bar carry each input's total
           labelStyle,
           labelBgStyle,
           style: style(rs.reduce((a, r) => a + (r?.p ?? 0), 0)),
@@ -354,6 +375,15 @@ export function Canvas({
       }
       if (Object.keys(sizes).length) setMeasured((m) => ({ ...m, ...sizes }));
       if (Object.keys(moving).length) setDragPos((d) => ({ ...d, ...moving }));
+      const bars = Object.keys(done).filter((id) => id.startsWith("bus:"));
+      for (const id of bars) {
+        const j = junctions.find((x) => x.bus.id === id);
+        if (!j) continue;
+        const off = { ...j.off, dx: done[id].x - j.auto.x, dy: done[id].y - j.auto.y }; // keeps its length
+        edit((p) => setBusOffset(p, j.bus.group, j.bus.key, off));
+        delete done[id];
+      }
+      if (bars.length && !Object.keys(done).length) setDragPos({});
       if (Object.keys(done).length) {
         edit((p) => ({
           ...p,
@@ -366,7 +396,7 @@ export function Canvas({
       if (removed.size) edit((p) => removeBlocks(p, removed));
       if (sel) select(sel);
     },
-    [edit, select],
+    [edit, select, junctions],
   );
 
   const onEdgesChange = useCallback(
@@ -450,6 +480,11 @@ export function Canvas({
         proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        // double-click a moved bus bar to put it back in its automatic place
+        onNodeDoubleClick={(_e, node) => {
+          const j = junctions.find((x) => x.bus.id === node.id);
+          if (j) edit((p) => setBusOffset(p, j.bus.group, j.bus.key, null));
+        }}
         // a wire through a junction selects the connection that carries the load first (its primary)
         onEdgeClick={(_e, edge) => {
           setBusPick(busWires.has(edge.id) ? edge.id : null);

@@ -6,6 +6,7 @@ import type {
   Kind,
   PartTemplate,
   Project,
+  BusPlace,
   RedundancyGroup,
   Schema,
   SignalLink,
@@ -316,6 +317,28 @@ function syncInputModes(p: Project, g: RedundancyGroup): Project {
   return out;
 }
 
+/** Shortest bus bar: room for every branch wire coming in. */
+export const minBarHeight = (count: number) => Math.max(24, count * 12);
+
+/** Move a group's bus bar to ``offset`` from its automatic place, optionally with its own length ``h`` (null
+ * puts it back, at its automatic length). */
+export function setBusOffset(
+  p: Project,
+  groupId: string,
+  key: string,
+  offset: BusPlace | null,
+): Project {
+  return {
+    ...p,
+    redundancy_groups: groupsOf(p).map((g) => {
+      if (g.id !== groupId) return g;
+      const { [key]: _old, ...rest } = g.bus_offsets ?? {};
+      void _old;
+      return { ...g, bus_offsets: offset ? { ...rest, [key]: offset } : rest };
+    }),
+  };
+}
+
 export const removeGroup = (p: Project, id: string): Project => ({
   ...p,
   redundancy_groups: groupsOf(p).filter((g) => g.id !== id),
@@ -333,6 +356,8 @@ export function groupExits(p: Project, g: RedundancyGroup): Connection[][] {
  * wire from each branch output into it, one wire out per input (the connections underneath are unchanged). */
 export interface Bus {
   id: string;
+  /** the branch outputs it joins: stable while the wiring is, so a moved bar stays where it was put */
+  key: string;
   group: string;
   sources: { src: string; src_port: number }[]; // one output per branch
   targets: { dst: string; dst_port: number }[];
@@ -359,6 +384,7 @@ export function groupBuses(p: Project): Bus[] {
       const key = sources.map((x) => `${x.src}:${x.src_port}`).join("|");
       const bus = byKey.get(key) ?? {
         id: `bus:${g.id}:${byKey.size}`,
+        key,
         group: g.id,
         sources,
         targets: [],
