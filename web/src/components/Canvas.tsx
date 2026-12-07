@@ -18,6 +18,7 @@ import {
   BLOCK_ROW,
   addLink,
   blockFromTemplate,
+  connectBus,
   groupBuses,
   groupsOf,
   minBarHeight,
@@ -199,7 +200,13 @@ export function Canvas({
       const src = project.blocks.find((b) => b.id === bus.sources[0].src);
       const v = Number(src?.ports[bus.sources[0].src_port]?.vout ?? src?.ports[0]?.v);
       // far enough out that the wires in have room for their full V · A · W label; the user can move it
-      const auto = { x: outer.x + outer.w + 150, y: top };
+      // (halfway to the nearest block it feeds when that is closer, so it doesn't land on top of it)
+      const right = outer.x + outer.w;
+      const ahead = bus.targets
+        .map((t) => at(t.dst)?.x)
+        .filter((x): x is number => x !== undefined && x > right);
+      const gap = ahead.length ? (Math.min(...ahead) - right) / 2 : 150;
+      const auto = { x: right + Math.min(150, Math.max(40, gap)) - 5, y: top };
       const off = g.bus_offsets?.[bus.key];
       const live = barSize[bus.id]; // its ends being dragged
       const placed = off ? { x: auto.x + off.dx, y: auto.y + off.dy } : auto;
@@ -425,36 +432,60 @@ export function Canvas({
 
   const isSignal = (c: FlowConnection) =>
     c.sourceHandle === "sig-out" || c.targetHandle === "sig-in";
+  const busOf = (id: string) => junctions.find((j) => j.bus.id === id)?.bus;
   const validity = (c: FlowConnection) =>
-    isSignal(c)
-      ? c.sourceHandle === "sig-out" && c.targetHandle === "sig-in"
-        ? linkError(useStore.getState().project, c.source, c.target)
-        : "a signal link goes from a block's bottom diamond to another block's top diamond"
-      : connectError(useStore.getState().project, toConn(c));
+    c.source.startsWith("bus:")
+      ? busError(c)
+      : isSignal(c)
+        ? c.sourceHandle === "sig-out" && c.targetHandle === "sig-in"
+          ? linkError(useStore.getState().project, c.source, c.target)
+          : "a signal link goes from a block's bottom diamond to another block's top diamond"
+        : connectError(useStore.getState().project, toConn(c));
 
-  const onConnect = useCallback(
-    (c: FlowConnection) => {
-      if (isSignal(c)) {
-        const err = validity(c);
-        if (err) {
-          setToast(err);
-          setTimeout(() => setToast(null), 3500);
-          return;
-        }
-        edit((p) => addLink(p, c.source, c.target));
+  /** Why a wire dragged from a bus bar can't go here, or null (see connectBus). */
+  function busError(c: FlowConnection): string | null {
+    const bus = busOf(c.source);
+    if (!bus) return "that bus is gone";
+    try {
+      connectBus(useStore.getState().project, bus, c.target, parseHandle(c.targetHandle));
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  // a plain function: it reads the current bus bars (React Flow takes a new handler each render)
+  const onConnect = (c: FlowConnection) => {
+    if (c.source.startsWith("bus:")) {
+      const err = busError(c);
+      const bus = busOf(c.source);
+      if (err || !bus) {
+        setToast(err ?? "that bus is gone");
+        setTimeout(() => setToast(null), 3500);
         return;
       }
-      const conn = toConn(c);
-      const err = connectError(useStore.getState().project, conn);
+      edit((p) => connectBus(p, bus, c.target, parseHandle(c.targetHandle)));
+      return;
+    }
+    if (isSignal(c)) {
+      const err = validity(c);
       if (err) {
         setToast(err);
         setTimeout(() => setToast(null), 3500);
         return;
       }
-      edit((p) => (p.connections.some((x) => sameConn(x, conn)) ? p : connect(p, conn)));
-    },
-    [edit],
-  );
+      edit((p) => addLink(p, c.source, c.target));
+      return;
+    }
+    const conn = toConn(c);
+    const err = connectError(useStore.getState().project, conn);
+    if (err) {
+      setToast(err);
+      setTimeout(() => setToast(null), 3500);
+      return;
+    }
+    edit((p) => (p.connections.some((x) => sameConn(x, conn)) ? p : connect(p, conn)));
+  };
 
   const onDrop = useCallback(
     (e: DragEvent) => {

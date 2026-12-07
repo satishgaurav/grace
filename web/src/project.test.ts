@@ -17,6 +17,7 @@ import {
   updateGroup,
   wireParallel,
   groupBuses,
+  connectBus,
   setBusOffset,
   connect,
   connectError,
@@ -637,6 +638,18 @@ describe("wire a redundancy group in parallel", () => {
     expect(setBusOffset(moved, "g", key, null).redundancy_groups![0].bus_offsets).toEqual({});
     const long = setBusOffset(moved, "g", key, { dx: 40, dy: -50, h: 120 }); // an end dragged out
     expect(long.redundancy_groups![0].bus_offsets![key]).toEqual({ dx: 40, dy: -50, h: 120 });
+  });
+
+  it("wires a new input from the bus: every branch, in the order the bus runs them, on the group's mode", () => {
+    const p = wireParallel(base("standby"), "g").project;
+    const extra: Project = { ...p, blocks: [...p.blocks, reg("PMIC_2", 1.2)] };
+    const q = connectBus(extra, groupBuses(extra)[0], "PMIC_2", 0);
+    expect(
+      q.connections.filter((c) => c.dst === "PMIC_2").map((c) => `${c.src}@${c.priority}`),
+    ).toEqual(["B1@0", "B2@1"]); // B1 already runs the bus (wired first), so it runs PMIC_2 too
+    expect(q.blocks.find((b) => b.id === "PMIC_2")!.params.vin_redundancy).toBe("cold_standby");
+    expect(groupBuses(q)[0].targets.map((t) => t.dst)).toContain("PMIC_2"); // drawn through the same bar
+    expect(() => connectBus(q, groupBuses(q)[0], "B1", 0)).toThrow(/outside its redundancy group/);
   });
 
   it("moves the inputs to the group's new mode when it changes", () => {

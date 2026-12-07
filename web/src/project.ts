@@ -431,6 +431,33 @@ function counterpart(
 /** Wire a redundancy group's branches in parallel: every input one branch feeds outside the group gets the
  * matching output of each other branch too, with its redundancy mode set from the group's (active: the
  * branches share the load; standby: the first-wired one runs, the others are spares in branch order). */
+/** A wire dragged from a bus bar: every branch output it joins feeds ``dst``'s input ``dst_port``, which takes
+ * the group's redundancy mode (as Wire in parallel does). Throws with the reason when it can't be wired. */
+export function connectBus(p: Project, bus: Bus, dst: string, dst_port: number): Project {
+  const g = groupsOf(p).find((x) => x.id === bus.group);
+  if (!g) throw new Error("no such redundancy group");
+  if (g.branches.some((br) => br.includes(dst)))
+    throw new Error("the bus feeds blocks outside its redundancy group");
+  let out = setInputMode(p, dst, dst_port, inputMode(g.mode));
+  // the order the bus already uses (who runs, who is the spare), so every input it feeds agrees
+  const rank = (s: Bus["sources"][number]) =>
+    Math.min(
+      ...bus.conns
+        .filter((c) => c.src === s.src && c.src_port === s.src_port)
+        .map((c) => c.priority),
+    );
+  for (const s of [...bus.sources].sort((a, b) => rank(a) - rank(b))) {
+    const wire = { src: s.src, src_port: s.src_port, dst, dst_port };
+    if (out.connections.some((x) => sameConn(x, wire))) continue;
+    const err = connectError(out, wire);
+    if (err) throw new Error(err);
+    const into = out.connections.filter((x) => x.dst === dst && x.dst_port === dst_port);
+    const priority = Math.max(-1, ...into.map((x) => x.priority)) + 1; // branch order: the first runs
+    out = { ...out, connections: [...out.connections, { ...wire, priority, share: 1 }] };
+  }
+  return out;
+}
+
 export function wireParallel(
   p: Project,
   groupId: string,

@@ -59,7 +59,7 @@ export const JunctionNode = memo(function JunctionNode({ data }: NodeProps<Junct
     <div
       className="group relative w-2.5 cursor-grab"
       style={{ height: data.height }}
-      title={`${data.title} - drag to move, drag an end to resize, double-click to put it back`}
+      title={`${data.title} - drag to move, drag an end to resize, drag from its dot to wire an input, double-click to put it back`}
     >
       <div className="absolute inset-0 rounded-full bg-blue-500 shadow-sm ring-2 ring-blue-200" />
       <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded bg-blue-600 px-1.5 py-px text-[10px] leading-tight font-semibold whitespace-nowrap text-white">
@@ -82,8 +82,9 @@ export const JunctionNode = memo(function JunctionNode({ data }: NodeProps<Junct
         type="source"
         position={Position.Right}
         id="out"
-        isConnectable={false}
-        className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent"
+        // drag from here to an input to feed it from every branch (see connectBus)
+        title="Drag to an input to feed it from this bus"
+        className="!h-2.5 !w-2.5 !border-2 !border-white !bg-blue-600"
       />
     </div>
   );
