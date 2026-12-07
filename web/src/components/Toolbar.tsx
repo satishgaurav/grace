@@ -40,7 +40,7 @@ import { api } from "../api";
 import { TAGLINE } from "../brand";
 import { canWriteFiles, exportResults, openWithPicker, parseProject, saveProject } from "../files";
 import { text } from "../format";
-import { useCompact, useResolvedTheme } from "../hooks";
+import { useCompact, useLookupEnabled, useResolvedTheme } from "../hooks";
 import { newProject } from "../project";
 import { usePanels, useStore, useView, type Pane } from "../store";
 import { Tip, TipProvider } from "./Tip";
@@ -355,6 +355,7 @@ export function Toolbar({
       run: () => void exportResults("xlsx"),
     },
   ];
+  const lookupOn = useLookupEnabled(); // off on the public site: nobody spends the owner's API credit
   const moreActions: Action[] = [
     {
       icon: <Cpu size={14} />,
@@ -362,12 +363,16 @@ export function Toolbar({
       title: "Build the power tree from a KiCad schematic",
       run: onImportKicad,
     },
-    {
-      icon: <Globe size={14} />,
-      label: "Look up parts",
-      title: "Look up part data online (Claude)",
-      run: onLookup,
-    },
+    ...(lookupOn
+      ? [
+          {
+            icon: <Globe size={14} />,
+            label: "Look up parts",
+            title: "Look up part data online (Claude)",
+            run: onLookup,
+          },
+        ]
+      : []),
     {
       icon: <BookmarkPlus size={14} />,
       label: "Save part",

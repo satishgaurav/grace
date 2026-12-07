@@ -207,7 +207,25 @@ export function Canvas({
         .map((t) => at(t.dst)?.x)
         .filter((x): x is number => x !== undefined && x > right);
       const gap = ahead.length ? (Math.min(...ahead) - right) / 2 : 150;
-      const auto = { x: right + Math.min(150, Math.max(40, gap)) - 5, y: top };
+      const ideal = right + Math.min(150, Math.max(40, gap)) - 5;
+      // not on top of a block: the nearest free spot to that (bar plus its caption, with a margin); if the
+      // blocks leave no gap at all it stays where it was going to be and can be dragged clear
+      const boxes = project.blocks.map((b) => at(b.id)).filter((x): x is Box => x !== null);
+      const free = (x: number) =>
+        !boxes.some(
+          (b) =>
+            x + 20 > b.x - 8 &&
+            x - 10 < b.x + b.w + 8 &&
+            top + autoHeight > b.y - 8 &&
+            top - 22 < b.y + b.h + 8,
+        );
+      // spots up to ~400 px out, those before the blocks it feeds first, then the nearest to the ideal one
+      const limit = ahead.length ? Math.min(...ahead) - 30 : right + 400;
+      // (from inside the group's own margin, where it sits clear of the branch blocks)
+      const spots = Array.from({ length: 82 }, (_, k) => right - 10 + k * 5).filter(free);
+      const rank = (x: number) => (x <= limit ? 0 : 1e6) + Math.abs(x - ideal);
+      const best = free(ideal) ? ideal : (spots.sort((p, q) => rank(p) - rank(q))[0] ?? ideal);
+      const auto = { x: best, y: top };
       const off = g.bus_offsets?.[bus.key];
       const live = barSize[bus.id]; // its ends being dragged
       const placed = off ? { x: auto.x + off.dx, y: auto.y + off.dy } : auto;

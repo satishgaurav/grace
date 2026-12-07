@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { packages as webPackages } from "virtual:open-source";
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
+import { useLookupEnabled } from "../hooks";
 import { TAGLINE } from "../brand";
 import { acceptSuggestions } from "../project";
 import { untangleImport } from "../untangle";
@@ -128,6 +129,7 @@ export function KiCadImportDialog({
   onLookup: (parts: string[]) => void;
 }) {
   const load = useStore((s) => s.load);
+  const lookupOn = useLookupEnabled();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ project: Project; report: ImportReport } | null>(null);
@@ -231,7 +233,7 @@ export function KiCadImportDialog({
             defaults unless a part with the same part number is in your library.
           </p>
           <div className="flex justify-end gap-2">
-            {r.lookup_candidates.length > 0 && (
+            {lookupOn && r.lookup_candidates.length > 0 && (
               <button className={btn} onClick={() => open_(true)}>
                 Open and look up {r.lookup_candidates.length} part(s) online
               </button>

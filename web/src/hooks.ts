@@ -50,6 +50,12 @@ export function useSelectionMetrics(ids: string[]) {
   });
 }
 
+/** Whether this server offers the paid online part lookup (off on the public site, POWERTREE_LOOKUP=0). Until
+ * the server says so it counts as off, so the lookup is never offered by mistake. */
+export const useLookupEnabled = () =>
+  useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: Infinity, retry: false }).data
+    ?.lookup === true;
+
 /** Whether a CSS media query matches, kept up to date. */
 export function useMedia(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches);

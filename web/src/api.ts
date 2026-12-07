@@ -59,6 +59,7 @@ export const api = {
       }[];
     }>("/api/about"),
   example: () => request<Project>("/api/example"),
+  health: () => request<{ ok: boolean; version: string; lookup: boolean }>("/api/health"),
   exportResults: async (project: Project, format: "csv" | "xlsx") => {
     const res = await fetch(at(`/api/export?format=${format}`), json(project));
     if (!res.ok) throw new ApiError(res.status, res.statusText);
