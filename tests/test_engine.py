@@ -428,6 +428,7 @@ def test_source_group_reliability_formulas():
     t = 10_000.0
 
     p, a, b, reg, ld = two_sources_into("cold_standby")
+    p.settings["dormant_ratio"] = 0.0  # a spare that can't fail while it waits: the textbook formula
     rel = compute(p)
     assert rel.reliability(t) == pytest.approx(hypoexp_survival([lam, lam], t))
     assert rel.mtbf == pytest.approx(2.0 / lam, rel=1e-6)  # Erlang(2, lam) MTBF
@@ -1426,6 +1427,7 @@ def test_mtbf_of_two_identical_active_branches_is_one_and_a_half_times_one():
 def test_standby_branches_use_the_standby_formula():
     p, up, sw, mot = _two_chains(fit_up=0.0)
     p.add_redundancy_group([[sw["N"].id, mot["N"].id], [sw["S"].id, mot["S"].id]], mode="standby")
+    p.settings["dormant_ratio"] = 0.0  # spares that can't fail while they wait
     t = 8760.0
     assert compute(p, analyze(p)).r_mission == pytest.approx(hypoexp_survival([1000e-9, 2000e-9], t))
 
@@ -1867,3 +1869,25 @@ def test_mission_profile_includes_the_base_state():
     r = compute(p, analyze(p))
     hot = arrhenius_af(0.7, 25.0, 145.0)
     assert r.fit == pytest.approx(100.0 * (0.5 * hot + 0.5 * 0.1))
+
+
+def test_cold_spares_fail_at_the_dormant_rate_while_they_wait():
+    from powertree.reliability import ColdStandby, standby_survival
+    l1, l2, d2, t, p = 2e-5, 3e-5, 4e-6, 20_000.0, 0.95
+    # unit 1 survives, or fails at tau with the spare still alive (dormant) and the switch working, and the
+    # spare then survives to t: e^-l1 t + p l1 e^-l2 t (1 - e^-(l1+d2-l2) t) / (l1 + d2 - l2)
+    k = l1 + d2 - l2
+    expected = math.exp(-l1 * t) + p * l1 * math.exp(-l2 * t) * (1 - math.exp(-k * t)) / k
+    assert ColdStandby([l1, l2], [0.0, d2], p).survival(t) == pytest.approx(expected, rel=1e-9)
+    assert ColdStandby([l1, l2], [0.0, 0.0], p).survival(t) == pytest.approx(standby_survival([l1, l2], t, p))
+    # three units, spare 2 failing early: never better than without dormant failures
+    three = ColdStandby([l1, l2, l1], [0.0, d2, d2], 1.0).survival(t)
+    assert three < standby_survival([l1, l2, l1], t) and three > ColdStandby([l1, l2], [0.0, d2], 1.0).survival(t)
+
+
+def test_project_cold_standby_counts_spares_failing_while_they_wait():
+    lam, t = 100e-9, 10_000.0
+    p, a, b, reg, ld = two_sources_into("cold_standby")
+    p.settings["dormant_ratio"] = 0.1
+    expected = math.exp(-lam * t) + lam * math.exp(-lam * t) * (1 - math.exp(-0.1 * lam * t)) / (0.1 * lam)
+    assert compute(p).reliability(t) == pytest.approx(expected, rel=1e-6)

@@ -166,7 +166,7 @@ function MissionProfile() {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
       <span
         className="text-slate-400"
-        title="Share of the mission spent in each system state. A block off in a state fails at the dormant rate there; on or idle, at that state's temperature. All 0 = the whole mission in the active state."
+        title="Share of the mission spent in each system state. A block off in a state fails at the dormant rate (above) there; on or idle, at that state's temperature. All 0 = the whole mission in the active state."
       >
         Mission profile:
       </span>
@@ -189,30 +189,6 @@ function MissionProfile() {
           sum {Number(total.toPrecision(4))} % (scaled)
         </span>
       )}
-      <label
-        className="flex items-center gap-1"
-        title="Failure rate of a part while it is off (unpowered), as a share of its reference rate"
-      >
-        dormant rate
-        <input
-          type="number"
-          min={0}
-          max={100}
-          step="any"
-          className="w-12 rounded border border-slate-300 bg-white px-1 text-right"
-          value={Number((Number(s.dormant_ratio ?? 0.1) * 100).toPrecision(6))}
-          onChange={(e) =>
-            edit((p) => ({
-              ...p,
-              settings: {
-                ...p.settings,
-                dormant_ratio: Math.min(Math.max(Number(e.target.value) || 0, 0), 100) / 100,
-              },
-            }))
-          }
-        />
-        %
-      </label>
     </div>
   );
 }
@@ -251,6 +227,12 @@ function RelSettings() {
         "Switch-over success",
         "Probability that switching to a standby supply or branch works (100 = perfect); a redundancy group can set its own",
         1,
+      )}
+      {pctField(
+        "dormant_ratio",
+        "Dormant rate",
+        "Failure rate of a part while unpowered (off in the mission profile, or a cold spare waiting to be switched in), as a share of its reference rate",
+        0.1,
       )}
       <span className="text-slate-400">Derating:</span>
       <label

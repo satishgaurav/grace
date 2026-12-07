@@ -167,6 +167,10 @@ sensor rail degrades the instrument while the PAN section keeps working. Each bl
 **Requirement, switch-over and derating** (top of the Reliability tab, saved in the project):
 * *Requirement R ≥* - the loss-of-mission R(mission) the design must meet; the result and the headline bar
   show whether it does, and the exports carry a REQUIREMENT row.
+* *Dormant rate* - the failure rate of an unpowered part as a share of its reference rate (default 10 %):
+  while it is off in the mission profile, and while a cold spare waits to be switched in (a spare that fails
+  waiting is skipped). Cold standby is then solved exactly over the states (unit running, spares still
+  alive); 0 gives the textbook formula where spares can't fail.
 * *Switch-over success* - the probability that switching to a standby supply or branch works (sensing and
   switching failures). Cold standby: R = sum over j of p^j (S_j+1(t) - S_j(t)), S_j the survival of the first
   j units in turn; hot standby: R1 + p (1-R1) R2 + ... . A standby redundancy group can set its own figure.
@@ -179,8 +183,7 @@ system state, Base included (normalised, so they needn't add to 100). The design
 a block's failure rate is the time-weighted mix of its rate at that state's junction temperature while it is
 on or idle, and a *dormant rate* (default 10 % of its reference rate, no thermal acceleration) while it is
 off. The Note column says how much of the mission a block operates. With no shares set, the whole mission is
-spent in the active state, as before. Cold spares in a standby group still count as not failing until switched
-in.
+spent in the active state, as before.
 
 **FMECA worksheet**: a block's *Function* (Component section) and, per failure mode, *Failure cause*,
 *Local effect*, *Compensating provisions* and *Remarks* (under *FMECA worksheet* in the mode) fill the

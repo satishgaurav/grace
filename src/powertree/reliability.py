@@ -168,6 +168,7 @@ class BlockReliability:
     modes: list[ModeResult] = field(default_factory=list)
     takes_out: list = field(default_factory=list)  # names of the blocks lost with it, step by step
     duty: float = 1.0  # share of the mission it operates (on or idle) under the mission profile
+    dormant_ratio: float = 0.0  # failure rate while unpowered, as a share of the reference rate
 
     @property
     def critical(self) -> bool:
@@ -204,6 +205,12 @@ class BlockReliability:
     @property
     def lam_unit_loss(self) -> float:
         return self.lam_unit * self.alpha_loss
+
+    @property
+    def lam_dormant_loss(self) -> float:
+        """Loss-of-output rate while waiting unpowered as a cold spare (no thermal acceleration)."""
+        return self.quantity * self.lam_ref * self.dormant_ratio * self.alpha_loss / _group_mtbf_factor(self.n,
+                                                                                                         self.k)
 
     @property
     def lam_eq_loss(self) -> float:
@@ -289,6 +296,67 @@ def standby_survival(lams: list[float], t: float, p: float = 1.0) -> float:
     return total
 
 
+class ColdStandby:
+    """R(t) of cold standby where a waiting spare can fail too: unit 1 runs (rate ``lams[0]``), spares wait at
+    their dormant rates ``dorms``; when the running unit fails the first spare still alive is switched in, which
+    works with probability ``p``. The states (running unit, spares still alive) only move one way, so every
+    state's probability is a sum of exponentials, worked out once here (state by state, in that order); R(t) is
+    then cheap to evaluate for the curve and the MTBF integral."""
+
+    def __init__(self, lams: list[float], dorms: list[float], p: float = 1.0) -> None:
+        n = len(lams)
+        start = (0, frozenset(range(1, n)))
+        coeffs: dict[tuple, list[tuple[float, float]]] = {}
+        incoming: dict[tuple, list[tuple[tuple, float]]] = {}
+        order = [start]  # states by how many spares are left: transitions only ever lose one
+        seen = {start}
+        for st in order:
+            a, spares = st
+            moves = [((a, spares - {j}), dorms[j]) for j in spares]  # a waiting spare fails
+            if spares:  # the running unit fails: switch to the next spare still alive
+                nxt = min(spares)
+                moves.append(((nxt, spares - {nxt}), lams[a] * p))
+            for to, w in moves:
+                if w <= 0:
+                    continue
+                incoming.setdefault(to, []).append((st, w))
+                if to not in seen:
+                    seen.add(to)
+                    order.append(to)
+        order.sort(key=lambda st: -len(st[1]))
+        exit_rate = {st: lams[st[0]] + sum(dorms[j] for j in st[1]) for st in order}
+        for st in order:
+            q = exit_rate[st]
+            if st == start:
+                coeffs[st] = [(q, 1.0)]
+                continue
+            terms: dict[float, float] = {}
+            for prev, w in incoming.get(st, []):
+                for r, c in coeffs[prev]:
+                    if abs(q - r) <= 1e-12 * max(q, r, 1e-30):
+                        r = r * (1 + 1e-7)  # equal rates: a tiny nudge keeps the closed form (as _nudge_ties)
+                    k = w * c / (q - r)
+                    terms[r] = terms.get(r, 0.0) + k
+                    terms[q] = terms.get(q, 0.0) - k
+            coeffs[st] = list(terms.items())
+        self.terms = [t for st in order for t in coeffs.get(st, [])]
+
+    def survival(self, t: float) -> float:
+        return min(max(sum(c * math.exp(-r * t) for r, c in self.terms), 0.0), 1.0)
+
+
+_COLD_CACHE: dict[tuple, ColdStandby] = {}
+
+
+def _cold_standby(lams: list[float], dorms: list[float], p: float) -> ColdStandby:
+    key = (tuple(lams), tuple(dorms), p)
+    if key not in _COLD_CACHE:
+        if len(_COLD_CACHE) > 256:
+            _COLD_CACHE.clear()
+        _COLD_CACHE[key] = ColdStandby(lams, dorms, p)
+    return _COLD_CACHE[key]
+
+
 def hot_standby_survival(rs: list[float], p: float = 1.0) -> float:
     """Hot (powered, ageing) spares switched in, in the order given, each switch-over working with probability
     ``p``: unit 1 survives, or it fails and the switch to unit 2 works and unit 2 survives, and so on. With p = 1
@@ -313,6 +381,9 @@ class SourceGroup:
     def reliability_at(self, t: float) -> float:
         lams = [m.lam_eq_loss for m in self.members]
         if self.mode == "cold_standby":
+            dorms = [m.lam_dormant_loss for m in self.members]
+            if any(d > 0 for d in dorms[1:]):  # spares can fail while they wait
+                return _cold_standby(lams, dorms, self.switch_p).survival(t)
             return standby_survival(lams, t, self.switch_p)
         rs = [math.exp(-lam * t) for lam in lams]
         if self.mode == "hot_standby":
@@ -373,6 +444,9 @@ class BranchGroup:
             lams = [self.branch_rate(br) for br in self.branches]
             if any(lam <= 0 for lam in lams):
                 return 1.0  # a branch that never fails
+            dorms = [sum(m.lam_dormant_loss for m in br) for br in self.branches]
+            if any(d > 0 for d in dorms[1:]):  # a waiting branch can fail before it is switched in
+                return _cold_standby(lams, dorms, self.switch_p).survival(t)
             return standby_survival(lams, t, self.switch_p)
         return at_least_k([math.prod(self._member_r(m, t) for m in br) for br in self.branches], self.k)
 
@@ -835,6 +909,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         row.quantity = int(b.get("quantity", 1))
         row.lam_eq = row.quantity * row.lam_unit / _group_mtbf_factor(n, k)
         row.duty = on_share
+        row.dormant_ratio = dormant
         if row.redundant:
             row.note = f"{k}-of-{n} redundant"
         if on_share < 1.0:
