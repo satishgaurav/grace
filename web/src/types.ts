@@ -196,6 +196,8 @@ export interface BlockReliability {
   in_branch: string;
   /** names of the blocks lost with it, step by step (powered or signalled by it, then by those, ...) */
   takes_out: string[][];
+  /** share of the mission it operates (on or idle) under the mission profile; 1 without one */
+  duty: number;
 }
 
 export interface GroupResult {

@@ -225,6 +225,10 @@ DEFAULT_SETTINGS = {
     "switch_p": 1.0,  # probability a switch-over to a standby supply / branch works (1 = perfect)
     "derate_tj_c": 110.0,  # derating: highest allowed junction temperature, degC (0 = no check)
     "derate_i": 0.75,  # derating: highest allowed current as a fraction of the rating (0 = no check)
+    # mission profile: share of the mission spent in each system state ("" = Base); empty = all of it in the
+    # active state, as before. A block that is off in a state fails at dormant_ratio x its reference rate there.
+    "state_shares": {},
+    "dormant_ratio": 0.1,
 }
 
 

@@ -1824,3 +1824,46 @@ def test_fmeca_worksheet_fields_reach_the_rows_and_the_export():
     assert head == FMECA_HEADER and rows[0][head.index("failure_cause")] == "bond wire lift"
     req = [r_ for r_ in t["Reliability"][1] if r_[0] == "REQUIREMENT"]
     assert req and req[0][-1].endswith("NOT met")  # 100 FIT for a year is well below 0.999999
+
+
+# ---- mission profile: time in each system state, dormant while off
+def _payload_profile(shares=None, dormant=0.1):
+    """A 12 V source feeding a payload load (100 FIT at 25 C, Ea 0.7) that is off in STANDBY and on in IMAGING."""
+    p = Project()
+    s = p.add_block("source", "S", ports=[{"name": "V", "v": 12.0}])
+    load = p.add_block("load", "PAYLOAD", {"rel_unit": "FIT", "rel_value": 100.0, "ea": 0.7, "t_ref": 25.0,
+                                            "theta_ja": 20.0},
+                       [{"name": "V", "vnom": 12.0, "typ": 0.5, "max": 0.5}])
+    p.connect(s.id, 0, load.id, 0)
+    p.system_states = ["STANDBY", "IMAGING"]
+    load.state_overrides = {"STANDBY": "off", "IMAGING": "on"}
+    if shares is not None:
+        p.settings["state_shares"] = shares
+    p.settings["dormant_ratio"] = dormant
+    return p, load
+
+
+def test_no_mission_profile_changes_nothing():
+    p, load = _payload_profile()
+    r = compute(p, analyze(p))
+    assert r.blocks[1].duty == 1.0 and not any("Mission profile" in n for n in r.notes)
+    assert r.fit == pytest.approx(100.0 * arrhenius_af(0.7, 25.0, 25.0 + 6.0 * 20.0))  # on, at 145 C
+
+
+def test_mission_profile_mixes_operating_and_dormant_rates():
+    p, load = _payload_profile({"STANDBY": 3, "IMAGING": 1})  # normalised: 75 % off, 25 % on
+    r = compute(p, analyze(p))
+    hot = arrhenius_af(0.7, 25.0, 25.0 + 6.0 * 20.0)  # 6 W x 20 C/W above 25 C when imaging
+    assert r.fit == pytest.approx(100.0 * (0.25 * hot + 0.75 * 0.1))
+    row = next(b for b in r.blocks if b.name == "PAYLOAD")
+    assert row.duty == pytest.approx(0.25) and "on 25% of the mission, dormant otherwise" in row.note
+    assert any("Mission profile: STANDBY 75%, IMAGING 25%" in n for n in r.notes)
+    p.settings["dormant_ratio"] = 0.0  # a part that can't fail unpowered
+    assert compute(p, analyze(p)).fit == pytest.approx(100.0 * 0.25 * hot)
+
+
+def test_mission_profile_includes_the_base_state():
+    p, load = _payload_profile({"": 1, "STANDBY": 1})  # Base (on, its own State) half the time
+    r = compute(p, analyze(p))
+    hot = arrhenius_af(0.7, 25.0, 145.0)
+    assert r.fit == pytest.approx(100.0 * (0.5 * hot + 0.5 * 0.1))

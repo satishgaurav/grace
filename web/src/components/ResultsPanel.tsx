@@ -139,6 +139,84 @@ const fmecaColumns: Column<FmecaRow>[] = [
   { accessorKey: "remarks", header: "Remarks" },
 ];
 
+/** Mission profile: the share of the mission spent in each system state (Base included). Blocks that are off
+ * in a state count as dormant there. Shares are normalised, so they needn't add up to 100. */
+function MissionProfile() {
+  const states = useStore((st) => st.project.system_states);
+  const s = useStore((st) => st.project.settings);
+  const edit = useStore((st) => st.edit);
+  const shares = (s.state_shares ?? {}) as Record<string, number>;
+  const total = ["", ...states].reduce((t, k) => t + (Number(shares[k]) || 0), 0);
+  const setShare = (k: string, v: number) =>
+    edit((p) => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        state_shares: { ...((p.settings.state_shares ?? {}) as object), [k]: v },
+      },
+    }));
+  if (!states.length)
+    return (
+      <p className="text-[11px] text-slate-400">
+        Mission profile: add system states (toolbar) to say how the mission time splits between
+        them.
+      </p>
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
+      <span
+        className="text-slate-400"
+        title="Share of the mission spent in each system state. A block off in a state fails at the dormant rate there; on or idle, at that state's temperature. All 0 = the whole mission in the active state."
+      >
+        Mission profile:
+      </span>
+      {["", ...states].map((k) => (
+        <label key={k} className="flex items-center gap-1">
+          {k || "Base"}
+          <input
+            type="number"
+            min={0}
+            step="any"
+            className="w-12 rounded border border-slate-300 bg-white px-1 text-right"
+            value={Number(shares[k]) || 0}
+            onChange={(e) => setShare(k, Math.max(Number(e.target.value) || 0, 0))}
+          />
+          %
+        </label>
+      ))}
+      {total > 0 && Math.abs(total - 100) > 1e-6 && (
+        <span className="text-amber-700" title="The shares are scaled to add up to 100 %">
+          sum {Number(total.toPrecision(4))} % (scaled)
+        </span>
+      )}
+      <label
+        className="flex items-center gap-1"
+        title="Failure rate of a part while it is off (unpowered), as a share of its reference rate"
+      >
+        dormant rate
+        <input
+          type="number"
+          min={0}
+          max={100}
+          step="any"
+          className="w-12 rounded border border-slate-300 bg-white px-1 text-right"
+          value={Number((Number(s.dormant_ratio ?? 0.1) * 100).toPrecision(6))}
+          onChange={(e) =>
+            edit((p) => ({
+              ...p,
+              settings: {
+                ...p.settings,
+                dormant_ratio: Math.min(Math.max(Number(e.target.value) || 0, 0), 100) / 100,
+              },
+            }))
+          }
+        />
+        %
+      </label>
+    </div>
+  );
+}
+
 /** The requirement and design rules the results are checked against (project settings). */
 function RelSettings() {
   const s = useStore((st) => st.project.settings);
@@ -321,6 +399,7 @@ export function ResultsPanel({
           <div className="grid h-full grid-cols-[3fr_2fr]">
             <div className="flex min-h-0 flex-col gap-1 p-2">
               <RelSettings />
+              <MissionProfile />
               <div className="grid gap-1 lg:grid-cols-3">
                 <Level
                   name="Loss of mission (severity 1-2)"

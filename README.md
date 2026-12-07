@@ -174,6 +174,14 @@ sensor rail degrades the instrument while the PAN section keeps working. Each bl
   (default 110 °C) or a current is above *I ≤* (default 75 %) of its rating (port or block Imax). 0 turns a
   check off.
 
+**Mission profile** (Reliability tab, with system states defined): the share of the mission spent in each
+system state, Base included (normalised, so they needn't add to 100). The design is analysed in every state;
+a block's failure rate is the time-weighted mix of its rate at that state's junction temperature while it is
+on or idle, and a *dormant rate* (default 10 % of its reference rate, no thermal acceleration) while it is
+off. The Note column says how much of the mission a block operates. With no shares set, the whole mission is
+spent in the active state, as before. Cold spares in a standby group still count as not failing until switched
+in.
+
 **FMECA worksheet**: a block's *Function* (Component section) and, per failure mode, *Failure cause*,
 *Local effect*, *Compensating provisions* and *Remarks* (under *FMECA worksheet* in the mode) fill the
 ECSS-Q-ST-30-02 worksheet columns of the FMECA table and the CSV/Excel export. The FMECA tab can show
@@ -303,7 +311,8 @@ min/max` and headroom across the whole unregulated range.
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
-* Reliability is a parts-count prediction with constant failure rates and no repair; failure propagation
+* Reliability is a parts-count prediction with constant failure rates (time-weighted over the mission profile)
+  and no repair; failure propagation
   follows the failure modes and wiring described above, not a circuit simulation.
 * A switch-over to a standby supply or branch works with the probability set as *Switch-over success*
   (Reliability tab, or per redundancy group; 100 % = perfect), and is instantaneous. A shared rail's live

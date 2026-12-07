@@ -65,6 +65,7 @@ def reliability(r: ReliabilityResult) -> dict:
             "tj": b.tj, "af": b.af, "fit": b.fit, "mtbf": b.mtbf, "share": b.share, "severity": b.severity,
             "severity_label": b.severity_label, "worst_level": b.worst_level, "critical_item": b.critical_item,
             "redundant": b.redundant, "in_group": b.in_group, "in_branch": b.in_branch, "takes_out": b.takes_out,
+            "duty": b.duty,
         })
     fmeca = [{
         "block_id": m.block_id, "block_name": m.block_name, "mode": m.mode, "share": m.share, "effect": m.effect,

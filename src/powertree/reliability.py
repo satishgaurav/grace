@@ -48,7 +48,9 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from .analysis import AnalysisResult
+import copy
+
+from .analysis import AnalysisResult, analyze
 from .model import FAILURE_EFFECTS, Project
 
 K_BOLTZMANN_EV = 8.617333262e-5
@@ -165,6 +167,7 @@ class BlockReliability:
     alpha_loss: float = 1.0  # share of failures that are "loss of output" (what redundancy can mask)
     modes: list[ModeResult] = field(default_factory=list)
     takes_out: list = field(default_factory=list)  # names of the blocks lost with it, step by step
+    duty: float = 1.0  # share of the mission it operates (on or idle) under the mission profile
 
     @property
     def critical(self) -> bool:
@@ -247,6 +250,22 @@ def hypoexp_survival(lams: list[float], t: float) -> float:
                 term *= lj / (lj - li)
         total += term
     return total
+
+
+def mission_profile(project: Project) -> list[tuple[str | None, float]]:
+    """(system state, None for Base; share of the mission) from the project's ``state_shares``, normalised to
+    sum to 1. Empty when no profile is set: then the whole mission is spent in the active state."""
+    shares = project.settings.get("state_shares") or {}
+    items = [(s, _share(shares.get(s))) for s in ["", *project.system_states]]
+    total = sum(w for _s, w in items)
+    return [(s or None, w / total) for s, w in items if w > 0] if total > 0 else []
+
+
+def _share(value) -> float:
+    try:
+        return max(float(value), 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _probability(value, default: float) -> float:
@@ -760,6 +779,17 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
 
     rows: list[BlockReliability] = []
     notes: list[str] = []
+    # mission profile: the design analysed in each system state it spends time in (temperatures, what is off)
+    profile = mission_profile(project)
+    phases = []  # (share, analysis, the project seen in that state)
+    for state, share in profile:
+        view = copy.copy(project)
+        view.settings = {**project.settings, "active_system_state": state}
+        phases.append((share, analyze(view), view))
+    dormant = _probability(st.get("dormant_ratio"), 0.1)
+    if profile:
+        notes.append("Mission profile: " + ", ".join(f"{s or 'Base'} {w:.0%}" for s, w in profile)
+                     + f"; off = dormant at {dormant:.0%} of the reference rate")
     order = analysis.order if analysis else list(project.blocks)
     if block_ids is not None:
         order = [bid for bid in order if bid in block_ids]
@@ -787,6 +817,16 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         if tj is None:
             tj = ambient
         af = arrhenius_af(float(b.get("ea")), float(b.get("t_ref")), tj) if derate else 1.0
+        on_share = 1.0
+        if phases:  # time-weighted over the profile: operating at each state's Tj, or dormant while off
+            af, on_share = 0.0, 0.0
+            for share, a_s, view in phases:
+                if view.block_state(bid) == "off":
+                    af += share * dormant
+                    continue
+                t_s = a_s.blocks[bid].tj if bid in a_s.blocks and a_s.blocks[bid].tj is not None else ambient
+                af += share * (arrhenius_af(float(b.get("ea")), float(b.get("t_ref")), t_s) if derate else 1.0)
+                on_share += share
 
         row.included = True
         row.tj, row.lam_ref, row.af = tj, lam_ref, af
@@ -794,8 +834,12 @@ def compute(project: Project, analysis: AnalysisResult | None = None,
         row.n, row.k = n, k
         row.quantity = int(b.get("quantity", 1))
         row.lam_eq = row.quantity * row.lam_unit / _group_mtbf_factor(n, k)
+        row.duty = on_share
         if row.redundant:
             row.note = f"{k}-of-{n} redundant"
+        if on_share < 1.0:
+            tag = f"on {on_share:.0%} of the mission, dormant otherwise"
+            row.note = f"{row.note}; {tag}" if row.note else tag
 
     # -- source redundancy groups: 2+ connections into one rail/VIN with a non-"single" mode. Supplies that back
     # each other up are one redundant set however many inputs they feed (two bucks feeding a PMIC and an LDO
