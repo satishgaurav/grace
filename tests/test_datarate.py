@@ -197,3 +197,11 @@ def test_sheet_endpoint():
     c = TestClient(create_app(web_dist=None))
     sh = c.post("/api/data/sheet", json=build_data_example().to_dict()).json()
     assert sh[0]["id"] == "summary" and any(s["kind"] == "storage" for s in sh)
+
+
+def test_unknown_api_call_says_so():
+    from fastapi.testclient import TestClient
+
+    from powertree.server.app import create_app
+    r = TestClient(create_app(web_dist=None)).post("/api/no/such/thing", json={})
+    assert r.status_code == 404 and "restart" in r.json()["detail"]

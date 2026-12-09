@@ -229,6 +229,12 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
             out["template"] = serialize.template(template_from_lookup(res.data))
         return out
 
+    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
+    def unknown_api(path: str):
+        # without this an unknown POST falls through to the UI's GET route below: a puzzling 405
+        raise HTTPException(404, f"this server has no /api/{path} - it may be older than the web app; "
+                                 "restart it (powertree-web) to pick up the new code")
+
     # -- the built UI -----------------------------------------------------------------------------------
     if web_dist and os.path.isfile(os.path.join(web_dist, "index.html")):
         app.mount("/assets", StaticFiles(directory=os.path.join(web_dist, "assets")), name="assets")
