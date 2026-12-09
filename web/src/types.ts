@@ -58,7 +58,7 @@ export interface SignalLink {
   lane_rate?: number; // bit/s per lane
   lanes?: number;
   efficiency?: number;
-  payload?: "auto" | "processed" | "raw";
+  payload?: "auto" | "processed" | "raw" | `stage:${number}`; // stage:N = the data after pipeline stage N
   share?: number; // 0..1
 }
 

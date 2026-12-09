@@ -26,10 +26,13 @@ import {
   newProject,
   pushPartReliability,
   setPorts,
+  setStages,
+  linksOf,
+  updateLink,
   uniqueName,
 } from "./project";
 import { useStore, useView } from "./store";
-import type { Block, Kind, Project, Schema } from "./types";
+import type { Block, Kind, Project, Schema, SignalLink } from "./types";
 
 const block = (
   id: string,
@@ -677,5 +680,47 @@ describe("wire a redundancy group in parallel", () => {
     const r = wireParallel(base("active", 5), "g");
     expect(r.added).toBe(0);
     expect(r.problems[0]).toMatch(/branch 1 has no regulator 3.6 V output/);
+  });
+});
+
+describe("reordering a processor's pipeline stages", () => {
+  const withStages = (payloads: SignalLink["payload"][]): Project => {
+    let p: Project = {
+      ...newProject(),
+      blocks: ["F", "A", "B", "C"].map((id) => ({
+        id,
+        kind: "load" as const,
+        name: id,
+        x: 0,
+        y: 0,
+        scale: 1,
+        state_overrides: {},
+        params: id === "F" ? { data_role: "processor" } : {},
+        ports: [],
+      })),
+    };
+    ["A", "B", "C"].forEach((to, i) => {
+      p = addLink(p, "F", to);
+      p = updateLink(p, linksOf(p)[i].id, { data: true, payload: payloads[i] });
+    });
+    return p;
+  };
+  const stages = [{ name: "drop" }, { name: "compress" }, { name: "packets" }];
+  const payloads = (p: Project) => linksOf(p).map((l) => l.payload);
+
+  it("keeps each link on the stage it took the data after", () => {
+    const p = withStages(["stage:1", "stage:2", "processed"]);
+    // drop moved from first to last: [compress, packets, drop]
+    const next = setStages(p, "F", [stages[1], stages[2], stages[0]], [2, 0, 1]);
+    expect(payloads(next)).toEqual(["stage:3", "stage:1", "processed"]);
+    expect(next.blocks[0].params.data_stages).toEqual([stages[1], stages[2], stages[0]]);
+  });
+
+  it("moves a link to the stage before when its stage is removed, or to the raw input", () => {
+    const p = withStages(["stage:1", "stage:2", "stage:3"]);
+    const next = setStages(p, "F", [stages[1], stages[2]], [null, 0, 1]); // drop removed
+    expect(payloads(next)).toEqual(["raw", "stage:1", "stage:2"]);
+    const next2 = setStages(p, "F", [stages[0], stages[2]], [0, null, 1]); // compress removed
+    expect(payloads(next2)).toEqual(["stage:1", "stage:1", "stage:2"]);
   });
 });

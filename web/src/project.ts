@@ -517,6 +517,43 @@ export function updateBlock(project: Project, id: string, fn: (b: Block) => Bloc
   return { ...project, blocks: project.blocks.map((b) => (b.id === id ? fn(b) : b)) };
 }
 
+/** Replace a processor's pipeline stages. ``moved[i]`` is where old stage i went (its new index, or null if it
+ * was removed; omit it when only fields changed). A data link carrying "the data after stage k" follows that
+ * stage to its new place; if the stage is gone it carries the data after the stage before it (or the raw input).
+ * The older compression / overhead fields are cleared: the stages replace them. */
+export function setStages(
+  project: Project,
+  id: string,
+  stages: Record<string, unknown>[],
+  moved?: (number | null)[],
+): Project {
+  let p = updateBlock(project, id, (b) => ({
+    ...b,
+    params: {
+      ...b.params,
+      data_stages: stages,
+      compression: 1,
+      proc_overhead: 0,
+      comp_rate: 0,
+      comp_ram: 0,
+    },
+  }));
+  if (!moved) return p;
+  const after = (k: number): SignalLink["payload"] => {
+    // the stage whose output a link took (1-based k), or failing that the nearest one before it that survives
+    for (let old = k - 1; old >= 0; old--) {
+      const now = moved[old];
+      if (now !== null && now !== undefined) return `stage:${now + 1}`;
+    }
+    return "raw";
+  };
+  for (const l of linksOf(p)) {
+    const m = /^stage:(\d+)$/.exec(String(l.payload ?? ""));
+    if (l.provider === id && m) p = updateLink(p, l.id, { payload: after(Number(m[1])) });
+  }
+  return p;
+}
+
 /** Replace a block's ports, dropping connections to ports that no longer exist (Project.set_ports). */
 export function setPorts(project: Project, id: string, ports: Block["ports"]): Project {
   const p = updateBlock(project, id, (b) => ({ ...b, ports }));

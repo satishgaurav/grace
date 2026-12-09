@@ -1,6 +1,8 @@
-import { Plus, Trash2 } from "lucide-react";
+import clsx from "clsx";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { bitRate, bits, byteRate, bytes, duration, num, pct, text } from "../format";
-import { linksOf, updateBlock, updateLink } from "../project";
+import { linksOf, setStages, updateBlock, updateLink } from "../project";
 import { useAnalysis } from "../hooks";
 import { useCalcSheet, useStore } from "../store";
 import type { Block, DataSchema, FieldSpec, Params, SignalLink } from "../types";
@@ -69,40 +71,135 @@ function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
   );
 }
 
-/** An editable list of small records (a producer's channels, a processor's buffers). */
+const iconBtn =
+  "rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:opacity-30";
+
+/** An editable list of small records (a producer's channels, a processor's stages and buffers), in order:
+ * drag a row by its handle, or use the arrows, to move it. ``moved[i]`` (on a move or a removal) is where old
+ * row i went - its new index, or null. */
 function ItemList({
   title,
   specs,
   items,
   onChange,
   addLabel,
+  noun,
 }: {
   title: string;
   specs: FieldSpec[];
   items: Item[];
-  onChange: (items: Item[]) => void;
+  onChange: (items: Item[], moved?: (number | null)[]) => void;
   addLabel: string;
+  noun: string;
 }) {
   const defaults = Object.fromEntries(specs.map((f) => [f.key, f.default]));
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= items.length) return;
+    const order = items.map((_, i) => i);
+    order.splice(to, 0, ...order.splice(from, 1)); // order[new] = old
+    const moved = items.map((_, old) => order.indexOf(old));
+    onChange(
+      order.map((old) => items[old]),
+      moved,
+    );
+  };
+  const remove = (i: number) =>
+    onChange(
+      items.filter((_, j) => j !== i),
+      items.map((_, j) => (j === i ? null : j < i ? j : j - 1)),
+    );
+  const many = items.length > 1;
   return (
     <div className="mt-2">
       <div className="mb-1 text-[11px] font-medium text-slate-600">{title}</div>
       <div className="space-y-1">
         {items.map((it, i) => (
-          <div key={i} className="relative rounded border border-slate-200 bg-slate-50 p-1 pr-5">
+          <div
+            key={i}
+            className={clsx(
+              "relative rounded border border-slate-200 bg-slate-50 p-1 pr-5",
+              many && "pl-5",
+              dragged === i && "opacity-40",
+              over === i &&
+                dragged !== null &&
+                dragged !== i &&
+                (dragged > i
+                  ? "shadow-[inset_0_2px_0_0_#2563eb]"
+                  : "shadow-[inset_0_-2px_0_0_#2563eb]"),
+            )}
+            onDragOver={(e) => {
+              if (dragged === null) return;
+              e.preventDefault();
+              setOver(i);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragged !== null) move(dragged, i);
+              setDragged(null);
+              setOver(null);
+            }}
+          >
+            {many && (
+              <div className="absolute top-1 left-0.5 flex flex-col items-center text-slate-400">
+                <span
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", String(i));
+                    setDragged(i);
+                  }}
+                  onDragEnd={() => {
+                    setDragged(null);
+                    setOver(null);
+                  }}
+                  className="cursor-grab hover:text-slate-700"
+                  title="Drag to reorder"
+                  aria-label={`Drag ${noun} ${i + 1}`}
+                >
+                  <GripVertical size={12} />
+                </span>
+                <span className="text-[10px] tabular-nums">{i + 1}</span>
+              </div>
+            )}
             <FieldRows
               specs={itemFields(specs, it)}
               values={it}
               onChange={(k, v) => onChange(items.map((x, j) => (j === i ? { ...x, [k]: v } : x)))}
             />
-            <button
-              className="absolute top-1 right-0.5 rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-              title="Remove"
-              aria-label={`Remove ${text(it.name)}`}
-              onClick={() => onChange(items.filter((_, j) => j !== i))}
-            >
-              <Trash2 size={12} />
-            </button>
+            <div className="absolute top-1 right-0.5 flex flex-col">
+              <button
+                className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                title="Remove"
+                aria-label={`Remove ${text(it.name)}`}
+                onClick={() => remove(i)}
+              >
+                <Trash2 size={12} />
+              </button>
+              {many && (
+                <>
+                  <button
+                    className={iconBtn}
+                    disabled={i === 0}
+                    title="Move up"
+                    aria-label={`Move ${noun} ${i + 1} up`}
+                    onClick={() => move(i, i - 1)}
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                  <button
+                    className={iconBtn}
+                    disabled={i === items.length - 1}
+                    title="Move down"
+                    aria-label={`Move ${noun} ${i + 1} down`}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         ))}
       </div>
@@ -273,6 +370,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
           specs={schema.channel_fields}
           items={(v.data_channels as Item[]) ?? []}
           onChange={(items) => set({ data_channels: items })}
+          noun="channel"
           addLabel="Add channel"
         />
       )}
@@ -281,10 +379,9 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
           title="Pipeline stages (in order)"
           specs={schema.stage_fields}
           items={stagesOf(v)}
-          // stages replace the older compression / overhead fields
-          onChange={(items) =>
-            set({ data_stages: items, compression: 1, proc_overhead: 0, comp_rate: 0, comp_ram: 0 })
-          }
+          // links taking the data after a stage follow it when stages move or go
+          onChange={(items, moved) => edit((p) => setStages(p, b.id, items, moved))}
+          noun="stage"
           addLabel="Add stage"
         />
       )}
@@ -294,6 +391,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
           specs={schema.buffer_fields}
           items={(v.data_buffers as Item[]) ?? []}
           onChange={(items) => set({ data_buffers: items })}
+          noun="buffer"
           addLabel="Add buffer"
         />
       )}
