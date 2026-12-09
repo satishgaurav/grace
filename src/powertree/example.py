@@ -134,6 +134,8 @@ def build_data_example() -> Project:
         a.params.update({"data_role": "none", "mpn": "8-ch 12-bit HK ADC", "data_channels": []})
         a.ports[0]["typ"], a.ports[1]["typ"] = 0.005, 0.002
         hk.append(a)
+    lvl = instantiate(p, lib["level_shifter"], 460, 520)
+    lvl.name = "Level shifter"  # the FPGA's 1.8 V SPI to the 3.3 V housekeeping ADCs
     cfg = instantiate(p, lib["cfg_flash"], 460, 800)
     cfg.name = "Config flash"
     cfg.params.update({"mpn": "1 Gbit QSPI NOR", "cfg_size": 1024.0 * 1024**2, "cfg_images": 2, "cfg_max_s": 1.0})
@@ -174,6 +176,8 @@ def build_data_example() -> Project:
         p.connect(pmic.id, 1, a.id, 0)
         p.connect(pmic.id, 2, a.id, 1)
     p.connect(ldo.id, 0, cfg.id, 0)
+    p.connect(pmic.id, 1, lvl.id, 0)
+    p.connect(ldo.id, 0, lvl.id, 1)
 
     def data_link(a, b, label, standard, **kw):
         link = p.add_signal_link(a.id, b.id, label, data=True)
@@ -193,8 +197,11 @@ def build_data_example() -> Project:
     # telecommands and housekeeping: SpaceWire, main and redundant (cold standby)
     data_link(fpga, mcu, "TC/HK main", "SpaceWire", src_fn="spw", payload="none", own_fwd=200e3, own_back=50e3)
     data_link(fpga, mcu, "TC/HK redundant", "SpaceWire", src_fn="spw", payload="none", standby=True)
+    # the HK SPI master through a level shifter to the two housekeeping ADCs on one bus
+    data_link(fpga, lvl, "HK SPI", "SPI", lane_rate=10e6, src_fn="spihk", payload="none", own_fwd=20e3,
+              own_back=192e3)
     for a in hk:
-        data_link(fpga, a, "HK", "SPI", lane_rate=10e6, src_fn="spihk", bus="SPI HK", own_fwd=10e3, own_back=96e3)
+        data_link(lvl, a, "HK", "SPI", lane_rate=10e6, payload="none", bus="SPI HK", own_fwd=10e3, own_back=96e3)
     data_link(cfg, fpga, "bitstream", "Quad SPI")
     data_link(mcu, tx, "Ka playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6, fill=True)
     data_link(mcu, xtx, "X playback", "LVDS (raw)", lanes=2, lane_rate=400e6, fill=True)

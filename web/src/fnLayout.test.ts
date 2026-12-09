@@ -28,16 +28,29 @@ describe("functions laid out inside a processor", () => {
 });
 
 describe("the Data view's own layout", () => {
-  it("follows the data links: a column per step, peripherals under their master, no overlaps", async () => {
+  const box = (
+    id: string,
+    role: string,
+    to: string[] = [],
+    ctl: string[] = [],
+    width = 224,
+    height = 150,
+  ) => ({ id, role, x: 0, y: 0, width, height, to, ctl });
+  const apart = (at: Map<string, { x: number; y: number }>, size: (id: string) => number[]) => {
+    const ids = [...at.keys()];
+    for (const p of ids)
+      for (const q of ids) {
+        if (p >= q) continue;
+        const [a, b] = [at.get(p)!, at.get(q)!];
+        const [pw, ph] = size(p);
+        const [qw, qh] = size(q);
+        const ok = a.x + pw <= b.x || b.x + qw <= a.x || a.y + ph <= b.y || b.y + qh <= a.y;
+        expect(ok, `${p} and ${q} overlap`).toBe(true);
+      }
+  };
+
+  it("puts the blocks around the FPGA: inputs left, memory above, outputs right, peripherals below", async () => {
     const { layoutDataView } = await import("./fnLayout");
-    const box = (
-      id: string,
-      role: string,
-      to: string[] = [],
-      ctl: string[] = [],
-      width = 224,
-      height = 150,
-    ) => ({ id, role, x: 0, y: 0, width, height, to, ctl });
     const at = layoutDataView([
       box("KA", "downlink"),
       box("X", "downlink"),
@@ -46,38 +59,42 @@ describe("the Data view's own layout", () => {
       box("PHYB", "none", ["OBC"]),
       box("NAND", "storage"),
       box("DDR", "memory"),
-      box("FPGA", "processor", ["DDR", "NAND", "PHYA", "PHYB"], ["HK1", "HK2", "CFG"], 900, 400),
-      box("SENSOR", "producer", ["FPGA"]),
-      box("HK1", "none", [], ["FPGA"]),
-      box("HK2", "none", [], ["FPGA"]),
+      box("FPGA", "processor", ["DDR", "NAND", "PHYA", "PHYB"], ["LS", "CFG", "SENSOR"], 900, 400),
+      box("SENSOR", "producer", ["FPGA"], ["FPGA"]),
+      box("LS", "none", [], ["FPGA", "HK1", "HK2"]), // a level shifter in front of two HK ADCs
+      box("HK1", "none", [], ["LS"]),
+      box("HK2", "none", [], ["LS"]),
       box("CFG", "config", [], ["FPGA"]),
       box("SPARE", "none"),
     ]);
+    const p = (id: string) => at.get(id)!;
+    const f = p("FPGA");
+    expect(p("SENSOR").x + 224).toBeLessThanOrEqual(f.x); // left
+    for (const id of ["DDR", "NAND"]) expect(p(id).y + 150).toBeLessThanOrEqual(f.y); // above
+    for (const id of ["PHYA", "PHYB"]) expect(p(id).x).toBeGreaterThanOrEqual(f.x + 900); // right
+    expect(p("OBC").x).toBeGreaterThan(p("PHYA").x); // further right, in the order the data goes
+    expect(p("KA").x).toBeGreaterThan(p("OBC").x);
+    for (const id of ["LS", "CFG"]) expect(p(id).y).toBeGreaterThanOrEqual(f.y + 400); // below
+    for (const id of ["HK1", "HK2"]) expect(p(id).y).toBeGreaterThan(p("LS").y); // behind the level shifter
+    // the ADCs hang around the level shifter
+    const mid = (id: string) => p(id).x + 112;
+    expect(Math.min(mid("HK1"), mid("HK2"))).toBeLessThan(mid("LS"));
+    expect(Math.max(mid("HK1"), mid("HK2"))).toBeGreaterThan(mid("LS"));
+    expect(p("SPARE").y).toBeGreaterThan(p("HK1").y); // unlinked: at the bottom
+    apart(at, (id) => (id === "FPGA" ? [900, 400] : [224, 150]));
+  });
+
+  it("runs left to right, a column per step, without a processor", async () => {
+    const { layoutDataView } = await import("./fnLayout");
+    const at = layoutDataView([
+      box("TX", "downlink"),
+      box("S", "producer", ["R"]),
+      box("R", "none", ["M"]),
+      box("M", "storage", ["TX"]),
+    ]);
     const x = (id: string) => at.get(id)!.x;
-    const y = (id: string) => at.get(id)!.y;
-    expect(x("SENSOR")).toBeLessThan(x("FPGA"));
-    expect(x("FPGA") + 900).toBeLessThan(x("DDR"));
-    for (const id of ["NAND", "PHYA", "PHYB"]) expect(x(id)).toBe(x("DDR")); // one step after the FPGA
-    expect(y("DDR")).toBeLessThan(y("NAND")); // memory above storage
-    expect(x("OBC")).toBeGreaterThan(x("PHYA"));
-    expect(x("KA")).toBeGreaterThan(x("OBC"));
-    expect(x("KA")).toBe(x("X"));
-    // the peripherals on the FPGA's control lines: a row under the flow, starting under the FPGA
-    const flowBottom = Math.max(...["FPGA", "DDR", "NAND", "PHYA", "PHYB"].map((id) => y(id)));
-    for (const id of ["HK1", "HK2", "CFG"]) expect(y(id)).toBeGreaterThan(flowBottom);
-    expect(Math.min(x("HK1"), x("HK2"), x("CFG"))).toBe(x("FPGA"));
-    expect(y("SPARE")).toBeGreaterThan(y("HK1")); // unlinked: at the bottom
-    // nothing overlaps
-    const ids = [...at.keys()];
-    const size = (id: string) => (id === "FPGA" ? [900, 400] : [224, 150]);
-    for (const p of ids)
-      for (const q of ids) {
-        if (p >= q) continue;
-        const [pw, ph] = size(p);
-        const [qw, qh] = size(q);
-        const apart =
-          x(p) + pw <= x(q) || x(q) + qw <= x(p) || y(p) + ph <= y(q) || y(q) + qh <= y(p);
-        expect(apart, `${p} and ${q} overlap`).toBe(true);
-      }
+    expect(x("S")).toBeLessThan(x("R"));
+    expect(x("R")).toBeLessThan(x("M"));
+    expect(x("M")).toBeLessThan(x("TX"));
   });
 });

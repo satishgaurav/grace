@@ -189,8 +189,8 @@ def test_calculation_sheet_follows_the_workbook():
     cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
     fits = {r[1]: r[-1] for r in cands["rows"]}
     assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
-    assert _value(fpga, "Transceivers needed") == 22 and _value(fpga, "I/O pins needed") == 170 + 38 + 4 + 16 + 5  # links + control + sensor SPI + 2 SpaceWire
-    # + HK SPI bus (4 + a chip select); 2 x 10G Ethernet: a transceiver each; the configuration pins are dedicated
+    assert _value(fpga, "Transceivers needed") == 22 and _value(fpga, "I/O pins needed") == 170 + 38 + 4 + 16 + 4  # links + control + sensor SPI + 2 SpaceWire
+    # + HK SPI to the level shifter; 2 x 10G Ethernet: a transceiver each; the configuration pins are dedicated
     assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
 
 
@@ -200,7 +200,7 @@ def test_processor_io_and_datapath_checks():
     fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
     d = compute(p)
     msgs = " ".join(i.message for i in d.issues)
-    assert "22 transceivers, 16 available" in msgs and "233 I/O pins, 100 available" in msgs
+    assert "22 transceivers, 16 available" in msgs and "232 I/O pins, 100 available" in msgs
     assert rows(d)["FPGA"].proc_util == pytest.approx(15496.84e6 * 416 / 411 / 12e9, rel=1e-4)
     assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
 

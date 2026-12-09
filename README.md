@@ -409,10 +409,12 @@ during ground contacts).
   you like. Copy / paste them like blocks (Cmd/Ctrl+C, V, D, or *Duplicate* on a selected function, also into
   another processor): each copy is a separate IP block with its own id, unwired, so two RAMs can each have their
   own RAM controller (instead of *Instances* of one). A
-  memory read back along a link counts its bandwidth as writes + reads. The Data view lays the data path out left
-  to right along the data links, apart from the power diagram: a column per step (sensor, FPGA, its RAM / NAND /
-  PHYs, the OBC, the transmitters), each ordered so lines cross less; blocks reached only over control lines (HK
-  ADCs, the config flash) in a row under the block that drives them, unlinked ones at the bottom. Dragging a block
+  memory read back along a link counts its bandwidth as writes + reads. The Data view lays the blocks out around each
+  processor, apart from the power diagram: what feeds it on the left (sensors, ADCs), its RAM and storage above,
+  where its data goes on the right in the order it goes (PHYs, then the OBC, then the transmitters), and the
+  peripherals on its control lines below (a level shifter, the housekeeping ADCs behind it, the config flash),
+  each over / under what it hangs on; several processors stand side by side, unlinked blocks go at the bottom,
+  and without a processor the data path runs left to right. Dragging a block
   there keeps its place for that view only; *Lay out* in the arrange toolbar puts the selected blocks (or all)
   back, and align / distribute work on the Data view's places there. Blocks off the data path are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
   way; every link has its own connection point, and lines leaving one side turn at different points.
