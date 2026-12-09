@@ -11,7 +11,8 @@ import {
   type Clip,
   type FnClip,
 } from "./project";
-import { useNotice, useStore } from "./store";
+import { dataPlaceOf } from "./dataPlaces";
+import { useNotice, useStore, useView } from "./store";
 
 let clip: Clip | null = null;
 // functions inside a processor (IP blocks: a RAM controller, a compressor ...), copied on the Data view
@@ -100,10 +101,25 @@ export function paste(): boolean {
   pastes += 1;
   const c = clip;
   let ids: string[] = [];
+  const onData = useView.getState().wires === "data";
   useStore.getState().edit((p) => {
-    const r = pasteClip(p, c, 40 * pastes);
+    const step = 40 * pastes;
+    const r = pasteClip(p, c, step);
     ids = r.ids;
-    return r.project;
+    if (!onData) return r.project;
+    // on the Data view: next to where the originals are drawn there, not in the automatic columns
+    const at = new Map(
+      c.blocks.map((b, i) => {
+        const o = dataPlaceOf(b.id);
+        return [ids[i], o ? { x: o.x + step, y: o.y + step } : null] as const;
+      }),
+    );
+    return {
+      ...r.project,
+      blocks: r.project.blocks.map((b) =>
+        at.get(b.id) ? { ...b, params: { ...b.params, data_pos: at.get(b.id) } } : b,
+      ),
+    };
   });
   useStore.getState().select(ids);
   useNotice.getState().show(`Pasted ${blocksWord(ids.length)}`);

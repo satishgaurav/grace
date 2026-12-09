@@ -876,3 +876,22 @@ describe("copying blocks on the data path", () => {
     expect(project.blocks.find((b) => b.id === ids[0])!.params.data_pos).toEqual({ x: 140, y: 90 });
   });
 });
+
+describe("pasting on the Data view", () => {
+  it("puts the copies next to where the originals are drawn there", async () => {
+    const { setDataPlaces } = await import("./dataPlaces");
+    const p: Project = {
+      ...newProject(),
+      blocks: [block("PHY", "load", [{ name: "P" }], { data_role: "none" })],
+    };
+    useStore.getState().load(p, "p.json");
+    useView.getState().setWires("data");
+    setDataPlaces(new Map([["PHY", { x: 500, y: 300 }]])); // the automatic layout put it here
+    useStore.getState().select(["PHY"]);
+    expect(copy()).toBe(true);
+    expect(paste()).toBe(true);
+    const copyOf = useStore.getState().project.blocks[1];
+    expect(copyOf.params.data_pos).toEqual({ x: 540, y: 340 });
+    useView.getState().setWires("both");
+  });
+});

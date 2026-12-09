@@ -62,6 +62,7 @@ import { BlockNode, type BlockNodeType } from "./BlockNode";
 import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
 import { FuncNode, type FuncNodeType } from "./FuncNode";
 import { FN_H, FN_W, layoutDataView, layoutFunctions, type FnLayout } from "../fnLayout";
+import { setDataPlaces } from "../dataPlaces";
 
 export const PALETTE_MIME = "application/x-powertree-part";
 const nodeTypes = { block: BlockNode, junction: JunctionNode, func: FuncNode };
@@ -327,9 +328,12 @@ export function Canvas({
         .filter((l) => l.data)
         .flatMap((l) => [l.provider, l.dependent]),
     );
+    // on the data path, or put on the Data view by hand (dropped or pasted there: a PHY not wired yet)
+    const placed = (b: { params: Record<string, unknown> }) =>
+      typeof (b.params.data_pos as { x?: unknown } | undefined)?.x === "number";
     return new Set(
       project.blocks
-        .filter((b) => (b.params.data_role ?? "none") !== "none" || onPath.has(b.id))
+        .filter((b) => (b.params.data_role ?? "none") !== "none" || onPath.has(b.id) || placed(b))
         .map((b) => b.id),
     );
   }, [project]);
@@ -360,6 +364,7 @@ export function Canvas({
       }),
     );
   }, [project, dataMode, dataBlocks, fnLayouts, measured]);
+  useEffect(() => setDataPlaces(dataPlace), [dataPlace]);
   const placeOf = useCallback(
     (b: { id: string; x: number; y: number }) =>
       dragPos[b.id] ?? (dataMode ? dataPlace.get(b.id) : undefined) ?? { x: b.x, y: b.y },
@@ -428,15 +433,11 @@ export function Canvas({
   );
   const nodes: (BlockNodeType | JunctionNodeType | FuncNodeType)[] = useMemo(() => {
     const dataRows = new Map((dataResult?.blocks ?? []).map((r) => [r.block_id, r]));
-    const onPath = new Set(
-      linksOf(project)
-        .filter((l) => l.data)
-        .flatMap((l) => [l.provider, l.dependent]),
-    );
     return [
       ...project.blocks.map((b): BlockNodeType => {
-        // Data view: blocks with a data role or on a data link show their data figures; the rest fade
-        const inData = (b.params.data_role ?? "none") !== "none" || onPath.has(b.id);
+        // Data view: blocks with a data role, on a data link or put there by hand show their data figures;
+        // the rest are hidden
+        const inData = dataBlocks.has(b.id);
         const box = fnLayouts.get(b.id);
         return {
           id: b.id,
@@ -529,6 +530,7 @@ export function Canvas({
     edit,
     dataMode,
     dataResult,
+    dataBlocks,
     ports,
     fnLayouts,
     placeOf,
@@ -955,7 +957,15 @@ export function Canvas({
       const t = library?.find((x) => x.key === key);
       if (!t || !schema) return;
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      const b = blockFromTemplate(useStore.getState().project, schema, t, pos.x, pos.y);
+      const made = blockFromTemplate(useStore.getState().project, schema, t, pos.x, pos.y);
+      // dropped on the Data view: it stays where it was dropped there (the power diagram gets the same spot)
+      const b =
+        useView.getState().wires === "data"
+          ? {
+              ...made,
+              params: { ...made.params, data_pos: { x: Math.round(pos.x), y: Math.round(pos.y) } },
+            }
+          : made;
       edit((p) => ({ ...p, blocks: [...p.blocks, b] }));
       select([b.id]);
     },
