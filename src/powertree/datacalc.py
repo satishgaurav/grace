@@ -110,10 +110,11 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
                          [_busy(l.util, margin) for l in ctl]),
                   _row("Own traffic now", sum(l.own_fwd + l.own_back for l in ctl) / 1e3, "kbit/s",
                        "all control links, both ways")]
-    checks = [[i.severity.upper(), i.message] for i in d.issues]
+    found = sorted(d.issues, key=lambda i: {"error": 0, "warn": 1}.get(i.severity, 2))  # the worst first
+    checks = [[i.severity.upper(), i.message] for i in found]
     if checks:
         items += [_head("Findings"), _table(["", "Finding"], checks,
-                                            [i.severity if i.severity != "info" else None for i in d.issues])]
+                                            [i.severity if i.severity != "info" else None for i in found])]
     else:
         items.append(_row("Findings", "all checks pass", status="ok"))
     add("summary", "Summary", "summary", items)

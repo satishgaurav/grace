@@ -9,6 +9,7 @@ import {
   linksOf,
   pasteFunctions,
   reverseLink,
+  suggestStandard,
   removeRoute,
   removeStage,
   routesOf,
@@ -528,6 +529,15 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
   };
   const set = (patch: Partial<SignalLink>) => edit((p) => updateLink(p, l.id, patch));
   const values = { ...schema.link_standards.SpaceWire, ...l } as Params;
+  // the interface what it joins points to (the function names, the chain, the far block's other links), worked
+  // out without this link itself - offered when it differs (e.g. a SpaceWire default in a 10G Ethernet chain)
+  const suggested = useStore((s) =>
+    suggestStandard(
+      { ...s.project, signal_links: linksOf(s.project).filter((x) => x.id !== l.id) },
+      { block: l.provider, fn: l.src_fn },
+      { block: l.dependent, fn: l.dst_fn },
+    ),
+  );
   const note = schema.link_standards[String(values.standard)]?.note;
   return (
     <div className="mb-2 text-xs">
@@ -615,6 +625,24 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
             ) : null,
           )}
           {note && <p className="mt-1 text-[11px] text-slate-500">{note}</p>}
+          {l.data &&
+            r?.util !== undefined &&
+            r.util !== null &&
+            r.util > 1 &&
+            suggested !== text(values.standard) &&
+            schema.link_standards[suggested] && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-600">
+                <span className="flex-1">
+                  Over capacity - what it joins points to <b>{suggested}</b>
+                </span>
+                <button
+                  className="rounded border border-sky-300 bg-sky-50 px-1.5 text-sky-800 hover:bg-sky-100"
+                  onClick={() => set({ standard: suggested, ...std(suggested) })}
+                >
+                  Use
+                </button>
+              </p>
+            )}
           {r && (
             <div
               className={`mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 rounded border px-1.5 py-1 text-[11px] ${
@@ -634,6 +662,17 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 v={bitRate(r.rate)}
               />
               <Line k="Usable capacity" v={r.capacity ? bitRate(r.capacity) : "on the block"} />
+              {r.capacity > 0 &&
+                r.util !== null &&
+                r.util > 1 &&
+                !r.bus &&
+                Number(values.lanes) > 0 && (
+                  <Line
+                    k="Lanes needed"
+                    v={`${Math.ceil(r.util * Number(values.lanes) - 1e-9)} at this lane rate`}
+                    bad
+                  />
+                )}
               {(r.own_fwd > 0 || r.own_back > 0) && (
                 <Line k="Own traffic → / ←" v={`${bitRate(r.own_fwd)} / ${bitRate(r.own_back)}`} />
               )}

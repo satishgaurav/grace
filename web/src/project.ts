@@ -697,7 +697,8 @@ export function suggestStandard(
     const std = n && namedStandard(n);
     if (std) return std;
   }
-  const data = linksOf(p).filter((l) => l.data && l.standard);
+  // what other data links use - control lines (SPI, a SpaceWire command line) say nothing about a data link
+  const data = linksOf(p).filter((l) => l.data && l.standard && !isControlLine(p, l));
   const common = (ls: SignalLink[]) => {
     const count = new Map<string, number>();
     for (const l of ls) count.set(l.standard!, (count.get(l.standard!) ?? 0) + 1);
