@@ -69,6 +69,7 @@ const block = (over: Partial<DataBlockResult>): DataBlockResult => ({
   read_util: null,
   day_in: 0,
   day_out: 0,
+  playback_via: [],
   days_to_full: null,
   dl_capacity: 0,
   dl_live: 0,

@@ -40,10 +40,10 @@ def build_data_example() -> Project:
     """A push-broom imager's payload data path, after the CIS125 sizing workbook: a TDI sensor (PAN 40 segments x
     416 px - 5 of them dummy - x 4 rows, MS 20 x 416 px x 6 rows at half the line rate, 12 bit, 450 km orbit,
     0.5 m GSD) over 20 x 2 Gbit/s 8b/10b lanes into an FPGA that drops the dummy pixels, buffers the pixels in a
-    x16 DDR4-2400 and compresses 1.5:1 into three NV-DDR3 SLC NAND devices, played back over a Ka-band downlink
-    (600 Msym/s 16APSK 3/4, 16 passes x 12 min a day). Imaging takes 2 % of a 5-year mission. The OBC on its
-    Ethernet link is drawn but left out of the budget (a payload-only study). Placeholder power and reliability
-    data."""
+    x16 DDR4-2400 and compresses 1.5:1 into three NV-DDR3 SLC NAND devices. Between imaging runs the FPGA reads
+    the NAND back and sends it over 10G Ethernet to the OBC, which downlinks it on a Ka-band (600 Msym/s 16APSK
+    3/4, 16 passes x 12 min a day) and an X-band transmitter (100 Msym/s 8PSK 3/4, 10 passes x 10 min), shared
+    by capacity. Imaging takes 2 % of a 5-year mission. Placeholder power and reliability data."""
     from .datarate import BLOCK_CHECKED, GBYTE, KBIT, fpga_defaults, link_defaults
     lib = by_key(load_library())
     p = Project()
@@ -85,9 +85,12 @@ def build_data_example() -> Project:
             {"id": "comp", "name": "Lossless compression", "kind": "reduce", "ratio": 1.5, "core_rate": 600e6,
              "core_ram": 288 * KBIT},
             # NAND sheet: one controller per interface, 258 MB/s each at the typical program time
-            {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6}],
+            {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6},
+            # playback: the NAND read back between runs, out over 10G Ethernet to the OBC
+            {"id": "play", "name": "NAND read-out", "kind": "pass"},
+            {"id": "eth", "name": "10G Ethernet MAC", "kind": "pass"}],
         "data_routes": [{"from": "drop", "to": "ramc"}, {"from": "ramc", "to": "comp"},
-                        {"from": "comp", "to": "nandc"}],
+                        {"from": "comp", "to": "nandc"}, {"from": "play", "to": "eth"}],
         # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
         "io_other": 1 + 14 + 6 + 6 + 11,
         "data_buffers": [
@@ -104,9 +107,7 @@ def build_data_example() -> Project:
         "mpn": "UT81NDQ512G8T", "quantity": 3, "sto_type": "NAND", "sto_size": 189 * GBYTE,
         "sto_endurance": 40000, "nand_if": "NV-DDR3", "nand_mts": 666.0, "nand_tprog": 226e-6,
         "nand_tprog_eol": 750e-6})
-    mcu.name = "OBC"
-    mcu.params.update({"data_role": "producer", "data_budget": False,
-                       "data_channels": [{"name": "TC/HK", "type": "fixed", "rate": 0.05e6}]})
+    mcu.name = "OBC"  # passes the playback on to the transmitters
     tx = instantiate(p, lib["generic_load"], 1520, 260)
     tx.name = "Ka-band TX"
     tx.ports[0].update(name="VIN", vnom=12.0, typ=25.0, max=30.0, idle=2.0)
@@ -115,6 +116,13 @@ def build_data_example() -> Project:
                       "dl_passes": 16, "dl_pass_min": 12,
                       "theta_ja": 1.0})  # on a cooled baseplate
     tx.state_overrides["IMAGING"] = "off"  # plays back between imaging runs; passes set its daily volume
+    xtx = instantiate(p, lib["generic_load"], 1520, 480)
+    xtx.name = "X-band TX"
+    xtx.ports[0].update(name="VIN", vnom=12.0, typ=12.0, max=15.0, idle=1.0)
+    xtx.params.update({"data_role": "downlink", "mpn": "X-band TX", "dl_mode": "modcod", "dl_symrate": 100e6,
+                       "dl_mod": "8PSK", "dl_code": 0.75, "dl_eff": 0.95, "dl_contacts": "passes",
+                       "dl_passes": 10, "dl_pass_min": 10, "theta_ja": 1.0})
+    xtx.state_overrides["IMAGING"] = "off"
 
     p.connect(src.id, 0, buck.id, 0)
     p.connect(buck.id, 0, pmic.id, 0)
@@ -128,6 +136,7 @@ def build_data_example() -> Project:
     p.connect(pmic.id, 1, nand.id, 1)
     p.connect(ldo.id, 0, mcu.id, 0)
     p.connect(src.id, 0, tx.id, 0)
+    p.connect(src.id, 0, xtx.id, 0)
 
     def data_link(a, b, label, standard, **kw):
         link = p.add_signal_link(a.id, b.id, label)
@@ -137,8 +146,12 @@ def build_data_example() -> Project:
     # one bus both ways: the RAM controller writes the pixels to the DDR4 and passes on what it reads back
     data_link(fpga, ddr, "frame store", BLOCK_CHECKED, src_fn="ramc", read_back=True)
     data_link(fpga, nand, "compressed", BLOCK_CHECKED, src_fn="nandc")
-    data_link(nand, tx, "playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6)
-    data_link(mcu, fpga, "TC/HK", "Ethernet 100M")
+    # playback: read back from the NAND, over 10G Ethernet to the OBC (which also sends its commands back and
+    # gets the payload's housekeeping on it), then to both transmitters in proportion to what each can send
+    data_link(nand, fpga, "playback", BLOCK_CHECKED, dst_fn="play")
+    data_link(fpga, mcu, "playback · TC/HK", "Ethernet 10G", src_fn="eth", own_fwd=50e3, own_back=50e3)
+    data_link(mcu, tx, "Ka playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6, fill=True)
+    data_link(mcu, xtx, "X playback", "LVDS (raw)", lanes=2, lane_rate=400e6, fill=True)
     # a control line, not on the data path: the FPGA sets the sensor's registers over SPI and reads its status
     data_link(fpga, sensor, "sensor config", "SPI", lane_rate=10e6, payload="none", own_fwd=100e3, own_back=20e3)
     return p

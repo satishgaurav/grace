@@ -316,6 +316,14 @@ function DataSummary({ id }: { id: string }) {
         `${bytes(r.day_in)} / ${bytes(Math.min(r.day_in, r.day_out))}`,
         r.days_to_full !== null && r.day_out > 0,
       ],
+      // played back through the FPGA / OBC: what each downlink can send a day
+      ...r.playback_via.map(
+        (v) =>
+          [
+            `  via ${v.name}`,
+            `${bitRate(v.rate)} × ${duration(v.contact_s)}/day = ${bytes((v.rate * v.contact_s) / 8)}`,
+          ] as [string, string],
+      ),
       ...(r.days_to_full !== null
         ? [
             ["Full after", `${num(r.days_to_full)} days`, r.day_out > 0] as [
@@ -451,6 +459,10 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
   const edit = useStore((s) => s.edit);
   const provider = useStore((s) => s.project.blocks.find((x) => x.id === l.provider));
   const dependent = useStore((s) => s.project.blocks.find((x) => x.id === l.dependent));
+  // sharing by capacity only matters where the provider has more than one link out
+  const siblings = useStore(
+    (s) => linksOf(s.project).filter((x) => x.data && x.provider === l.provider).length,
+  );
   const fnsOf = (b: Block | undefined) =>
     b?.params.data_role === "processor" ? stagesOf(b.params) : [];
   // what it can carry: the provider's input, its output, or the data after any of its stages
@@ -523,8 +535,9 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 if (f.key === "read_back") return dependent?.params.data_role === "memory";
                 if (f.key === "back_share") return !!l.read_back;
                 // a control line carries only its own traffic
-                if (f.key === "share") return l.payload !== "none";
+                if (f.key === "share") return l.payload !== "none" && !l.fill;
                 if (f.key === "own_join") return !!l.own_fwd;
+                if (f.key === "fill") return siblings > 1 || !!l.fill;
                 if (f.key === "duplex") return !!l.own_back || !!l.read_back;
                 return !f.key.startsWith("eth_");
               })

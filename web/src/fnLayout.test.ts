@@ -53,4 +53,29 @@ describe("the Data view's own layout", () => {
     expect(at.get("NAND")!.y).toBeGreaterThanOrEqual(at.get("DDR")!.y + 150);
     expect(x("TX")).toBeGreaterThan(x("NAND") + 224);
   });
+
+  it("puts a relay just before the blocks it feeds", async () => {
+    const { layoutDataView } = await import("./fnLayout");
+    const box = (id: string, role: string, to: string[] = []) => ({
+      id,
+      role,
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      to,
+    });
+    const at = layoutDataView([
+      box("FPGA", "processor", ["NAND", "OBC"]),
+      box("NAND", "storage", ["FPGA"]),
+      box("OBC", "none", ["KA", "X"]),
+      box("KA", "downlink"),
+      box("X", "downlink"),
+      box("HUB", "none"),
+    ]);
+    const x = (id: string) => at.get(id)!.x;
+    expect(x("OBC")).toBeGreaterThan(x("NAND"));
+    expect(x("OBC")).toBeLessThan(x("KA"));
+    expect(x("HUB")).toBe(x("FPGA")); // feeding nothing: with the processors
+  });
 });

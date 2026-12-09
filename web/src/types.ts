@@ -66,6 +66,7 @@ export interface SignalLink {
   own_join?: boolean; // the own traffic → joins the data at the dependent (stored, downlinked)
   duplex?: "as the standard" | "full" | "half";
   bus?: string; // links with the same bus name share one capacity
+  fill?: boolean; // the links out of a block with this set split its data by what each can take
   /** into a memory: what is written is read back over the same link (one bus, both ways) */
   read_back?: boolean;
   back_share?: number;
@@ -414,6 +415,8 @@ export interface DataBlockResult {
   read_util: number | null;
   day_in: number; // bytes per day, mission average
   day_out: number;
+  // played back through processors / relays during contacts, per downlink
+  playback_via: { downlink: string; name: string; rate: number; contact_s: number }[];
   days_to_full: number | null;
   dl_capacity: number; // bit/s
   dl_live: number;

@@ -45,14 +45,15 @@ def test_cis125_example():
     assert sensor.rate_out / 8e6 == pytest.approx(1937.105 * 416 / 411, abs=1e-3)
     assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428 * 416 / 411, abs=1e-4)
     # after the FPGA drops the dummies: the workbook's figures (C157/D157: PAN 1408.8, MS 528.3 MB/s)
-    drop, ramc, comp, nandc = fpga.stages
+    drop, ramc, comp, nandc, play, eth = fpga.stages
     assert drop["rate_out"] / 8e6 == pytest.approx(1937.105, abs=1e-3) and drop["cores"] == 0
-    # 1.5:1 compression into the NAND (E59); the OBC is outside the budget, so nothing else joins in
+    # 1.5:1 compression into the NAND (E59); while imaging nothing is played back
     assert fpga.rate_out / 8e6 == pytest.approx(1291.403, abs=1e-3)
     assert comp["cores"] == 4 and comp["needed"] == 4  # FPGA_RAM D56
     assert nandc["fitted"] == 6 and nandc["util"] == pytest.approx(1291.403 / (6 * 258), abs=1e-4)
     assert [(c["what"], c["count"]) for c in fpga.controllers if "controller" in c["what"]] == [
-        ("DDR4 controller", 1), ("NAND controller", 6)]  # NAND: 2 interfaces x 3 devices
+        ("DDR4 controller", 1), ("NAND controller", 6)]  # NAND: 2 interfaces x 3 devices, written and read
+    assert play["rate_in"] == 0
     # PAN delay buffer 54.18 Mbit (FPGA_RAM D25), output buffers 1.505 / 1.129 Mbit
     buf = {b.name: b for b in fpga.buffers}
     assert buf["PAN A-B delay"].bits / MBIT == pytest.approx(54.1846, abs=1e-4)
@@ -70,16 +71,19 @@ def test_cis125_example():
     # imaging 2 % of a 5-year mission
     assert sensor.mission_avg_out == pytest.approx(0.02 * sensor.rate_out)
     assert nand.mission_bytes == pytest.approx(0.02 * fpga.rate_out / 8 * 5 * 8760 * 3600, rel=1e-3)
-    # Ka-band: 600 Msym/s x 4 bit (16APSK) x 3/4 x 0.95 framing, 16 passes x 12 min a day
+    # played back through the FPGA, 10G Ethernet and the OBC to a Ka-band (600 Msym/s x 4 bit (16APSK) x 3/4 x
+    # 0.95 framing, 16 passes x 12 min a day) and an X-band transmitter (100 Msym/s x 3 bit x 3/4 x 0.95, 10 x 10)
     tx = r["Ka-band TX"]
     assert tx.dl_info_rate == pytest.approx(1.8e9) and tx.contact_s == pytest.approx(16 * 12 * 60)
-    assert nand.day_out == pytest.approx(1.8e9 * 0.95 / 8 * 16 * 12 * 60)
+    assert nand.day_out == pytest.approx(1.71e9 / 8 * 16 * 12 * 60 + 213.75e6 / 8 * 10 * 10 * 60)
+    assert {v["name"] for v in nand.playback_via} == {"Ka-band TX", "X-band TX"}
     assert nand.days_to_full is None  # played back faster than written
     assert d.day_downlinked == pytest.approx(nand.day_in)  # all of it goes down, no more
     names = [[h["name"] for h in path] for path in d.paths]
-    assert names == [["CIS125", "FPGA · Drop dummy pixels", "FPGA · RAM controller", "DDR4",
-                      "FPGA · Lossless compression", "FPGA · NAND controller", "NAND", "Ka-band TX"]]
-    assert "OBC" not in r  # drawn, but outside the budget
+    assert names[0] == ["CIS125", "FPGA · Drop dummy pixels", "FPGA · RAM controller", "DDR4",
+                        "FPGA · Lossless compression", "FPGA · NAND controller", "NAND", "FPGA · NAND read-out",
+                        "FPGA · 10G Ethernet MAC", "OBC", "Ka-band TX"]
+    assert names[1][-1] == "X-band TX"
     assert nand.mission_writes == pytest.approx(nand.mission_bytes / (3 * 189 * GBYTE))
     msgs = " ".join(i.message for i in d.issues)
     assert "end of life" in msgs and "DDR4 bandwidth" in msgs
@@ -184,7 +188,7 @@ def test_calculation_sheet_follows_the_workbook():
     cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
     fits = {r[1]: r[-1] for r in cands["rows"]}
     assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
-    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 170 + 8 + 38 + 4  # links + Ethernet to the OBC + control + sensor SPI
+    assert _value(fpga, "Transceivers needed") == 21 and _value(fpga, "I/O pins needed") == 170 + 38 + 4  # links + control + sensor SPI; 10G Ethernet: 1 transceiver
     assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
 
 
@@ -194,7 +198,7 @@ def test_processor_io_and_datapath_checks():
     fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
     d = compute(p)
     msgs = " ".join(i.message for i in d.issues)
-    assert "20 transceivers, 16 available" in msgs and "220 I/O pins, 100 available" in msgs
+    assert "21 transceivers, 16 available" in msgs and "212 I/O pins, 100 available" in msgs
     assert rows(d)["FPGA"].proc_util == pytest.approx(15496.84e6 * 416 / 411 / 12e9, rel=1e-4)
     assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
 
@@ -546,3 +550,41 @@ def test_own_traffic_only_while_both_ends_are_on():
                  links=[("OBC", "TX", {"standard": "UART", "payload": "none", "own_fwd": 10e3})])
     next(b for b in p.blocks.values() if b.name == "TX").params["state"] = "off"
     assert links(compute(p))[("OBC", "TX")].rate == 0
+
+
+# -- playback: storage read back through the FPGA, over Ethernet to an OBC, out on several bands -------------
+def _playback(eth="Ethernet 10G", ka_state="on", fill=True):
+    p = _project(
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "rd", "name": "NAND read-out", "kind": "pass"},
+            {"id": "eth", "name": "Ethernet MAC", "kind": "pass"}], "data_routes": [{"from": "rd", "to": "eth"}]}),
+        ("N", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_read": 1e9, "sto_size": GBYTE}),
+        ("OBC", {"data_role": "none"}),
+        ("KA", {"data_role": "downlink", "dl_rate": 1000e6, "dl_eff": 1.0, "state": ka_state}),
+        ("X", {"data_role": "downlink", "dl_rate": 250e6, "dl_eff": 1.0}),
+        links=[("N", "F", {"standard": "Memory / NAND bus", "dst_fn": "rd"}),
+               ("F", "OBC", {"standard": eth, "src_fn": "eth"}),
+               ("OBC", "KA", {"standard": "Custom", "lane_rate": 10e9, "fill": fill}),
+               ("OBC", "X", {"standard": "Custom", "lane_rate": 10e9, "fill": fill})])
+    return p
+
+
+def test_playback_goes_back_through_the_fpga_and_obc_to_both_bands():
+    d = compute(_playback())
+    r = rows(d)
+    assert r["N"].rate_out == pytest.approx(1250e6)  # what both bands can send
+    assert r["KA"].dl_playback == pytest.approx(1000e6) and r["X"].dl_playback == pytest.approx(250e6)
+    assert r["KA"].dl_live == 0 and r["KA"].severity == "ok"  # playback isn't live data overloading it
+    assert links(d)[("F", "OBC")].rate == pytest.approx(1250e6)
+    assert {v["name"]: v["rate"] for v in r["N"].playback_via} == {"KA": pytest.approx(1000e6),
+                                                                  "X": pytest.approx(250e6)}
+
+
+def test_ethernet_limits_the_playback_and_an_off_band_takes_none():
+    eth1g = 1000e6 * (1500 - 28) / (1500 + 38)
+    r = rows(compute(_playback(eth="Ethernet 1G")))
+    assert r["N"].rate_out == pytest.approx(eth1g)  # the Ethernet, not the bands, sets the pace
+    assert r["KA"].rate_in + r["X"].rate_in == pytest.approx(eth1g)
+    assert r["KA"].rate_in / r["X"].rate_in == pytest.approx(4)  # shared by capacity
+    r = rows(compute(_playback(ka_state="off")))
+    assert r["KA"].rate_in == 0 and r["X"].rate_in == pytest.approx(250e6)

@@ -482,6 +482,11 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
         _row("Written per day", b.day_in / dr.GBYTE, "GB/day", "mission average in x 24 h"),
         _row("Playback capacity per day", b.day_out / dr.GBYTE, "GB/day", "mission average out x 24 h",
              note="downlink contact time comes from the mission profile (states where the downlink is On)"),
+        *([_table(["Played back through", "To", "Rate during contact [Mbit/s]", "Contact per day [min]",
+                   "Per day [GB]"],
+                  [[" → ".join(_via(project, b.block_id, v["downlink"])), v["name"], v["rate"] / 1e6,
+                    v["contact_s"] / 60, v["rate"] * v["contact_s"] / 8 / dr.GBYTE] for v in b.playback_via],
+                  info=True)] if b.playback_via else []),
         _row("Played back per day", min(b.day_in, b.day_out) / dr.GBYTE, "GB/day", "the smaller of the two"),
         _row("Backlog growth", gain / dr.GBYTE, "GB/day", "written − played back",
              status=("warn" if gain > 1e-9 and b.day_out > 0 else "ok" if b.day_out > 0 else None)),
@@ -510,6 +515,21 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
               _table(["Storage", "Write per device [MB/s]", "Size per device [GB]", "Devices needed",
                       "Rounded up", "Installed [GB]", "Note"], rows, info=True)]
     return items
+
+
+def _via(project: Project, src: str, dst: str) -> list[str]:
+    """The blocks a storage's playback goes through to a downlink (the first path found over data links)."""
+    links = [l for l in dr._data_links(project) if dr.carries_data(l, project)]
+    todo, seen = [[src]], {src}
+    while todo:
+        path = todo.pop(0)
+        for l in links:
+            if l["provider"] == path[-1] and l["dependent"] not in seen:
+                if l["dependent"] == dst:
+                    return [project.blocks[x].name for x in path[1:]] or ["direct"]
+                seen.add(l["dependent"])
+                todo.append(path + [l["dependent"]])
+    return ["–"]
 
 
 def _carries(payload: str, params: dict) -> str:

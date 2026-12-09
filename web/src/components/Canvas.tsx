@@ -357,6 +357,9 @@ export function Canvas({
           y: b.y,
           width: box?.width ?? m?.width ?? 224,
           height: box?.height ?? m?.height ?? 160,
+          to: linksOf(project)
+            .filter((l) => l.data && l.provider === b.id && l.payload !== "none")
+            .map((l) => l.dependent),
         };
       }),
     );

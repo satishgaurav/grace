@@ -80,6 +80,7 @@ export interface DataBlockBox {
   y: number;
   width: number;
   height: number;
+  to?: string[]; // the blocks it sends data to (data-carrying links)
 }
 
 export function layoutDataView(boxes: DataBlockBox[]): Map<string, { x: number; y: number }> {
@@ -87,9 +88,18 @@ export function layoutDataView(boxes: DataBlockBox[]): Map<string, { x: number; 
   if (!boxes.length) return at;
   const x0 = Math.min(...boxes.map((b) => b.x));
   const y0 = Math.min(...boxes.map((b) => b.y));
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  // a relay (an OBC passing playback on to the transmitters) sits just before what it feeds
+  const column = (b: DataBlockBox, seen: Set<string>): number => {
+    if (b.role !== "none") return ROLE_COLUMN[b.role] ?? 1;
+    const next = (b.to ?? [])
+      .filter((id) => byId.has(id) && !seen.has(id))
+      .map((id) => column(byId.get(id)!, new Set([...seen, b.id])));
+    return next.length ? Math.min(...next) - 0.5 : 1;
+  };
   const cols = new Map<number, DataBlockBox[]>();
   for (const b of boxes) {
-    const c = ROLE_COLUMN[b.role] ?? 1;
+    const c = column(b, new Set([b.id]));
     cols.set(c, [...(cols.get(c) ?? []), b]);
   }
   let x = x0;

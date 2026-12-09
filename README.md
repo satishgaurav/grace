@@ -418,6 +418,17 @@ during ground contacts).
   longest run against the free capacity, the seconds until it overflows and the time to read it empty - typical
   and with the storage at end of life. The imager example keeps up typically but, at end of life, its DDR4 would
   need 395 GB for a 6-minute run.
+* **Playback through the FPGA and the OBC**: a storage is read back along its links out, as fast as what is
+  downstream can take - which need not be a transmitter straight away. Link the NAND back into a function of the
+  FPGA (a *NAND read-out* feeding an *Ethernet MAC*), the FPGA over Ethernet to the OBC (a relay, data role
+  none), and the OBC to one transmitter per band: the playback is pulled through all of it, limited by each link's
+  free capacity (a 1G Ethernet caps a Ka-band link), fitted function instances, the NAND's read speed and each
+  band's capacity. Tick *Share by capacity* on the OBC's links to the transmitters and the data is split between
+  the bands in proportion to what each can send (a band that is Off takes none). The daily balance counts what
+  reaches each band during its own passes (the sheet and the storage panel list them: rate x contact time per
+  day). On the Data view a relay sits just before the blocks it feeds. The imager example works this way: NAND
+  -> FPGA -> 10G Ethernet -> OBC -> Ka-band + X-band, with the OBC's commands and the payload's housekeeping on
+  the same Ethernet link.
 * **Control and housekeeping lines** (SPI, UART, CAN, SpaceWire, I2C, 1553...): any link can carry traffic of
   its own beside (or instead of) the data path - *Own traffic →* (telemetry, status, configuration from the
   provider) and *Own traffic ←* (telecommands, replies), counted while both ends are On. Set *Carries* to *none*
@@ -429,8 +440,8 @@ during ground contacts).
   count at the FPGA like any link. Control lines are drawn green and dotted with an arrow at each end, and the
   calculation sheet's summary lists them all. The small-sat example has a CAN bus to the transmitter and the
   SDR, UART to the camera and the OBC's commands on its Ethernet link; the imager configures its sensor over SPI.
-* **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (the OBC at the end
-  of its Ethernet link, in a payload-only study) but leave it and its data out of the numbers; its links are
+* **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (an OBC in a
+  payload-only study) but leave it and its data out of the numbers; its links are
   drawn grey and dashed, and their pins still count at the FPGA.
 * **Data lifecycle** (Data tab): every path from a producer to where its data ends up - processed, buffered,
   stored, downlinked - with the rate reaching each step; the links on the canvas carry arrows the same way, and

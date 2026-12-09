@@ -487,6 +487,10 @@ LINK_FIELDS = [
                   "the data path, only its own traffic (a control line)."),
     FieldSpec("share", "Share of the stream", "float", 1.0, "%", 0.01, 0, 1, 1,
               tip="Part of the provider's stream this link carries (e.g. 50 % each to two storage banks)."),
+    FieldSpec("fill", "Share by capacity", "bool", False,
+              tip="The links out of one block with this ticked split its data between them in proportion to what "
+                  "each can take - an OBC sending playback to an X-band and a Ka-band transmitter, two storage "
+                  "banks of different speeds - instead of a fixed share. A transmitter that is Off takes none."),
 ]
 
 # what a processor's stages are, for files saved before stages existed (compression / overhead fields)
@@ -601,6 +605,8 @@ class DataBlock:
     read_util: float | None = None  # share of the read speed taken by playback
     day_in: float = 0.0  # bytes per day written, over the mission profile
     day_out: float = 0.0  # bytes per day played back to downlinks
+    # played back through processors / relays during contacts: [{downlink, name, rate bit/s, contact_s}]
+    playback_via: list[dict] = field(default_factory=list)
     days_to_full: float | None = None  # at the mission-average backlog (None: it doesn't fill)
     # downlink
     dl_capacity: float = 0.0  # bit/s usable
@@ -881,36 +887,109 @@ def contact_seconds_per_day(project: Project, bid: str) -> float:
 
 def _flow(project: Project, state: str | None):
     """Rates for one system state (see _pass): live data first, then what the downlinks pull from storage with
-    the capacity left over."""
+    the capacity left over - along any path: back through a processor's functions, over a link (Ethernet to an
+    OBC), through relays, split over several downlinks. Each block's ``live_in`` is what reaches it without the
+    playback."""
     res, link_rate, looped, graph = _pass(project, state, {})
-    links = [l for l in _data_links(project) if carries_data(l, project)]
-    outs: dict[str, list[dict]] = {}
-    for l in links:
-        outs.setdefault(l["provider"], []).append(l)
-    # capacity each downlink has left after the live data reaching it (from blocks other than storage)
-    spare: dict[str, float] = {}
-    for bid, b in project.blocks.items():
-        if b.get("data_role", "none") == "downlink" and _state_in(project, bid, state) == "on":
-            spare[bid] = max(downlink_capacity(b.params) - res[bid]["in"], 0.0)
-
-    def pull(bid: str, seen: frozenset) -> float:
-        """What ``bid`` can take from a storage upstream of it: a downlink its spare capacity, a relay what its
-        own outputs can take."""
-        if bid in seen or _state_in(project, bid, state) != "on":
-            return 0.0
-        role = project.blocks[bid].get("data_role", "none")
-        if role == "downlink":
-            return spare.get(bid, 0.0)
-        if role == "none":
-            return sum(pull(l["dependent"], seen | {bid}) * _share(l) for l in outs.get(bid, []))
-        return 0.0
-
-    pulls = {l["id"]: pull(l["dependent"], frozenset({bid})) * _share(l)
-             for bid, b in project.blocks.items() if b.get("data_role", "none") == "storage"
-             and _state_in(project, bid, state) == "on" for l in outs.get(bid, [])}
+    for r in res.values():
+        r["live_in"] = r["in"]
+    pulls = {lid: sum(v.values()) for lid, v in playback_pulls(project, state, graph, res, link_rate).items()}
     if not any(pulls.values()):
         return res, link_rate, looped, graph
-    return _pass(project, state, pulls)
+    out = _pass(project, state, pulls)
+    for bid, r in out[0].items():
+        r["live_in"] = res[bid]["in"]
+    return out
+
+
+def _scale(d: dict[str, float], k: float) -> dict[str, float]:
+    return {x: v * k for x, v in d.items()}
+
+
+def playback_pulls(project: Project, state: str | None, graph: tuple[dict, list], res: dict | None = None,
+                   link_rate: dict | None = None) -> dict[str, dict[str, float]]:
+    """Storage link id -> {downlink id: bit/s} it plays back along that link to each downlink. With ``res`` /
+    ``link_rate`` (the live data in ``state``): what the capacity they leave allows. Without (``state`` ignored):
+    during a ground contact, every block on, the downlinks and links free - for the daily volume."""
+    nodes, edges = graph
+    contact = res is None
+    outs: dict[str, list[dict]] = {}
+    for e in edges:
+        outs.setdefault(e["src"], []).append(e)
+    links = {l["id"]: l for l in _data_links(project)}
+
+    def on(bid: str) -> bool:
+        return contact or _state_in(project, bid, state) == "on"
+
+    def link_spare(lid: str) -> float:
+        l = links[lid]
+        cap = _link_capacity(l)
+        if cap <= 0:
+            return math.inf  # a memory / NAND bus: checked on its block
+        used = max(_f(l, "own_fwd"), 0.0) if contact else link_rate.get(lid, 0.0)
+        return max(cap - used, 0.0)
+
+    def pull(n: str, seen: frozenset) -> dict[str, float]:
+        """What node ``n`` can take in to send on to downlinks: {downlink id: bit/s}."""
+        if n in seen:
+            return {}
+        node = nodes[n]
+        bid = node["block"]
+        b = project.blocks[bid]
+        role = b.get("data_role", "none")
+        if not on(bid):
+            return {}
+        if not node["fn"]:
+            if role == "downlink":
+                cap = downlink_capacity(b.params)
+                v = cap if contact else max(cap - res[bid]["in"], 0.0)
+                return {bid: v} if v > 0 else {}
+            if role in ("storage", "memory", "producer"):
+                return {}
+        got: dict[str, float] = {}
+        for e in outs.get(n, []):
+            if "back" in e:
+                continue
+            sub = pull(e["dst"], seen | {n})
+            tot = sum(sub.values())
+            if tot <= 0:
+                continue
+            if "link" in e and tot > link_spare(e["link"]):
+                sub = _scale(sub, link_spare(e["link"]) / tot)
+            for k, v in sub.items():
+                got[k] = got.get(k, 0.0) + v
+        st = node.get("stage") if not node.get("readback") else None
+        if st:
+            f = stage_factor(st)
+            got = _scale(got, 1 / f) if f > 0 else got
+            if int(_f(st, "count")) and _f(st, "core_rate") > 0:  # the instances fitted, less what they do now
+                live = 0.0 if contact else res[bid]["stages"].get(node["fn"], {}).get("in", 0.0)
+                lim = max(int(_f(st, "count")) * _f(st, "core_rate") * 8 - live, 0.0)
+                tot = sum(got.values())
+                if tot > lim:
+                    got = _scale(got, lim / tot)
+        return got
+
+    out: dict[str, dict[str, float]] = {}
+    for bid, b in project.blocks.items():
+        if b.get("data_role", "none") != "storage" or not on(bid) or not in_budget(project, bid):
+            continue
+        per: dict[str, dict[str, float]] = {}
+        for e in outs.get(bid, []):
+            if "link" not in e:
+                continue
+            sub = pull(e["dst"], frozenset({bid}))
+            tot = sum(sub.values())
+            if tot > link_spare(e["link"]):
+                sub = _scale(sub, link_spare(e["link"]) / tot)
+            per[e["link"]] = _scale(sub, e["share"])
+        # no faster than the devices read
+        read = storage_read_speed(b.params) * max(int(_f(b.params, "quantity", 1)), 1) * 8
+        tot = sum(sum(v.values()) for v in per.values())
+        if read > 0 and tot > read:
+            per = {k: _scale(v, read / tot) for k, v in per.items()}
+        out.update(per)
+    return out
 
 
 def _share(link: dict) -> float:
@@ -1150,9 +1229,21 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                       "taps": [raw if on else 0.0]})
         out = out if on else 0.0
         node_out[n] = out
+        # links sharing by capacity: in proportion to what each can take now
+        fill = {}
+        for e in outs.get(n, []):
+            if "link" in e and links_by_id[e["link"]].get("fill"):
+                dst = nodes[e["dst"]]["block"]
+                cap = _link_capacity(links_by_id[e["link"]]) or math.inf
+                fill[id(e)] = (0.0 if _state_in(project, dst, state) != "on" else
+                               min(_limit_in(project, nodes, outs, e["dst"], False, frozenset({n})), cap))
+        fill_total = sum(fill.values())
         for e in outs.get(n, []):
             if role == "storage" and "link" in e and not node["fn"]:
                 er = pulls.get(e["link"], 0.0)
+            elif id(e) in fill:
+                er = out * (fill[id(e)] / fill_total if fill_total > 0 and not math.isinf(fill_total)
+                            else 1 / len(fill))
             else:
                 er = out * e["share"]
             e["rate"] = er
@@ -1391,6 +1482,7 @@ def compute(project: Project) -> DataResult:
 
     blocks: list[DataBlock] = []
     ext_to_mem: dict[str, float] = {}
+    contact = playback_pulls(project, None, graph)  # storage playback during a ground contact
     for bid, b in project.blocks.items():
         role = b.get("data_role", "none")
         r = res[bid]
@@ -1503,6 +1595,8 @@ def compute(project: Project) -> DataResult:
                         continue  # its write and read-back links share one controller
                     row.controllers.append({"what": f"{q.get('mem_standard', 'DDR')} controller", "to": other.name,
                                             "count": 1, "detail": f"{int(_f(q, 'mem_width'))} bit"})
+                elif orole == "storage" and any(c["to"] == other.name for c in row.controllers):
+                    continue  # written and played back over the same controllers
                 elif orole == "storage" and q.get("sto_type", "NAND") == "NAND":
                     n = max(int(_f(q, "nand_ifs")), 1) * max(int(_f(q, "quantity", 1)), 1)
                     nand_ifs += n
@@ -1640,15 +1734,24 @@ def compute(project: Project) -> DataResult:
             row.day_out = 0.0
             for l in links_out.get(row.block_id, []):
                 dst = project.blocks[l["dependent"]]
-                if dst.get("data_role", "none") == "downlink" and dst.params.get("dl_contacts") == "passes":
+                if dst.get("data_role", "none") != "downlink":
+                    # played back through processors / relays (NAND -> FPGA -> Ethernet -> OBC -> transmitters):
+                    # what reaches each downlink during its contacts
+                    via = contact.get(l["id"], {})
+                    row.day_out += sum(v * contact_seconds_per_day(project, dl) / 8 for dl, v in via.items())
+                    row.playback_via.extend({"downlink": dl, "name": project.blocks[dl].name, "rate": v,
+                                             "contact_s": contact_seconds_per_day(project, dl)}
+                                            for dl, v in via.items())
+                elif dst.params.get("dl_contacts") == "passes":
                     row.day_out += (downlink_capacity(dst.params) * _share(l)
                                     * contact_seconds_per_day(project, dst.id) / 8)
                 else:
                     row.day_out += avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)) / 8 * 86400
             gain = row.day_in - row.day_out
             row.days_to_full = row.capacity / gain if gain > 1e-9 and row.capacity > 0 else None
-            downlinked = any(project.blocks[l["dependent"]].get("data_role", "none") in ("downlink", "none")
-                             for l in links_out.get(row.block_id, []))
+            downlinked = bool(row.playback_via) or any(
+                project.blocks[l["dependent"]].get("data_role", "none") in ("downlink", "none")
+                for l in links_out.get(row.block_id, []))
             mission_days = mission_h / 24
             if row.days_to_full is not None and downlinked:
                 sev = "error" if row.days_to_full < mission_days else "warn"
@@ -1683,10 +1786,10 @@ def compute(project: Project) -> DataResult:
             row.dl_info_rate = downlink_info_rate(p)
             row.contact_s = contact_seconds_per_day(project, row.block_id)
             row.day_capacity = row.dl_capacity * row.contact_s / 8
-            from_storage = sum(link_rate.get(l["id"], 0.0) for l in _data_links(project)
-                               if l["dependent"] == row.block_id
-                               and project.blocks[l["provider"]].get("data_role", "none") == "storage")
-            row.dl_playback, row.dl_live = from_storage, row.rate_in - from_storage
+            # played back from storage, directly or through processors and relays: what the live data alone
+            # doesn't account for
+            live = res[row.block_id].get("live_in", row.rate_in)
+            row.dl_playback, row.dl_live = max(row.rate_in - live, 0.0), min(live, row.rate_in)
             # playback takes whatever live data leaves, so only live data can overload it
             row.util = row.dl_live / row.dl_capacity if row.dl_capacity > 0 else None
             flag(row, row.util, f"{b.name} live data ({row.dl_live / 1e6:.4g} of {row.dl_capacity / 1e6:.4g} "
