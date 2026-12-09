@@ -14,7 +14,8 @@ from ..reliability import ReliabilityResult, compute
 
 def field_spec(f: FieldSpec) -> dict:
     return {"key": f.key, "label": f.label, "type": f.type, "default": f.default, "unit": f.unit, "scale": f.scale,
-            "lo": f.lo, "hi": f.hi, "decimals": f.decimals, "choices": list(f.choices), "tip": f.tip}
+            "lo": f.lo, "hi": f.hi, "decimals": f.decimals, "choices": list(f.choices), "tip": f.tip,
+            "units": [list(u) for u in f.units]}
 
 
 def schema() -> dict:

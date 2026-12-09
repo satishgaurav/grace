@@ -94,6 +94,8 @@ export interface FieldSpec {
   decimals: number;
   choices: string[];
   tip: string;
+  /** other display units: [label, scale] (display = stored / scale); the choice is kept as "<key>__unit" */
+  units?: [string, number][];
 }
 
 export interface Schema {

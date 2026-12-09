@@ -36,6 +36,18 @@ MBIT = 1024.0**2
 GBIT = 1024.0**3
 GBYTE = 1024.0**3
 
+# display units a value can be entered in: (label, scale) with display value = stored / scale
+BIT_RATE_UNITS = tuple((u, f) for u, f in (("bit/s", 1), ("kbit/s", 1e3), ("Mbit/s", 1e6), ("Gbit/s", 1e9),
+                                            ("Tbit/s", 1e12), ("B/s", 8), ("kB/s", 8e3), ("MB/s", 8e6),
+                                            ("GB/s", 8e9), ("TB/s", 8e12)))  # stored in bit/s
+BYTE_RATE_UNITS = tuple((u, f / 8) for u, f in BIT_RATE_UNITS)  # stored in B/s
+SAMPLE_RATE_UNITS = (("S/s", 1), ("kS/s", 1e3), ("MS/s", 1e6), ("GS/s", 1e9))
+BYTE_SIZE_UNITS = (("kB", 1024.0), ("MB", 1024.0**2), ("GB", 1024.0**3), ("TB", 1024.0**4),
+                   ("Mbit", 1024.0**2 / 8), ("Gbit", 1024.0**3 / 8), ("Tbit", 1024.0**4 / 8))  # stored in bytes
+BIT_SIZE_UNITS = (("kbit", 1024.0), ("Mbit", 1024.0**2), ("Gbit", 1024.0**3), ("Tbit", 1024.0**4),
+                  ("kB", 8 * 1024.0), ("MB", 8 * 1024.0**2), ("GB", 8 * 1024.0**3))  # stored in bits
+FREQ_UNITS = (("Hz", 1), ("kHz", 1e3), ("MHz", 1e6), ("GHz", 1e9))
+
 G = 9.81  # m/s^2
 R_EARTH = 6378100.0  # m
 
@@ -55,8 +67,10 @@ LINK_STANDARDS: dict[str, tuple[float, int, float, str]] = {
     "SPI": (50.0, 1, 0.95, "clock rate x data lines (1, 2 Dual, 4 Quad); small command overhead"),
     "I2C": (0.4, 1, 0.8, "Fast mode 400 kbit/s; 9 clocks per byte plus addressing"),
     "MIL-STD-1553B": (1.0, 1, 0.5, "20-bit words for 16 data bits, command/status words and gaps"),
-    "Ethernet 100M": (100.0, 1, 0.95, "UDP payload share of large frames"),
-    "Ethernet 1G": (1000.0, 1, 0.95, "UDP payload share of large frames"),
+    "Ethernet 10M (T1S)": (10.0, 1, 0.957, "10BASE-T1S single pair; efficiency from protocol and MTU"),
+    "Ethernet 100M": (100.0, 1, 0.957, "efficiency from protocol and MTU"),
+    "Ethernet 1G": (1000.0, 1, 0.957, "efficiency from protocol and MTU"),
+    "Ethernet 2.5G": (2500.0, 1, 0.957, "2.5GBASE (SGMII+ / 2500BASE-X); efficiency from protocol and MTU"),
     "LVDS (raw)": (1000.0, 1, 1.0, "source-synchronous LVDS, no line code"),
     "SERDES 8b/10b": (2000.0, 1, 0.8, "e.g. a sensor's 1 GHz DDR outputs: 2 Gbit/s per lane, 8 data bits per 10"),
     "SERDES 64b/66b": (10312.5, 1, 0.97, "e.g. Aurora 64b/66b"),
@@ -70,7 +84,9 @@ LINK_STANDARDS: dict[str, tuple[float, int, float, str]] = {
     "WizardLink / TLK2711": (2500.0, 1, 0.8, "space-grade 8b/10b SERDES (TLK2711-SP)"),
     "USB 2.0": (480.0, 1, 0.7, "high speed, bulk transfers"),
     "USB 3.x": (5000.0, 1, 0.75, "SuperSpeed: 8b/10b and protocol overhead"),
-    "Ethernet 10G": (10312.5, 1, 0.92, "64b/66b, UDP payload of large frames"),
+    "Ethernet 10G": (10000.0, 1, 0.957, "MAC rate (64b/66b line coding below it); efficiency from protocol and MTU"),
+    "Ethernet 25G": (25000.0, 1, 0.957, "MAC rate; efficiency from protocol and MTU"),
+    "Ethernet 100G": (100000.0, 1, 0.957, "MAC rate over 4 x 25G lanes; efficiency from protocol and MTU"),
     "Parallel bus": (100.0, 8, 1.0, "lane rate = transfers/s per line, lanes = data lines"),
     "Memory / NAND bus": (0.0, 1, 1.0, "the FPGA's own DDR or NAND interface: its bandwidth is checked on the "
                                        "memory or storage block, not on the link"),
@@ -205,8 +221,10 @@ LINK_PINS: dict[str, tuple[int, int, int, str]] = {
     "SPI": (1, 2, 0, "SCLK, CS + data lines (2 for standard SPI: MOSI, MISO)"),
     "I2C": (0, 2, 0, "SCL, SDA"),
     "MIL-STD-1553B": (0, 4, 0, "TX/RX and inhibit to the bus transceiver"),
+    "Ethernet 10M (T1S)": (0, 4, 0, "MII-lite / SPI to a 10BASE-T1S PHY"),
     "Ethernet 100M": (0, 8, 0, "RMII to a PHY"),
-    "Ethernet 1G": (0, 12, 0, "RGMII to a PHY"),
+    "Ethernet 1G": (0, 12, 0, "RGMII to a PHY (or 1 transceiver for SGMII)"),
+    "Ethernet 2.5G": (0, 0, 1, "one transceiver (SGMII+ / 2500BASE-X)"),
     "LVDS (raw)": (2, 2, 0, "a pair per lane + a clock pair"),
     "SERDES 8b/10b": (0, 0, 1, "one transceiver (Rx or Tx) per lane"),
     "SERDES 64b/66b": (0, 0, 1, "one transceiver per lane"),
@@ -220,6 +238,8 @@ LINK_PINS: dict[str, tuple[int, int, int, str]] = {
     "USB 2.0": (0, 12, 0, "ULPI to a PHY"),
     "USB 3.x": (0, 0, 1, "one transceiver (Tx + Rx pair)"),
     "Ethernet 10G": (0, 0, 1, "one transceiver (XFI/SFI)"),
+    "Ethernet 25G": (0, 0, 1, "one transceiver (25GBASE-R)"),
+    "Ethernet 100G": (0, 0, 4, "four transceivers (CAUI-4)"),
     "Parallel bus": (1, 2, 0, "a pin per data line + clock and valid"),
     "Custom": (1, 0, 0, "a pin per lane"),
 }
@@ -258,13 +278,15 @@ CHANNEL_FIELDS = [
     FieldSpec("fps", "Frame rate", "float", 1.0, "frames/s", 1.0, 0, 1e7, 3, tip="frame only."),
     FieldSpec("adc_ch", "Channels", "int", 1, "", 1.0, 1, 1e6, 0,
               tip="samples only: channels sampled together (I and Q count as 2)."),
-    FieldSpec("sps", "Sample rate", "float", 1e6, "MS/s", 1e6, 0, 1e13, 4, tip="samples only: per channel."),
+    FieldSpec("sps", "Sample rate", "float", 1e6, "MS/s", 1e6, 0, 1e13, 4, tip="samples only: per channel.",
+              units=SAMPLE_RATE_UNITS),
     FieldSpec("bits", "Bits per pixel / sample", "int", 12, "bit", 1.0, 1, 64, 0,
               tip="As stored or sent (e.g. a 14-bit ADC sent in 16-bit words: 16)."),
     FieldSpec("line_div", "Line rate ÷", "float", 1.0, "", 1.0, 1e-6, 1e6, 3,
               tip="This channel reads out at the line rate divided by this (e.g. 2 for a multispectral "
                   "channel with twice the pixel size)."),
-    FieldSpec("rate", "Fixed rate", "float", 1e6, "Mbit/s", 1e6, 0, 1e15, 4, tip="fixed only."),
+    FieldSpec("rate", "Fixed rate", "float", 1e6, "Mbit/s", 1e6, 0, 1e15, 4, tip="fixed only.",
+              units=BIT_RATE_UNITS),
     FieldSpec("overhead", "Packet overhead", "float", 0.0, "%", 0.01, 0, 10, 2,
               tip="Headers, framing, auxiliary data added to the raw data (e.g. CCSDS space packets, line "
                   "headers, timestamps)."),
@@ -281,16 +303,21 @@ PROCESSOR_FIELDS = [
               tip="Added after compression: packetisation (CCSDS space packets / transfer frames), file system, "
                   "ECC or encryption."),
     FieldSpec("comp_rate", "Compressor throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e13, 1,
-              tip="0 = no limit. Cores needed = input / this, rounded up."),
+              tip="0 = no limit. Cores needed = input / this, rounded up.",
+              units=BYTE_RATE_UNITS),
     FieldSpec("comp_ram", "RAM per compressor core", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
-              tip="Internal RAM each core uses (e.g. 8 x 36 kbit BRAM = 288 kbit); added to the buffers."),
+              tip="Internal RAM each core uses (e.g. 8 x 36 kbit BRAM = 288 kbit); added to the buffers.",
+              units=BIT_SIZE_UNITS),
     FieldSpec("ram_int", "Internal RAM", "float", 0.0, "Mbit", MBIT, 0, 1e15, 3,
-              tip="Block RAM + UltraRAM / LSRAM available for buffers (0 = no check). 1 Mbit = 1024^2 bit."),
+              tip="Block RAM + UltraRAM / LSRAM available for buffers (0 = no check). 1 Mbit = 1024^2 bit.",
+              units=BIT_SIZE_UNITS),
     FieldSpec("ram_block", "RAM block size", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
               tip="Each buffer is rounded up to whole blocks (UltraRAM 288, BRAM 36, PolarFire LSRAM 20). "
-                  "0 = no rounding."),
+                  "0 = no rounding.",
+              units=BIT_SIZE_UNITS),
     FieldSpec("proc_clock", "Processing clock", "float", 0.0, "MHz", 1e6, 0, 1e11, 1,
-              tip="Clock of the pixel datapath (0 = no check). Throughput = clock x datapath width."),
+              tip="Clock of the pixel datapath (0 = no check). Throughput = clock x datapath width.",
+              units=FREQ_UNITS),
     FieldSpec("proc_width", "Datapath width", "int", 0, "bit/clock", 1.0, 0, 1e6, 0,
               tip="Bits handled per clock across all parallel datapaths (e.g. 10 pixels x 12 bit = 120)."),
     FieldSpec("xcvr_avail", "Transceivers available", "int", 0, "", 1.0, 0, 1e4, 0,
@@ -331,7 +358,8 @@ MEMORY_FIELDS = [
               tip="2 = every byte written and read back over one bus (DDR). 1 = separate read and write ports "
                   "(QDR)."),
     FieldSpec("mem_size", "Capacity (all devices)", "float", 8.0 * GBIT, "Gbit", GBIT, 0, 1e18, 3,
-              tip="Checked against the external buffers sent to it. 1 Gbit = 1024^3 bit."),
+              tip="Checked against the external buffers sent to it. 1 Gbit = 1024^3 bit.",
+              units=BIT_SIZE_UNITS),
 ]
 
 STORAGE_FIELDS = [
@@ -339,12 +367,15 @@ STORAGE_FIELDS = [
               tip="NAND: the write speed is worked out from the interface and page timing below. eMMC/SSD/other: "
                   "enter the sustained write speed. Number of devices = the block's Quantity."),
     FieldSpec("sto_size", "Capacity per device", "float", 189 * GBYTE, "GB", GBYTE, 0, 1e18, 2,
-              tip="Usable capacity in the mode used (e.g. SLC = TLC / 3). 1 GB = 1024^3 B."),
+              tip="Usable capacity in the mode used (e.g. SLC = TLC / 3). 1 GB = 1024^3 B.",
+              units=BYTE_SIZE_UNITS),
     FieldSpec("sto_write", "Write speed per device", "float", 200e6, "MB/s", 1e6, 0, 1e13, 1,
-              tip="Sustained write speed (eMMC, SSD, other). For NAND it is worked out from the timing below."),
+              tip="Sustained write speed (eMMC, SSD, other). For NAND it is worked out from the timing below.",
+              units=BYTE_RATE_UNITS),
     FieldSpec("sto_read", "Read speed per device", "float", 0.0, "MB/s", 1e6, 0, 1e13, 1,
               tip="Sustained read speed for playback to a downlink. 0: NAND - its interface rate; others - "
-                  "reads not counted."),
+                  "reads not counted.",
+              units=BYTE_RATE_UNITS),
     FieldSpec("sto_endurance", "Endurance (P/E cycles)", "float", 0.0, "cycles", 1.0, 0, 1e9, 0,
               tip="Program/erase cycles (SLC ~ 50k-100k, MLC ~ 3k-10k, TLC ~ 1k-3k). 0 = no check."),
     FieldSpec("nand_if", "NAND interface", "choice", "NV-DDR3", choices=tuple(NAND_INTERFACES)),
@@ -367,7 +398,8 @@ STORAGE_FIELDS = [
 
 DOWNLINK_FIELDS = [
     FieldSpec("dl_rate", "Information rate", "float", 100e6, "Mbit/s", 1e6, 0, 1e13, 3,
-              tip="User data rate after channel coding (e.g. X-band 150 Mbit/s, S-band 2 Mbit/s)."),
+              tip="User data rate after channel coding (e.g. X-band 150 Mbit/s, S-band 2 Mbit/s).",
+              units=BIT_RATE_UNITS),
     FieldSpec("dl_eff", "Efficiency", "float", 0.95, "", 1.0, 0.01, 1.0, 3,
               tip="Share left for data: transfer frame headers, idle frames, retransmissions."),
 ]
@@ -376,11 +408,17 @@ LINK_FIELDS = [
     FieldSpec("standard", "Standard", "choice", "SpaceWire", choices=tuple(LINK_STANDARDS),
               tip="Picking one fills in its typical lane rate and efficiency."),
     FieldSpec("lane_rate", "Lane rate", "float", 200e6, "Mbit/s", 1e6, 0, 1e15, 4,
-              tip="Line rate of one lane (SPI: the clock rate; UART: the baud rate)."),
+              tip="Line rate of one lane (SPI: the clock rate; UART: the baud rate).",
+              units=BIT_RATE_UNITS),
     FieldSpec("lanes", "Lanes", "int", 1, "", 1.0, 1, 1024, 0,
               tip="Lanes / data lines used in parallel (SPI Quad = 4, a sensor's 20 outputs = 20)."),
     FieldSpec("efficiency", "Efficiency", "float", 0.75, "", 1.0, 0.01, 1.0, 3,
               tip="Payload share of the line rate: line coding (8b/10b = 0.8), framing, protocol overhead."),
+    FieldSpec("eth_proto", "Protocol", "choice", "UDP/IPv4", choices=("UDP/IPv4", "TCP/IPv4", "raw Ethernet"),
+              tip="Ethernet only: headers inside each frame - UDP + IPv4 28 bytes, TCP + IPv4 40 (ACKs not "
+                  "counted), raw 0."),
+    FieldSpec("eth_mtu", "MTU", "int", 1500, "B", 1.0, 64, 65535, 0,
+              tip="Ethernet only: bytes per frame payload (1500 standard, 9000 jumbo frames)."),
     FieldSpec("payload", "Carries", "choice", "auto", choices=("auto", "processed", "raw"),
               tip="processed: the provider's output (after compression). raw: what it receives, uncompressed "
                   "(e.g. pixels buffered in DDR). auto: raw into a memory, processed otherwise."),
@@ -760,6 +798,19 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
 
 
 BLOCK_CHECKED = "Memory / NAND bus"
+ETH_FRAME_OVERHEAD = 38  # bytes on the wire per frame: preamble + SFD 8, header 14, FCS 4, inter-frame gap 12
+ETH_PROTO_HEADERS = {"UDP/IPv4": 28, "TCP/IPv4": 40, "raw Ethernet": 0}
+
+
+def is_ethernet(link: dict) -> bool:
+    return str(link.get("standard", "")).startswith("Ethernet")
+
+
+def ethernet_efficiency(link: dict) -> float:
+    """Payload share of an Ethernet link's MAC rate: (MTU - protocol headers) / (MTU + 38 bytes per frame)."""
+    mtu = max(_f(link, "eth_mtu"), 64.0)
+    hdr = ETH_PROTO_HEADERS.get(str(link.get("eth_proto", "UDP/IPv4")), 28)
+    return max(mtu - hdr, 0.0) / (mtu + ETH_FRAME_OVERHEAD)
 
 
 def _link_capacity(link: dict) -> float:
@@ -769,8 +820,8 @@ def _link_capacity(link: dict) -> float:
     lane = _f(link, "lane_rate", d["lane_rate"])
     if lane <= 0:
         lane = d["lane_rate"]
-    return lane * max(int(_f(link, "lanes", d["lanes"])), 1) * min(max(_f(link, "efficiency", d["efficiency"]),
-                                                                     0.0), 1.0)
+    eff = ethernet_efficiency(link) if is_ethernet(link) else _f(link, "efficiency", d["efficiency"])
+    return lane * max(int(_f(link, "lanes", d["lanes"])), 1) * min(max(eff, 0.0), 1.0)
 
 
 def link_pins(link: dict, other) -> tuple[int, int, str]:

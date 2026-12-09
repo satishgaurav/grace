@@ -350,7 +350,9 @@ during ground contacts).
     contacts) it takes live data first and plays back the storage feeding it with the capacity left; contact
     time per day comes from the mission profile.
 * **Data links**: draw a signal link (bottom ◆ to top ◆) and tick *Data link*. Pick the interface -
-  SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet 100M / 1G / 10G,
+  SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet 10M (T1S) / 100M /
+  1G / 2.5G / 10G / 25G / 100G (efficiency worked out from the protocol - UDP, TCP or raw - and the MTU, 1500
+  or 9000 jumbo: (MTU − headers) / (MTU + 38 bytes of preamble, header, FCS and gap)),
   LVDS, Camera Link, CoaXPress, JESD204B / C, MIPI CSI-2, WizardLink / TLK2711, USB 2.0 / 3.x, SERDES 8b/10b
   or 64b/66b, PCIe, a parallel bus, *Memory / NAND bus* (checked on the memory/storage block) or Custom -
   and its lane rate, lanes and efficiency (line code, framing, protocol) are filled in; edit them to suit.
@@ -383,8 +385,11 @@ during ground contacts).
   capacity). The *Data* tab lists links and blocks and sets the margin (warn above 80 % busy by default) and
   the *Longest run* the storage must hold. Rates are for the active system state - a block that isn't On makes
   and passes no data - and mission averages / storage wear use the mission profile (Reliability tab).
-* Units: rates are decimal (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary
-  (1 Mbit = 1024² bit, 1 GB = 1024³ B), as FPGA, DRAM and NAND datasheets quote them.
+* Units: each rate, size, sample rate and clock can be entered in the unit you have it in - bit/s, kbit/s,
+  Mbit/s, Gbit/s, Tbit/s or B/s ... TB/s; kbit ... Tbit or kB ... TB; S/s ... GS/s; Hz ... GHz - picked beside
+  the value (the project keeps the value in base units, and remembers the unit chosen). Rates are decimal
+  (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary (1 Mbit = 1024² bit, 1 GB = 1024³ B), as
+  FPGA, DRAM and NAND datasheets quote them.
 
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a

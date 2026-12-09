@@ -305,3 +305,22 @@ def test_smallsat_example_is_a_clean_design():
     assert r["Camera"].rate_out == pytest.approx(4096 * 3072 * 12 * 2 * 1.02)
     assert r["SDR"].rate_out == pytest.approx(2 * 20e6 * 16 * 1.03)
     assert r["eMMC"].days_to_full is None and r["eMMC"].day_out > r["eMMC"].day_in
+
+
+def test_ethernet_efficiency_from_protocol_and_mtu():
+    from powertree.datarate import ethernet_efficiency
+    assert ethernet_efficiency({"eth_proto": "UDP/IPv4", "eth_mtu": 1500}) == pytest.approx(1472 / 1538)
+    assert ethernet_efficiency({"eth_proto": "TCP/IPv4", "eth_mtu": 1500}) == pytest.approx(1460 / 1538)
+    assert ethernet_efficiency({"eth_proto": "UDP/IPv4", "eth_mtu": 9000}) == pytest.approx(8972 / 9038)
+    p = _project(("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 900e6}]}),
+                 ("R", {}), links=[("S", "R", {"standard": "Ethernet 1G", "eth_mtu": 9000})])
+    l = compute(p).links[0]
+    assert l.capacity == pytest.approx(1e9 * 8972 / 9038) and l.util == pytest.approx(0.9 / (8972 / 9038))
+
+
+def test_rate_fields_offer_other_units():
+    from powertree.datarate import BIT_RATE_UNITS, BYTE_RATE_UNITS, LINK_FIELDS, STORAGE_FIELDS
+    lane = next(f for f in LINK_FIELDS if f.key == "lane_rate")
+    assert dict(lane.units)["Gbit/s"] == 1e9 and dict(lane.units)["MB/s"] == 8e6 and lane.units == BIT_RATE_UNITS
+    write = next(f for f in STORAGE_FIELDS if f.key == "sto_write")
+    assert dict(write.units)["MB/s"] == 1e6 and dict(write.units)["Gbit/s"] == 1e9 / 8 and write.units == BYTE_RATE_UNITS

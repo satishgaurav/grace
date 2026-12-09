@@ -317,12 +317,17 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
       {l.data && (
         <>
           <FieldRows
-            specs={schema.link_fields.filter(
+            specs={schema.link_fields.filter((f) => {
+              const std = text(values.standard);
               // a memory / NAND bus is checked on the block it feeds: its lane figures don't apply
-              (f) =>
-                values.standard !== "Memory / NAND bus" ||
-                !["lane_rate", "lanes", "efficiency"].includes(f.key),
-            )}
+              if (std === "Memory / NAND bus")
+                return !["lane_rate", "lanes", "efficiency", "eth_proto", "eth_mtu"].includes(
+                  f.key,
+                );
+              // Ethernet works its efficiency out from the protocol and MTU
+              if (std.startsWith("Ethernet")) return f.key !== "efficiency";
+              return !f.key.startsWith("eth_");
+            })}
             values={values}
             onChange={(k, val) =>
               set(k === "standard" ? { standard: String(val), ...std(String(val)) } : { [k]: val })

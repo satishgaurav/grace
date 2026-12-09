@@ -472,11 +472,27 @@ def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project
         return items
     lane, lanes = dr._f(link, "lane_rate"), max(int(dr._f(link, "lanes")), 1)
     eff = dr._f(link, "efficiency")
+    if dr.is_ethernet(link):
+        mtu, proto = dr._f(link, "eth_mtu"), str(link.get("eth_proto", "UDP/IPv4"))
+        hdr = dr.ETH_PROTO_HEADERS.get(proto, 28)
+        eff = dr.ethernet_efficiency(link)
+        items += [
+            _head("Ethernet framing"),
+            _row("MTU", mtu, "bytes", note="1500 standard, 9000 jumbo"),
+            _row("Protocol headers", hdr, "bytes", proto, note="UDP + IPv4 28, TCP + IPv4 40 (ACKs not counted)"),
+            _row("Payload per frame", mtu - hdr, "bytes", "MTU − headers"),
+            _row("On the wire per frame", mtu + dr.ETH_FRAME_OVERHEAD, "bytes",
+                 "MTU + 38 (preamble 8, header 14, FCS 4, gap 12)"),
+            _row("Frames per second", lane * lanes / 8 / (mtu + dr.ETH_FRAME_OVERHEAD), "frames/s",
+                 "MAC rate / bytes per frame"),
+            _head("Capacity"),
+        ]
     items += [
-        _row("Lane rate", lane / 1e6, "Mbit/s", note="line rate of one lane (SPI: clock; UART: baud)"),
+        _row("Lane rate", lane / 1e6, "Mbit/s", note="line rate of one lane (SPI: clock; UART: baud; Ethernet: MAC)"),
         _row("Lanes", lanes, ""),
         _row("Line rate", lane * lanes / 1e6, "Mbit/s", "lane rate x lanes"),
-        _row("Efficiency", eff * 100, "%", note="line code (8b/10b = 80 %), framing, protocol"),
+        _row("Efficiency", eff * 100, "%", "payload per frame / on the wire" if dr.is_ethernet(link) else "",
+             note="" if dr.is_ethernet(link) else "line code (8b/10b = 80 %), framing, protocol"),
         _row("Usable capacity", l.capacity / 1e6, "Mbit/s", "line rate x efficiency"),
         _row("", l.capacity / 8e6, "MB/s"),
     ]

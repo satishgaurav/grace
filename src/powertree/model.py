@@ -42,6 +42,9 @@ class FieldSpec:
     decimals: int = 3
     choices: tuple = ()
     tip: str = ""
+    # other display units the UI offers: ((label, scale), ...); the value is always stored in base units, and
+    # the chosen unit is remembered beside it as "<key>__unit"
+    units: tuple = ()
 
 
 COMPONENT_FIELDS = [
