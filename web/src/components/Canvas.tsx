@@ -4,6 +4,7 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
+  MarkerType,
   ViewportPortal,
   useReactFlow,
   type Connection as FlowConnection,
@@ -34,6 +35,7 @@ import {
   updateLink,
 } from "../project";
 import { useCompact, useMedia, useMedium } from "../hooks";
+import { linkPorts, sourceHandle, targetHandle, type Rect } from "../linkPorts";
 import { edgeId, useStore, useView } from "../store";
 import type {
   Analysis,
@@ -285,6 +287,17 @@ export function Canvas({
       ];
     });
   }, [project, measured, dragPos, barSize]);
+  // each link's own connection points, on the sides of its blocks that face each other
+  const ports = useMemo(() => {
+    const rects = new Map<string, Rect>(
+      project.blocks.map((b) => {
+        const at = dragPos[b.id] ?? { x: b.x, y: b.y };
+        const size = measured[b.id] ?? { width: 224, height: 120 };
+        return [b.id, { ...at, ...size }];
+      }),
+    );
+    return linkPorts(linksOf(project), rects);
+  }, [project, dragPos, measured]);
   const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(() => {
     const dataRows = new Map((dataResult?.blocks ?? []).map((r) => [r.block_id, r]));
     const onPath = new Set(
@@ -308,6 +321,7 @@ export function Canvas({
             result: analysis?.blocks[b.id],
             showMpn,
             ambient,
+            ports: ports.get(b.id),
             data:
               dataMode && inData
                 ? { row: dataRows.get(b.id) ?? null, margin: dataResult?.max_util ?? 0.8 }
@@ -351,6 +365,7 @@ export function Canvas({
     edit,
     dataMode,
     dataResult,
+    ports,
   ]);
   // wires drawn through a junction stand for these connections (click selects one, Delete removes them all)
   const busWires = useMemo(() => {
@@ -446,9 +461,9 @@ export function Canvas({
         id: linkEdgeId(l),
         type: "smoothstep", // right-angled: distinct from the curved power wires, and routed around the ends
         source: l.provider,
-        sourceHandle: "sig-out",
+        sourceHandle: sourceHandle(l),
         target: l.dependent,
-        targetHandle: "sig-in",
+        targetHandle: targetHandle(l),
         selected: selectedEdge === linkEdgeId(l),
       };
       if (!l.data)
@@ -459,9 +474,16 @@ export function Canvas({
           labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
           style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
         };
-      // a data link: solid sky blue, with the rate it carries and how busy the interface is
+      // a data link: solid sky blue with an arrow the way the data goes, the rate it carries and how busy the
+      // interface is; grey and dashed to a block outside the data budget
       const r = rates.get(l.id);
-      const color = r?.severity === "error" ? "red" : r?.severity === "warn" ? "amber" : "sky";
+      const color = !r
+        ? "slate"
+        : r.severity === "error"
+          ? "red"
+          : r.severity === "warn"
+            ? "amber"
+            : "sky";
       const label = [
         l.label,
         r && bitRate(r.rate),
@@ -474,7 +496,17 @@ export function Canvas({
         label: label || undefined,
         labelStyle: { fontSize: 10, fill: `var(--color-${color}-700)` },
         labelBgStyle: { fill: `var(--color-${color}-50)`, fillOpacity: 0.9 },
-        style: { strokeWidth: 2, stroke: `var(--color-${color}-500)` },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 14,
+          height: 14,
+          color: `var(--color-${color}-500)`,
+        },
+        style: {
+          strokeWidth: 2,
+          stroke: `var(--color-${color}-500)`,
+          ...(r ? {} : { strokeDasharray: "4 3" }),
+        },
       };
     });
   }, [project, selectedEdge, dataLinks]);

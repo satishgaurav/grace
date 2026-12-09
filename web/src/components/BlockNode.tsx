@@ -1,6 +1,8 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
-import { memo } from "react";
+import { useUpdateNodeInternals } from "@xyflow/react";
+import { memo, useEffect } from "react";
+import type { LinkPort } from "../linkPorts";
 import { bitRate, bits, byteRate, bytes, duration, num, text } from "../format";
 import { BLOCK_HEADER, BLOCK_ROW, inLabel, nIn, nOut, outLabel } from "../project";
 import type { Block, BlockResult, DataBlockResult } from "../types";
@@ -10,6 +12,8 @@ export type BlockNodeData = {
   result?: BlockResult;
   showMpn: boolean;
   ambient: number;
+  /** a connection point per signal / data link (see linkPorts) */
+  ports?: LinkPort[];
   /** Data view: this block's data budget (null until the first results); undefined = normal view */
   data?: { row: DataBlockResult | null; margin: number };
 };
@@ -93,6 +97,12 @@ function DataBody({
   row: DataBlockResult | null;
   margin: number;
 }) {
+  if (b.params.data_budget === false)
+    return (
+      <div className="px-2 py-1 text-slate-500">
+        Outside the data budget - drawn, not counted (tick <i>In the data budget</i> to count it)
+      </div>
+    );
   if (!d) return <div className="px-2 py-1 text-slate-400">no data role results yet</div>;
   const p = b.params;
   return (
@@ -108,13 +118,25 @@ function DataBody({
       )}
       {d.role === "processor" && (
         <>
-          <Line k="In → out" v={`${byteRate(d.rate_in / 8)} → ${byteRate(d.rate_out / 8)}`} />
-          {Number(p.compression ?? 1) > 1 && (
-            <Line
-              k="Compression"
-              v={`${num(Number(p.compression))}:1${d.comp_cores ? ` · ${d.comp_cores} cores` : ""}`}
-            />
-          )}
+          <Line k="In" v={byteRate(d.raw_out / 8)} />
+          {/* the pipeline inside: each stage and what is left after it */}
+          {d.stages.map((st, i) => (
+            <div key={i} className="flex justify-between gap-2 border-l-2 border-violet-300 pl-1.5">
+              <span className="truncate text-slate-600">
+                ↓ {st.name}{" "}
+                <span className="text-slate-400">
+                  {st.kind === "reduce"
+                    ? `÷${num(st.ratio)}`
+                    : `${st.kind === "discard" ? "−" : "+"}${num(st.pct * 100)} %`}
+                  {st.cores ? ` · ${st.cores} cores` : ""}
+                </span>
+              </span>
+              <span className="shrink-0 text-slate-800 tabular-nums">
+                {byteRate(st.rate_out / 8)}
+              </span>
+            </div>
+          ))}
+          <Line k="Out" v={byteRate(d.rate_out / 8)} />
           <Use
             label="Internal RAM"
             value={`${bits(d.ram_int_need)} / ${d.ram_int ? bits(d.ram_int) : "?"}`}
@@ -131,6 +153,20 @@ function DataBody({
             />
           )}
           {d.ram_ext_need > 0 && <Line k="External buffers" v={bits(d.ram_ext_need)} />}
+          {d.controllers.length > 0 && (
+            <div className="flex flex-wrap gap-0.5 pt-0.5">
+              {d.controllers.map((c, i) => (
+                <span
+                  key={i}
+                  className="rounded bg-violet-50 px-1 text-[10px] text-violet-800"
+                  title={`${c.what} for ${c.to}${c.detail ? ` - ${c.detail}` : ""}`}
+                >
+                  {c.what.replace(" controller", " ctrl")}
+                  {c.count > 1 ? ` ×${c.count}` : ""}
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
       {d.role === "memory" && (
@@ -185,6 +221,10 @@ function DataBody({
       {d.role === "downlink" && (
         <>
           <Line k="Usable" v={bitRate(d.dl_capacity)} />
+          <Line
+            k="Contacts"
+            v={`${num(d.contact_s / 60)} min/day · ${bytes(d.day_capacity)}/day`}
+          />
           <Use label="Live" value={bitRate(d.dl_live)} u={d.util} margin={margin} />
           <Line k="Playback" v={bitRate(d.dl_playback)} />
         </>
@@ -206,7 +246,36 @@ const ROLE_STYLE: Record<string, string> = {
   none: "bg-slate-200",
 };
 
-function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
+const SIDE = {
+  top: Position.Top,
+  right: Position.Right,
+  bottom: Position.Bottom,
+  left: Position.Left,
+};
+
+/** The links' own connection points: drawn as nothing, only there for the lines to end at. */
+function LinkHandles({ id, ports }: { id: string; ports?: LinkPort[] }) {
+  const update = useUpdateNodeInternals();
+  const key = (ports ?? []).map((p) => `${p.id}${p.side}${p.at}`).join();
+  useEffect(() => update(id), [id, key, update]);
+  return (ports ?? []).map((p) => (
+    <Handle
+      key={p.id}
+      id={p.id}
+      type={p.type}
+      position={SIDE[p.side]}
+      isConnectable={false}
+      className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent"
+      style={
+        p.side === "top" || p.side === "bottom"
+          ? { left: `${p.at * 100}%` }
+          : { top: `${p.at * 100}%` }
+      }
+    />
+  ));
+}
+
+function BlockNodeView({ id, data, selected }: NodeProps<BlockNodeType>) {
   const { block: b, result: r, showMpn, ambient } = data;
   if (data.data) {
     const d = data.data.row;
@@ -271,6 +340,7 @@ function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
           title="Sends data: drag to the block that receives it"
           className="!h-2.5 !w-2.5 !rotate-45 !rounded-none !border-sky-600 !bg-sky-100"
         />
+        <LinkHandles id={id} ports={data.ports} />
         <DataBody b={b} row={d} margin={data.data.margin} />
       </div>
     );
@@ -372,6 +442,7 @@ function BlockNodeView({ data, selected }: NodeProps<BlockNodeType>) {
         title="Provides a signal (clock, reference, enable...): drag to the block that needs it"
         className="!h-2 !w-2 !rotate-45 !rounded-none !border-violet-600 !bg-violet-100"
       />
+      <LinkHandles id={id} ports={data.ports} />
       <div className="space-y-0.5 border-t border-slate-200 px-2 py-1 text-slate-700">
         {r ? (
           b.kind === "source" ? (

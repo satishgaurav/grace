@@ -26,6 +26,8 @@ const block = (over: Partial<DataBlockResult>): DataBlockResult => ({
   ram_blocks: 0,
   ram_ext_need: 0,
   comp_cores: 0,
+  stages: [],
+  controllers: [],
   proc_capacity: 0,
   proc_util: null,
   xcvr_need: 0,
@@ -59,6 +61,9 @@ const block = (over: Partial<DataBlockResult>): DataBlockResult => ({
   dl_capacity: 0,
   dl_live: 0,
   dl_playback: 0,
+  dl_info_rate: 0,
+  contact_s: 0,
+  day_capacity: 0,
   util: 0.83,
   util_eol: 2.55,
   severity: "warn",
@@ -94,6 +99,7 @@ const result = (over: Partial<DataResult> = {}): DataResult => ({
   mission_stored: 4e15,
   day_produced: 0,
   day_downlinked: 0,
+  paths: [],
   ...over,
 });
 

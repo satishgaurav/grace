@@ -37,11 +37,13 @@ def build_example() -> Project:
 
 
 def build_data_example() -> Project:
-    """A push-broom imager's data path, after the CIS125 sizing workbook: a TDI sensor (PAN 16440 px x 4 rows,
-    MS 8220 px x 6 rows at half the line rate, 12 bit, 450 km orbit, 0.5 m GSD) over 20 x 2 Gbit/s 8b/10b lanes
-    into an FPGA (line buffers, 1.5:1 lossless compression), raw pixels buffered in a x16 DDR4-2400, three NV-DDR3
-    SLC NAND devices, and an MCU sending housekeeping over CAN. Imaging takes 2 % of a 5-year mission.
-    Placeholder power and reliability data."""
+    """A push-broom imager's payload data path, after the CIS125 sizing workbook: a TDI sensor (PAN 40 segments x
+    416 px - 5 of them dummy - x 4 rows, MS 20 x 416 px x 6 rows at half the line rate, 12 bit, 450 km orbit,
+    0.5 m GSD) over 20 x 2 Gbit/s 8b/10b lanes into an FPGA that drops the dummy pixels, buffers the pixels in a
+    x16 DDR4-2400 and compresses 1.5:1 into three NV-DDR3 SLC NAND devices, played back over a Ka-band downlink
+    (600 Msym/s 16APSK 3/4, 16 passes x 12 min a day). Imaging takes 2 % of a 5-year mission. The OBC on its
+    Ethernet link is drawn but left out of the budget (a payload-only study). Placeholder power and reliability
+    data."""
     from .datarate import BLOCK_CHECKED, GBYTE, KBIT, fpga_defaults, link_defaults
     lib = by_key(load_library())
     p = Project()
@@ -68,12 +70,17 @@ def build_data_example() -> Project:
     sensor.params.update({
         "mpn": "CIS125", "state": "idle", "line_rate_mode": "orbit", "orbit_alt": 450e3, "gsd": 0.5,
         "data_channels": [
-            {"name": "PAN", "type": "image", "pixels": 16440, "rows": 4, "bits": 12, "line_div": 1.0},
-            {"name": "MS", "type": "image", "pixels": 8220, "rows": 6, "bits": 12, "line_div": 2.0}]})
+            {"name": "PAN", "type": "image", "pixels": 40 * 416, "rows": 4, "bits": 12, "line_div": 1.0},
+            {"name": "MS", "type": "image", "pixels": 20 * 416, "rows": 6, "bits": 12, "line_div": 2.0}]})
     sensor.state_overrides["IMAGING"] = "on"
     fpga.params.update({
-        "mpn": "XQKU15P", **fpga_defaults("XQKU15P"), "compression": 1.5, "comp_rate": 600e6,
-        "comp_ram": 288 * KBIT,
+        "mpn": "XQKU15P", **fpga_defaults("XQKU15P"),
+        "data_stages": [
+            # Readout_Calcs: each 416-pixel segment starts with 5 dummy pixels, not stored
+            {"name": "Drop dummy pixels", "kind": "discard", "pct": 5 / 416},
+            # the compressor IP: 600 MB/s and 8 x 36 kbit BRAM per core (FPGA_RAM sheet)
+            {"name": "Lossless compression", "kind": "reduce", "ratio": 1.5, "core_rate": 600e6,
+             "core_ram": 288 * KBIT}],
         # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
         "io_other": 1 + 14 + 6 + 6 + 11,
         "data_buffers": [
@@ -90,8 +97,17 @@ def build_data_example() -> Project:
         "mpn": "UT81NDQ512G8T", "quantity": 3, "sto_type": "NAND", "sto_size": 189 * GBYTE,
         "sto_endurance": 40000, "nand_if": "NV-DDR3", "nand_mts": 666.0, "nand_tprog": 226e-6,
         "nand_tprog_eol": 750e-6})
-    mcu.params.update({"data_role": "producer",
-                       "data_channels": [{"name": "HK", "type": "fixed", "rate": 0.05e6}]})
+    mcu.name = "OBC"
+    mcu.params.update({"data_role": "producer", "data_budget": False,
+                       "data_channels": [{"name": "TC/HK", "type": "fixed", "rate": 0.05e6}]})
+    tx = instantiate(p, lib["generic_load"], 1520, 260)
+    tx.name = "Ka-band TX"
+    tx.ports[0].update(name="VIN", vnom=12.0, typ=25.0, max=30.0, idle=2.0)
+    tx.params.update({"data_role": "downlink", "mpn": "Ka-band TX", "dl_mode": "modcod", "dl_symrate": 600e6,
+                      "dl_mod": "16APSK", "dl_code": 0.75, "dl_eff": 0.95, "dl_contacts": "passes",
+                      "dl_passes": 16, "dl_pass_min": 12,
+                      "theta_ja": 1.0})  # on a cooled baseplate
+    tx.state_overrides["IMAGING"] = "off"  # plays back between imaging runs; passes set its daily volume
 
     p.connect(src.id, 0, buck.id, 0)
     p.connect(buck.id, 0, pmic.id, 0)
@@ -104,15 +120,17 @@ def build_data_example() -> Project:
     p.connect(ldo.id, 0, nand.id, 0)
     p.connect(pmic.id, 1, nand.id, 1)
     p.connect(ldo.id, 0, mcu.id, 0)
+    p.connect(src.id, 0, tx.id, 0)
 
     def data_link(a, b, label, standard, **kw):
         link = p.add_signal_link(a.id, b.id, label)
         link.update({"data": True, **link_defaults(standard), **kw})
 
     data_link(sensor, fpga, "pixels", "SERDES 8b/10b", lanes=20)
-    data_link(fpga, ddr, "frame store", BLOCK_CHECKED, payload="raw")
+    data_link(fpga, ddr, "frame store", BLOCK_CHECKED, payload="stage:1")  # pixels without the dummies
     data_link(fpga, nand, "compressed", BLOCK_CHECKED)
-    data_link(mcu, fpga, "HK", "CAN 2.0")
+    data_link(nand, tx, "playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6)
+    data_link(mcu, fpga, "TC/HK", "Ethernet 100M")
     return p
 
 
@@ -121,7 +139,7 @@ def build_smallsat_data_example() -> Project:
     example: a frame camera (4096 x 3072, 12 bit, 2 frames/s) over Camera Link and a two-channel SDR (20 MS/s,
     14-bit samples in 16-bit words) over JESD204B into a Zynq UltraScale+ that buffers frames in LPDDR4,
     compresses 2:1 and packetises, writes to two eMMC devices, and an X-band transmitter that plays the
-    storage back during ground contacts; the OBC sends housekeeping over SpaceWire. Imaging takes 1.5 % of the
+    storage back during ground contacts (100 Msym/s QPSK 3/4); the OBC talks to the payload over Ethernet. Imaging takes 1.5 % of the
     mission, ground contacts 6 % (about 86 min a day). Placeholder power and reliability data."""
     from .datarate import BLOCK_CHECKED, GBYTE, KBIT, fpga_defaults, link_defaults, memory_defaults
     lib = by_key(load_library())
@@ -161,8 +179,10 @@ def build_smallsat_data_example() -> Project:
     for b in (cam, sdr):
         b.state_overrides["IMAGING"] = "on"
     fpga.params.update({
-        "mpn": "XQZU9EG", **fpga_defaults("XQZU9EG"), "compression": 2.0, "proc_overhead": 0.05,
-        "comp_rate": 100e6, "comp_ram": 288 * KBIT, "proc_clock": 200e6, "proc_width": 64, "io_other": 24,
+        "mpn": "XQZU9EG", **fpga_defaults("XQZU9EG"), "proc_clock": 200e6, "proc_width": 64, "io_other": 24,
+        "data_stages": [
+            {"name": "Compression", "kind": "reduce", "ratio": 2.0, "core_rate": 100e6, "core_ram": 288 * KBIT},
+            {"name": "CCSDS packets", "kind": "add", "pct": 0.05}],
         "data_buffers": [
             {"name": "Frame buffer", "size": 2, "unit": "frames", "channel": "Frames", "copies": 1,
              "place": "external"},
@@ -177,8 +197,8 @@ def build_smallsat_data_example() -> Project:
         "sto_write": 150e6, "sto_read": 250e6, "sto_endurance": 3000})
     obc.params.update({"data_role": "producer",
                        "data_channels": [{"name": "HK", "type": "fixed", "rate": 0.1e6, "overhead": 0.1}]})
-    tx.params.update({"data_role": "downlink", "mpn": "X-band TX", "dl_rate": 150e6, "dl_eff": 0.95,
-                      "state": "off", "theta_ja": 5.0})
+    tx.params.update({"data_role": "downlink", "mpn": "X-band TX", "dl_mode": "modcod", "dl_symrate": 100e6,
+                      "dl_mod": "QPSK", "dl_code": 0.75, "dl_eff": 0.95, "state": "off", "theta_ja": 5.0})
     tx.state_overrides["DOWNLINK"] = "on"
 
     p.connect(src.id, 0, buck.id, 0)
@@ -201,7 +221,7 @@ def build_smallsat_data_example() -> Project:
 
     data_link(cam, fpga, "frames", "Camera Link")
     data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6)
-    data_link(obc, fpga, "HK", "SpaceWire", lane_rate=100e6)
+    data_link(obc, fpga, "TC/HK", "Ethernet 100M")
     data_link(fpga, ddr, "frame buffer", BLOCK_CHECKED, payload="raw")
     data_link(fpga, emmc, "packets", BLOCK_CHECKED)
     data_link(emmc, tx, "playback", "LVDS (raw)", lanes=4, lane_rate=200e6)

@@ -58,8 +58,10 @@ export function FieldInput({
         title={spec.tip}
         onChange={(e) => onChange(e.target.value)}
       >
-        {spec.choices.map((c) => (
-          <option key={c}>{c}</option>
+        {spec.choices.map((c, i) => (
+          <option key={c} value={c}>
+            {spec.labels?.[i] ?? c}
+          </option>
         ))}
       </select>
     );
@@ -103,7 +105,7 @@ function NumberInput({
   value: number;
   onCommit: (v: number) => void;
 }) {
-  const shown = spec.type === "int" ? value : Number((value / spec.scale).toPrecision(12));
+  const shown = spec.type === "int" ? value : Number((value / spec.scale).toPrecision(6));
   const [draft, setDraft] = useState(String(shown));
   const [seen, setSeen] = useState(shown);
   if (seen !== shown) {
@@ -113,6 +115,7 @@ function NumberInput({
   const commit = () => {
     const n = Number(draft);
     if (draft.trim() === "" || Number.isNaN(n)) return setDraft(String(shown));
+    if (draft === String(shown)) return; // not edited: keep the exact stored value, not its rounded display
     const lo = spec.lo / spec.scale;
     const hi = spec.hi / spec.scale;
     const clamped = Math.min(Math.max(n, lo), hi);

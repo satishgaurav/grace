@@ -22,7 +22,11 @@ const linkColumns: Column<DataLinkResult>[] = [
   { accessorKey: "dst_name", header: "To" },
   { accessorKey: "label", header: "Label" },
   { accessorKey: "standard", header: "Interface" },
-  { accessorKey: "payload", header: "Carries" },
+  {
+    accessorKey: "payload",
+    header: "Carries",
+    cell: (c) => String(c.getValue()).replace("stage:", "after stage "),
+  },
   { accessorKey: "rate", header: "Rate", cell: (c) => bitRate(c.getValue() as number) },
   {
     accessorKey: "capacity",
@@ -159,6 +163,50 @@ function DataSettings() {
   );
 }
 
+const STEP_STYLE: Record<string, string> = {
+  producer: "border-sky-300 bg-sky-50",
+  processor: "border-violet-300 bg-violet-50",
+  memory: "border-amber-300 bg-amber-50",
+  storage: "border-emerald-300 bg-emerald-50",
+  downlink: "border-blue-300 bg-blue-50",
+  none: "border-slate-300 bg-slate-50",
+};
+
+/** The data's life, path by path: where it is made, what processes it, where it is buffered and stored, and
+ * where it is downlinked - with the rate reaching each step. */
+function Lifecycle({ data }: { data: DataResult }) {
+  const select = useStore((s) => s.select);
+  if (!data.paths.length) return null;
+  return (
+    <div className="max-h-28 shrink-0 space-y-0.5 overflow-auto text-[11px]">
+      {data.paths.map((path, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-0.5">
+          {path.map((h, j) => (
+            <span key={j} className="flex items-center gap-0.5">
+              {j > 0 && (
+                <span
+                  className="px-0.5 text-slate-400"
+                  title={[h.label, h.via].filter(Boolean).join(" · ")}
+                >
+                  → <span className="text-slate-500">{bitRate(h.rate)}</span> →
+                </span>
+              )}
+              <button
+                className={clsx("rounded border px-1.5 hover:brightness-95", STEP_STYLE[h.role])}
+                onClick={() => select([h.block_id])}
+                title={h.note || h.role}
+              >
+                <b>{h.name}</b>
+                {h.note && <span className="text-slate-500"> {h.note}</span>}
+              </button>
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ExampleButton({ name, label }: { name: "data" | "smallsat"; label: string }) {
   const load = useStore((s) => s.load);
   const dirty = useStore((s) => s.dirty);
@@ -215,6 +263,7 @@ export function DataPanel({ data }: { data?: DataResult }) {
           mission {bytes(data.mission_stored)}
         </span>
       </div>
+      <Lifecycle data={data} />
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">
         <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">
           <DataTable

@@ -96,6 +96,8 @@ export interface FieldSpec {
   tip: string;
   /** other display units: [label, scale] (display = stored / scale); the choice is kept as "<key>__unit" */
   units?: [string, number][];
+  /** choice fields: text to show for each choice (default: the choice itself) */
+  labels?: string[];
 }
 
 export interface Schema {
@@ -125,6 +127,8 @@ export interface DataSchema {
   storage_fields: FieldSpec[];
   link_fields: FieldSpec[];
   downlink_fields: FieldSpec[];
+  stage_fields: FieldSpec[];
+  modulations: Record<string, number>;
   link_standards: Record<string, Params & { note: string }>;
   memory_standards: Record<string, Params>;
   nand_interfaces: Record<string, number>;
@@ -336,6 +340,19 @@ export interface DataBlockResult {
   ram_blocks: number;
   ram_ext_need: number;
   comp_cores: number;
+  stages: {
+    name: string;
+    kind: "discard" | "reduce" | "add";
+    factor: number;
+    pct: number;
+    ratio: number;
+    rate_in: number;
+    rate_out: number;
+    core_rate: number;
+    cores: number;
+    core_ram: number;
+  }[];
+  controllers: { what: string; to: string; count: number; detail: string }[];
   proc_capacity: number; // bit/s, 0 = not set
   proc_util: number | null;
   xcvr_need: number;
@@ -369,6 +386,9 @@ export interface DataBlockResult {
   dl_capacity: number; // bit/s
   dl_live: number;
   dl_playback: number;
+  dl_info_rate: number;
+  contact_s: number; // ground contact seconds per day
+  day_capacity: number; // bytes a day
   util: number | null;
   util_eol: number | null;
   severity: "ok" | "warn" | "error";
@@ -403,6 +423,16 @@ export interface DataResult {
   mission_stored: number;
   day_produced: number; // bytes per day
   day_downlinked: number;
+  /** each way data goes, producer first: what arrives at each step (bit/s) and what happens there */
+  paths: {
+    block_id: string;
+    name: string;
+    role: DataRole;
+    rate: number;
+    note: string;
+    via: string;
+    label: string;
+  }[][];
 }
 
 export interface AnalyzeResponse {

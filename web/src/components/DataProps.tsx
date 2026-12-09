@@ -19,9 +19,30 @@ function shown(specs: FieldSpec[], v: Params): FieldSpec[] {
   if (!lineScan) ["line_rate_mode", "line_rate", "orbit_alt", "gsd"].forEach((k) => hide.add(k));
   else if (v.line_rate_mode === "orbit") hide.add("line_rate");
   else ["orbit_alt", "gsd"].forEach((k) => hide.add(k));
+  if (v.dl_mode === "modcod") hide.add("dl_rate");
+  else ["dl_symrate", "dl_mod", "dl_code"].forEach((k) => hide.add(k));
+  if (v.dl_contacts !== "passes") ["dl_passes", "dl_pass_min"].forEach((k) => hide.add(k));
   if ((v.sto_type ?? "NAND") === "NAND") hide.add("sto_write");
   else specs.filter((f) => f.key.startsWith("nand_")).forEach((f) => hide.add(f.key));
   return specs.filter((f) => !hide.has(f.key));
+}
+
+/** A processor's pipeline stages (as datarate.stages: older files have compression / overhead fields). */
+function stagesOf(p: Params): Item[] {
+  if (Array.isArray(p.data_stages)) return p.data_stages as Item[];
+  const out: Item[] = [];
+  const comp = Number(p.compression ?? 1);
+  if (comp > 1 || Number(p.comp_rate ?? 0) > 0)
+    out.push({
+      name: "Compression",
+      kind: "reduce",
+      ratio: Math.max(comp, 1),
+      core_rate: Number(p.comp_rate ?? 0),
+      core_ram: Number(p.comp_ram ?? 0),
+    });
+  if (Number(p.proc_overhead ?? 0) > 0)
+    out.push({ name: "Packetisation", kind: "add", pct: Number(p.proc_overhead) });
+  return out;
 }
 
 /** The fields each channel type uses (the rest stay hidden). */
@@ -34,6 +55,11 @@ const CHANNEL_KEYS: Record<string, string[]> = {
 const CHANNEL_ONLY = new Set(Object.values(CHANNEL_KEYS).flat());
 
 function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
+  if (specs.some((f) => f.key === "ratio")) {
+    // a pipeline stage: a share dropped / added, or a ratio
+    const reduce = text(it.kind, "reduce") === "reduce";
+    return specs.filter((f) => (f.key === "ratio" ? reduce : f.key === "pct" ? !reduce : true));
+  }
   if (specs.some((f) => f.key === "pixels")) {
     const keys = CHANNEL_KEYS[text(it.type, "image")] ?? CHANNEL_KEYS.image;
     return specs.filter((f) => !CHANNEL_ONLY.has(f.key) || keys.includes(f.key));
@@ -252,6 +278,18 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
       )}
       {role === "processor" && (
         <ItemList
+          title="Pipeline stages (in order)"
+          specs={schema.stage_fields}
+          items={stagesOf(v)}
+          // stages replace the older compression / overhead fields
+          onChange={(items) =>
+            set({ data_stages: items, compression: 1, proc_overhead: 0, comp_rate: 0, comp_ram: 0 })
+          }
+          addLabel="Add stage"
+        />
+      )}
+      {role === "processor" && (
+        <ItemList
           title="Buffers"
           specs={schema.buffer_fields}
           items={(v.data_buffers as Item[]) ?? []}
@@ -285,6 +323,22 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
 /** A selected signal link's data side: whether data flows on it, over what interface, and how busy it is. */
 export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: SignalLink }) {
   const edit = useStore((s) => s.edit);
+  const provider = useStore((s) => s.project.blocks.find((x) => x.id === l.provider));
+  // what it can carry: the provider's input, its output, or the data after any of its stages
+  const pipeline = provider?.params.data_role === "processor" ? stagesOf(provider.params) : [];
+  const carries = (f: FieldSpec): FieldSpec =>
+    f.key !== "payload"
+      ? f
+      : {
+          ...f,
+          choices: ["auto", "raw", "processed", ...pipeline.map((_, i) => `stage:${i + 1}`)],
+          labels: [
+            "auto",
+            "raw (what it receives)",
+            "processed (after the last stage)",
+            ...pipeline.map((st, i) => `after ${i + 1}: ${text(st.name, `stage ${i + 1}`)}`),
+          ],
+        };
   const r = useAnalysis().data?.data?.links.find((x) => x.link_id === l.id);
   const std = (name: string) => {
     const { note: _note, payload: _p, share: _s, ...rest } = schema.link_standards[name] ?? {};
@@ -317,17 +371,19 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
       {l.data && (
         <>
           <FieldRows
-            specs={schema.link_fields.filter((f) => {
-              const std = text(values.standard);
-              // a memory / NAND bus is checked on the block it feeds: its lane figures don't apply
-              if (std === "Memory / NAND bus")
-                return !["lane_rate", "lanes", "efficiency", "eth_proto", "eth_mtu"].includes(
-                  f.key,
-                );
-              // Ethernet works its efficiency out from the protocol and MTU
-              if (std.startsWith("Ethernet")) return f.key !== "efficiency";
-              return !f.key.startsWith("eth_");
-            })}
+            specs={schema.link_fields
+              .filter((f) => {
+                const std = text(values.standard);
+                // a memory / NAND bus is checked on the block it feeds: its lane figures don't apply
+                if (std === "Memory / NAND bus")
+                  return !["lane_rate", "lanes", "efficiency", "eth_proto", "eth_mtu"].includes(
+                    f.key,
+                  );
+                // Ethernet works its efficiency out from the protocol and MTU
+                if (std.startsWith("Ethernet")) return f.key !== "efficiency";
+                return !f.key.startsWith("eth_");
+              })
+              .map(carries)}
             values={values}
             onChange={(k, val) =>
               set(k === "standard" ? { standard: String(val), ...std(String(val)) } : { [k]: val })
@@ -344,7 +400,10 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                     : "border-sky-200 bg-sky-50"
               }`}
             >
-              <Line k={`Carries (${r.payload})`} v={bitRate(r.rate)} />
+              <Line
+                k={`Carries (${r.payload.replace("stage:", "after stage ")})`}
+                v={bitRate(r.rate)}
+              />
               <Line k="Usable capacity" v={r.capacity ? bitRate(r.capacity) : "on the block"} />
               <Line k="Busy" v={pct(r.util)} bad={r.util !== null && r.util > 1} />
               <Line k="Mission average" v={bitRate(r.mission_avg)} />

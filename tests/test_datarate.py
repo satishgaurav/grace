@@ -40,14 +40,18 @@ def test_cis125_example():
     d = compute(build_data_example())
     r = rows(d)
     sensor, fpga, ddr, nand = r["CIS125"], r["FPGA"], r["DDR4"], r["NAND"]
-    # New_Calcs C157/D157: PAN 1408.8 MB/s, MS 528.3 MB/s
-    assert [c["rate"] / 8e6 for c in sensor.produced] == pytest.approx([1408.803, 528.301], abs=1e-3)
-    assert sensor.rate_out / 8e6 == pytest.approx(1937.105, abs=1e-3)
-    # 20 outputs x 2 Gbit/s, 8b/10b: 48.4 % busy (New_Calcs E56)
-    assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428, abs=1e-4)
-    # 1.5:1 compression into the NAND (E59), plus the MCU's 0.05 Mbit/s housekeeping
-    assert fpga.rate_out / 8e6 == pytest.approx(1291.403 + 0.05 / 8 / 1.5, abs=1e-3)
-    assert fpga.comp_cores == 4  # FPGA_RAM D56
+    # the sensor sends 416-pixel segments with 5 dummy pixels (Readout_Calcs), so the link carries 416/411 of the
+    # workbook's 1937.1 MB/s (New_Calcs C157 + D157, counted on usable pixels): 49.0 % instead of 48.4 % busy
+    assert sensor.rate_out / 8e6 == pytest.approx(1937.105 * 416 / 411, abs=1e-3)
+    assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428 * 416 / 411, abs=1e-4)
+    # after the FPGA drops the dummies: the workbook's figures (C157/D157: PAN 1408.8, MS 528.3 MB/s)
+    drop, comp = fpga.stages
+    assert drop["rate_out"] / 8e6 == pytest.approx(1937.105, abs=1e-3) and drop["cores"] == 0
+    # 1.5:1 compression into the NAND (E59); the OBC is outside the budget, so nothing else joins in
+    assert fpga.rate_out / 8e6 == pytest.approx(1291.403, abs=1e-3)
+    assert comp["cores"] == 4 and fpga.comp_cores == 4  # FPGA_RAM D56
+    assert [(c["what"], c["count"]) for c in fpga.controllers if "controller" in c["what"]] == [
+        ("DDR4 controller", 1), ("NAND controller", 6)]  # NAND: 2 interfaces x 3 devices
     # PAN delay buffer 54.18 Mbit (FPGA_RAM D25), output buffers 1.505 / 1.129 Mbit
     buf = {b.name: b for b in fpga.buffers}
     assert buf["PAN A-B delay"].bits / MBIT == pytest.approx(54.1846, abs=1e-4)
@@ -64,7 +68,15 @@ def test_cis125_example():
     assert nand.util_eol > 1
     # imaging 2 % of a 5-year mission
     assert sensor.mission_avg_out == pytest.approx(0.02 * sensor.rate_out)
-    assert nand.mission_bytes == pytest.approx(0.02 * fpga.rate_out / 8 * 5 * 8760 * 3600, rel=1e-3)  # + HK
+    assert nand.mission_bytes == pytest.approx(0.02 * fpga.rate_out / 8 * 5 * 8760 * 3600, rel=1e-3)
+    # Ka-band: 600 Msym/s x 4 bit (16APSK) x 3/4 x 0.95 framing, 16 passes x 12 min a day
+    tx = r["Ka-band TX"]
+    assert tx.dl_info_rate == pytest.approx(1.8e9) and tx.contact_s == pytest.approx(16 * 12 * 60)
+    assert nand.day_out == pytest.approx(1.8e9 * 0.95 / 8 * 16 * 12 * 60)
+    assert nand.days_to_full is None  # played back faster than written
+    assert d.day_downlinked == pytest.approx(nand.day_in)  # all of it goes down, no more
+    assert [h["name"] for h in d.paths[-1]] == ["CIS125", "FPGA", "NAND", "Ka-band TX"]
+    assert "OBC" not in r  # drawn, but outside the budget
     assert nand.mission_writes == pytest.approx(nand.mission_bytes / (3 * 189 * GBYTE))
     msgs = " ".join(i.message for i in d.issues)
     assert "end of life" in msgs and "DDR4 bandwidth" in msgs
@@ -133,7 +145,7 @@ def test_api_serves_the_data_example_schema_and_budget():
     proj = c.get("/api/example", params={"name": "data"}).json()
     assert c.get("/api/example", params={"name": "nope"}).status_code == 404
     res = c.post("/api/analyze", json=proj).json()
-    assert {l["standard"] for l in res["data"]["links"]} >= {"SERDES 8b/10b", "CAN 2.0"}
+    assert {l["standard"] for l in res["data"]["links"]} >= {"SERDES 8b/10b", "Memory / NAND bus"}
     assert res["data"]["state"] == "IMAGING"
     schema = c.get("/api/schema").json()["data"]
     assert {"SpaceWire", "CAN 2.0", "UART", "SPI"} <= set(schema["link_standards"])
@@ -154,7 +166,7 @@ def test_calculation_sheet_follows_the_workbook():
     s = _sections()
     orbit = s["orbit:CIS125"]
     assert _value(orbit, "Ground speed") == pytest.approx(7141.137, abs=1e-3)  # New_Calcs C13
-    assert _value(orbit, "Swath") == pytest.approx(8.22)  # C14, km
+    assert _value(orbit, "Swath") == pytest.approx(8.32)  # C14 8.22 km on usable pixels; 16640 incl. dummies
     assert _value(orbit, "Imaging time per day") == pytest.approx(28.8)  # C28
     mem = s["block:DDR4"]
     assert _value(mem, "Pixel speed") == pytest.approx(3000)  # E107
@@ -169,7 +181,7 @@ def test_calculation_sheet_follows_the_workbook():
     cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
     fits = {r[1]: r[-1] for r in cands["rows"]}
     assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
-    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 173 + 38  # links + sensor control, sequencing, DACs
+    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 170 + 8 + 38  # links + Ethernet to the OBC + control
     assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
 
 
@@ -179,8 +191,8 @@ def test_processor_io_and_datapath_checks():
     fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
     d = compute(p)
     msgs = " ".join(i.message for i in d.issues)
-    assert "20 transceivers, 16 available" in msgs and "211 I/O pins, 100 available" in msgs
-    assert rows(d)["FPGA"].proc_util == pytest.approx(15496.9e6 / 12e9, rel=1e-4)
+    assert "20 transceivers, 16 available" in msgs and "216 I/O pins, 100 available" in msgs
+    assert rows(d)["FPGA"].proc_util == pytest.approx(15496.84e6 * 416 / 411 / 12e9, rel=1e-4)
     assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
 
 
@@ -324,3 +336,48 @@ def test_rate_fields_offer_other_units():
     assert dict(lane.units)["Gbit/s"] == 1e9 and dict(lane.units)["MB/s"] == 8e6 and lane.units == BIT_RATE_UNITS
     write = next(f for f in STORAGE_FIELDS if f.key == "sto_write")
     assert dict(write.units)["MB/s"] == 1e6 and dict(write.units)["Gbit/s"] == 1e9 / 8 and write.units == BYTE_RATE_UNITS
+
+
+def test_pipeline_stages_and_taps():
+    p = _project(
+        ("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 1000e6}]}),
+        ("P", {"data_role": "processor", "data_stages": [
+            {"name": "drop fill", "kind": "discard", "pct": 0.2},
+            {"name": "bin 2x2", "kind": "reduce", "ratio": 4, "core_rate": 50e6},
+            {"name": "packets", "kind": "add", "pct": 0.1}]}),
+        ("A", {}), ("B", {}), ("C", {}),
+        links=[("S", "P", {}), ("P", "A", {"payload": "raw"}), ("P", "B", {"payload": "stage:1"}),
+               ("P", "C", {})])
+    d = compute(p)
+    proc = rows(d)["P"]
+    assert [s_["rate_out"] for s_ in proc.stages] == pytest.approx([800e6, 200e6, 220e6])
+    assert proc.stages[1]["cores"] == 2  # 100 MB/s into 50 MB/s cores
+    rate = {l.dst_name: l.rate for l in d.links}
+    assert rate["A"] == pytest.approx(1000e6) and rate["B"] == pytest.approx(800e6) and rate["C"] == pytest.approx(220e6)
+
+
+def test_old_files_with_compression_fields_still_work():
+    from powertree.datarate import stages
+    st = stages({"compression": 2.0, "proc_overhead": 0.05, "comp_rate": 100e6})
+    assert [x["kind"] for x in st] == ["reduce", "add"] and st[0]["ratio"] == 2.0
+
+
+def test_blocks_outside_the_budget_are_left_out_but_their_pins_count():
+    p = _project(
+        ("OBC", {"data_role": "producer", "data_budget": False,
+                 "data_channels": [{"type": "fixed", "rate": 50e6}]}),
+        ("P", {"data_role": "processor"}),
+        links=[("OBC", "P", {"standard": "Ethernet 1G"})])
+    d = compute(p)
+    assert not d.links and "OBC" not in rows(d)
+    assert rows(d)["P"].io_need == 12  # RGMII to the PHY is still on the FPGA
+
+
+def test_downlink_from_modulation_and_passes():
+    from powertree.datarate import downlink_info_rate
+    assert downlink_info_rate({"dl_mode": "modcod", "dl_symrate": 100e6, "dl_mod": "8PSK", "dl_code": 0.5}) == 150e6
+    p = _downlink_project(dl_rate=100e6)
+    tx = next(b for b in p.blocks.values() if b.name == "TX")
+    tx.params.update({"dl_contacts": "passes", "dl_passes": 6, "dl_pass_min": 10})
+    st = rows(compute(p))["M"]
+    assert st.day_out == pytest.approx(100e6 / 8 * 6 * 600)

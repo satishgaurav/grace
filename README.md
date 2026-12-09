@@ -329,9 +329,14 @@ during ground contacts).
     ground speed sqrt(g Re⁴ / (Re + h)³) / GSD), *frame* (width x height x bits at a frame rate), *samples*
     (ADC / SDR / radar: channels x bits at a sample rate) and *fixed* rate (telemetry, housekeeping). Each
     channel can add a packet overhead (headers, framing, timestamps).
-  * *processor* - an FPGA or MCU: passes on what it receives, reduced by the *Compression / reduction ratio*
-    (compression, binning, decimation, on-board products; use the worst case) and grown by an *Overhead added*
-    (packetisation, file system, ECC). Its *Buffers* (in lines, frames or milliseconds of an incoming channel,
+  * *processor* - an FPGA or MCU with a **pipeline**: any number of stages in order, each one dropping a share
+    (*discard*: dummy / filler pixels, overscan, headers - the imager example drops CIS125's 5 dummy pixels per
+    416-pixel segment), dividing by a ratio (*reduce*: compression, binning, decimation, products) or adding a
+    share (*add*: packetisation, CCSDS headers, ECC), with a throughput and RAM per core (cores needed are
+    counted). A data link out of it can carry its input (*raw*), its output (*processed*) or the data after any
+    stage. In the Data view the block shows the stages with the rate after each, and its controllers: a memory
+    controller per memory, a NAND controller per NAND interface (or the number set), an eMMC/SSD host per
+    device, an interface core per link. Its *Buffers* (in lines, frames or milliseconds of an incoming channel,
     or kbit/Mbit, x copies) are each rounded up to
     whole RAM blocks (UltraRAM 288 kbit, BRAM 36, LSRAM 20) and checked against its *Internal RAM*; *external*
     buffers go to the memory it sends raw data to. A compressor throughput per core gives the cores needed
@@ -346,9 +351,10 @@ during ground contacts).
     run, full-capacity writes over the mission vs. its P/E endurance, and the **daily balance**: data written
     per day vs. played back per day (mission profile), so whether the backlog grows and when it is full.
     Playback shares the devices with writing (*Read speed per device*; NAND: its interface rate).
-  * *downlink* - a transmitter: information rate x efficiency. While it is On (its system states - the ground
-    contacts) it takes live data first and plays back the storage feeding it with the capacity left; contact
-    time per day comes from the mission profile.
+  * *downlink* - a transmitter: information rate (entered, or symbol rate x bits per symbol - BPSK to 64APSK -
+    x code rate) x framing efficiency. While it is On it takes live data first and plays back the storage
+    feeding it with the capacity left. Contact time per day comes from the mission profile (states where it is
+    On) or from *passes*: passes per day x usable minutes per pass; the storage's daily balance uses it.
 * **Data links**: draw a signal link (bottom ◆ to top ◆) and tick *Data link*. Pick the interface -
   SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet 10M (T1S) / 100M /
   1G / 2.5G / 10G / 25G / 100G (efficiency worked out from the protocol - UDP, TCP or raw - and the MTU, 1500
@@ -390,6 +396,12 @@ during ground contacts).
   the value (the project keeps the value in base units, and remembers the unit chosen). Rates are decimal
   (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary (1 Mbit = 1024² bit, 1 GB = 1024³ B), as
   FPGA, DRAM and NAND datasheets quote them.
+* **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (the OBC at the end
+  of its Ethernet link, in a payload-only study) but leave it and its data out of the numbers; its links are
+  drawn grey and dashed, and their pins still count at the FPGA.
+* **Data lifecycle** (Data tab): every path from a producer to where its data ends up - processed, buffered,
+  stored, downlinked - with the rate reaching each step; the links on the canvas carry arrows the same way, and
+  each link has its own connection point on the side of each block facing the other.
 
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a

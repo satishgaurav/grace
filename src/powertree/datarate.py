@@ -253,6 +253,9 @@ DATA_FIELDS = [
                   "buffers, compresses, packetises. memory: external RAM. storage: NAND/eMMC/SSD/mass memory. "
                   "downlink: a transmitter, emptying the storage while On. none: passes data on unchanged. Data "
                   "moves along signal links ticked as data links."),
+    FieldSpec("data_budget", "In the data budget", "bool", True,
+              tip="Untick to keep the block on the diagram (e.g. the OBC at the end of an Ethernet link) but leave "
+                  "it and its data links out of the numbers - a payload-only study."),
 ]
 
 PRODUCER_FIELDS = [
@@ -296,18 +299,6 @@ PROCESSOR_FIELDS = [
     FieldSpec("fpga_part", "FPGA (catalogue)", "choice", "custom", choices=("custom",) + tuple(FPGA_BY_NAME),
               tip="Picking one fills in its RAM, block size, transceivers and I/O from the FPGA_Option catalogue. "
                   "custom: enter them yourself."),
-    FieldSpec("compression", "Compression / reduction ratio", "float", 1.0, ":1", 1.0, 1.0, 1e6, 2,
-              tip="Output = input / ratio: compression (worst case, e.g. 1.5 lossless imagery), binning, "
-                  "decimation, on-board processing to products. 1 = none."),
-    FieldSpec("proc_overhead", "Overhead added", "float", 0.0, "%", 0.01, 0, 10, 2,
-              tip="Added after compression: packetisation (CCSDS space packets / transfer frames), file system, "
-                  "ECC or encryption."),
-    FieldSpec("comp_rate", "Compressor throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e13, 1,
-              tip="0 = no limit. Cores needed = input / this, rounded up.",
-              units=BYTE_RATE_UNITS),
-    FieldSpec("comp_ram", "RAM per compressor core", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
-              tip="Internal RAM each core uses (e.g. 8 x 36 kbit BRAM = 288 kbit); added to the buffers.",
-              units=BIT_SIZE_UNITS),
     FieldSpec("ram_int", "Internal RAM", "float", 0.0, "Mbit", MBIT, 0, 1e15, 3,
               tip="Block RAM + UltraRAM / LSRAM available for buffers (0 = no check). 1 Mbit = 1024^2 bit.",
               units=BIT_SIZE_UNITS),
@@ -320,6 +311,11 @@ PROCESSOR_FIELDS = [
               units=FREQ_UNITS),
     FieldSpec("proc_width", "Datapath width", "int", 0, "bit/clock", 1.0, 0, 1e6, 0,
               tip="Bits handled per clock across all parallel datapaths (e.g. 10 pixels x 12 bit = 120)."),
+    FieldSpec("mem_ctrl", "Memory controllers", "int", 0, "", 1.0, 0, 64, 0,
+              tip="0 = one per memory it writes to. More when a wide memory is split over several controllers."),
+    FieldSpec("nand_ctrl", "NAND controllers", "int", 0, "", 1.0, 0, 1024, 0,
+              tip="0 = one per NAND interface it drives (interfaces per device x devices), as with one controller "
+                  "per interface; set fewer if a controller serves several interfaces."),
     FieldSpec("xcvr_avail", "Transceivers available", "int", 0, "", 1.0, 0, 1e4, 0,
               tip="GTH/GTY/SERDES lanes on the part (0 = no check). Each SERDES/SpaceFibre/PCIe lane uses one."),
     FieldSpec("io_avail", "I/O pins available", "int", 0, "", 1.0, 0, 1e5, 0,
@@ -327,6 +323,23 @@ PROCESSOR_FIELDS = [
     FieldSpec("io_other", "Other I/O used", "int", 0, "", 1.0, 0, 1e5, 0,
               tip="Pins not on a data link: sensor control (clocks, SPI, reset), power sequencing and monitoring, "
                   "DAC PWMs..."),
+]
+
+STAGE_KINDS = ("discard", "reduce", "add")
+
+STAGE_FIELDS = [
+    FieldSpec("name", "Stage", "str", "Compression"),
+    FieldSpec("kind", "Does", "choice", "reduce", choices=STAGE_KINDS,
+              tip="discard: drops a share of the data (dummy / filler pixels, overscan, line headers, unused "
+                  "channels). reduce: divides it by a ratio (compression, binning, decimation, products). add: adds "
+                  "a share (packetisation, CCSDS headers, ECC, encryption, time tags)."),
+    FieldSpec("pct", "Share", "float", 0.0, "%", 0.01, 0, 10, 3, tip="discard / add: the share dropped or added."),
+    FieldSpec("ratio", "Ratio", "float", 1.0, ":1", 1.0, 1.0, 1e6, 3, tip="reduce: output = input / ratio."),
+    FieldSpec("core_rate", "Throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e14, 2,
+              tip="Input one engine/core handles (0 = no limit). Cores needed = stage input / this, rounded up.",
+              units=BYTE_RATE_UNITS),
+    FieldSpec("core_ram", "RAM per core", "float", 0.0, "kbit", KBIT, 0, 1e13, 1,
+              tip="Internal RAM each core uses; added to the buffers.", units=BIT_SIZE_UNITS),
 ]
 
 BUFFER_FIELDS = [
@@ -396,12 +409,27 @@ STORAGE_FIELDS = [
     FieldSpec("nand_ifs", "Interfaces per device", "int", 2, "", 1.0, 1, 16, 0),
 ]
 
+MODULATIONS = {"BPSK": 1, "QPSK": 2, "OQPSK": 2, "8PSK": 3, "16APSK": 4, "32APSK": 5, "64APSK": 6}
+
 DOWNLINK_FIELDS = [
+    FieldSpec("dl_mode", "Rate from", "choice", "rate", choices=("rate", "modcod"),
+              tip="rate: enter the information rate. modcod: symbol rate x bits per symbol (modulation) x code rate."),
     FieldSpec("dl_rate", "Information rate", "float", 100e6, "Mbit/s", 1e6, 0, 1e13, 3,
               tip="User data rate after channel coding (e.g. X-band 150 Mbit/s, S-band 2 Mbit/s).",
               units=BIT_RATE_UNITS),
+    FieldSpec("dl_symrate", "Symbol rate", "float", 100e6, "Msym/s", 1e6, 0, 1e13, 3, tip="modcod only."),
+    FieldSpec("dl_mod", "Modulation", "choice", "QPSK", choices=tuple(MODULATIONS), tip="modcod only."),
+    FieldSpec("dl_code", "Code rate", "float", 0.75, "", 1.0, 0.01, 1.0, 4,
+              tip="modcod only: information bits per coded bit (e.g. LDPC 7/8 = 0.875, DVB-S2 QPSK 3/4 = 0.75)."),
     FieldSpec("dl_eff", "Efficiency", "float", 0.95, "", 1.0, 0.01, 1.0, 3,
               tip="Share left for data: transfer frame headers, idle frames, retransmissions."),
+    FieldSpec("dl_contacts", "Contact time from", "choice", "profile", choices=("profile", "passes"),
+              tip="profile: the share of the mission profile in states where this block is On. passes: ground "
+                  "passes per day x usable minutes per pass."),
+    FieldSpec("dl_passes", "Passes per day", "float", 4.0, "", 1.0, 0, 1e4, 2,
+              tip="passes only: over all ground stations."),
+    FieldSpec("dl_pass_min", "Usable minutes per pass", "float", 8.0, "min", 1.0, 0, 1440, 2,
+              tip="passes only: above the minimum elevation, after acquisition."),
 ]
 
 LINK_FIELDS = [
@@ -425,6 +453,9 @@ LINK_FIELDS = [
     FieldSpec("share", "Share of the stream", "float", 1.0, "%", 0.01, 0, 1, 1,
               tip="Part of the provider's stream this link carries (e.g. 50 % each to two storage banks)."),
 ]
+
+# what a processor's stages are, for files saved before stages existed (compression / overhead fields)
+LEGACY_PROCESSOR = {"compression": 1.0, "proc_overhead": 0.0, "comp_rate": 0.0, "comp_ram": 0.0}
 
 ALL_BLOCK_FIELDS = (DATA_FIELDS + PRODUCER_FIELDS + PROCESSOR_FIELDS + MEMORY_FIELDS + STORAGE_FIELDS
                     + DOWNLINK_FIELDS)
@@ -488,7 +519,9 @@ class DataBlock:
     ram_blocks_need: int = 0
     ram_blocks: int = 0
     ram_ext_need: float = 0.0
-    comp_cores: int = 0
+    comp_cores: int = 0  # cores over all stages
+    stages: list[dict] = field(default_factory=list)  # [{name, kind, factor, rate_in, rate_out, cores, ...}]
+    controllers: list[dict] = field(default_factory=list)  # [{what, to, count, detail}]
     proc_capacity: float = 0.0  # bit/s the datapath handles (0 = not set)
     proc_util: float | None = None
     xcvr_need: int = 0
@@ -525,6 +558,9 @@ class DataBlock:
     dl_capacity: float = 0.0  # bit/s usable
     dl_live: float = 0.0  # bit/s arriving from blocks other than storage
     dl_playback: float = 0.0  # bit/s from storage
+    dl_info_rate: float = 0.0  # bit/s before framing efficiency
+    contact_s: float = 0.0  # ground contact seconds per day
+    day_capacity: float = 0.0  # bytes a day it can send
     util: float | None = None  # worst utilisation of this block's resource (0..)
     util_eol: float | None = None
     severity: str = "ok"
@@ -568,6 +604,9 @@ class DataResult:
     mission_stored: float = 0.0  # bytes over the mission
     day_produced: float = 0.0  # bytes per day, mission average
     day_downlinked: float = 0.0
+    # the data's life: each path from a producer to where it ends up, hop by hop [{block_id, name, role, rate,
+    # note}] - rate is what arrives there (bit/s, active state)
+    paths: list[list[dict]] = field(default_factory=list)
 
     @property
     def active(self) -> bool:
@@ -576,7 +615,8 @@ class DataResult:
 
 
 _DEFAULTS = {f.key: f.default for f in ALL_BLOCK_FIELDS + CHANNEL_FIELDS + BUFFER_FIELDS + LINK_FIELDS
-             if f.type in ("float", "int")}
+             + STAGE_FIELDS if f.type in ("float", "int")}
+_DEFAULTS.update(LEGACY_PROCESSOR)
 
 
 def _f(d: dict, key: str, default: float | None = None) -> float:
@@ -645,13 +685,50 @@ def _state_in(project: Project, bid: str, state: str | None) -> str:
     return str(b.get("state", "on"))
 
 
+def in_budget(project: Project, bid: str) -> bool:
+    b = project.blocks.get(bid)
+    return b is not None and b.get("data_budget", True) is not False
+
+
 def _data_links(project: Project) -> list[dict]:
+    """Data links between blocks that are in the data budget."""
+    return [l for l in project.signal_links if l.get("data") and in_budget(project, l["provider"])
+            and in_budget(project, l["dependent"])]
+
+
+def _physical_links(project: Project) -> list[dict]:
+    """Every data link, also those to blocks outside the budget: the pins and controllers are still there."""
     return [l for l in project.signal_links if l.get("data")]
 
 
+def stages(params: dict) -> list[dict]:
+    """A processor's pipeline: its ``data_stages``, or for older files the compression and overhead fields."""
+    if isinstance(params.get("data_stages"), list):
+        return [dict(x) for x in params["data_stages"] if isinstance(x, dict)]
+    out = []
+    comp = _f(params, "compression")
+    if comp > 1 or _f(params, "comp_rate") > 0:
+        out.append({"name": "Compression", "kind": "reduce", "ratio": max(comp, 1.0),
+                    "core_rate": _f(params, "comp_rate"), "core_ram": _f(params, "comp_ram")})
+    if _f(params, "proc_overhead") > 0:
+        out.append({"name": "Packetisation", "kind": "add", "pct": _f(params, "proc_overhead")})
+    return out
+
+
+def stage_factor(st: dict) -> float:
+    kind = st.get("kind", "reduce")
+    if kind == "discard":
+        return 1 - min(max(_f(st, "pct"), 0.0), 1.0)
+    if kind == "add":
+        return 1 + max(_f(st, "pct"), 0.0)
+    return 1 / max(_f(st, "ratio"), 1.0)
+
+
 def _payload(link: dict, project: Project) -> str:
-    p = link.get("payload", "auto")
-    if p in ("raw", "processed"):
+    """What a link carries from its provider: "raw" (its input), "processed" (its output) or "stage:N" (after
+    pipeline stage N); "auto" = raw into a memory, processed otherwise."""
+    p = str(link.get("payload", "auto"))
+    if p in ("raw", "processed") or p.startswith("stage:"):
         return p
     dst = project.blocks.get(link["dependent"])
     return "raw" if dst is not None and dst.get("data_role", "none") == "memory" else "processed"
@@ -689,8 +766,26 @@ def channel(ch: dict, line_rate: float) -> dict:
             "repeat_unit": unit, "geometry": geometry, "stream": stream, "line_rate": lr, "pixel_rate": pix}
 
 
+def downlink_info_rate(params: dict) -> float:
+    """Information rate, bit/s: entered, or symbol rate x bits per symbol x code rate."""
+    if params.get("dl_mode") == "modcod":
+        return _f(params, "dl_symrate") * MODULATIONS.get(str(params.get("dl_mod", "QPSK")), 2) * _f(params, "dl_code")
+    return _f(params, "dl_rate")
+
+
 def downlink_capacity(params: dict) -> float:
-    return _f(params, "dl_rate") * min(max(_f(params, "dl_eff"), 0.0), 1.0)
+    return downlink_info_rate(params) * min(max(_f(params, "dl_eff"), 0.0), 1.0)
+
+
+def contact_seconds_per_day(project: Project, bid: str) -> float:
+    """Ground contact time a day: passes x usable minutes, or the mission profile's share in states where the
+    downlink is On."""
+    b = project.blocks[bid]
+    if b.params.get("dl_contacts") == "passes":
+        return min(_f(b.params, "dl_passes") * _f(b.params, "dl_pass_min") * 60, 86400.0)
+    from .reliability import mission_profile
+    profile = mission_profile(project) or [(project.settings.get("active_system_state") or None, 1.0)]
+    return 86400 * sum(w for s, w in profile if _state_in(project, bid, s) == "on")
 
 
 def _flow(project: Project, state: str | None):
@@ -759,7 +854,7 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
     res: dict[str, dict] = {}
     for bid in order:
         b = project.blocks[bid]
-        on = _state_in(project, bid, state) == "on"
+        on = _state_in(project, bid, state) == "on" and in_budget(project, bid)
         role = b.get("data_role", "none")
         rin = rate_in.get(bid, 0.0) if on else 0.0
         s_in = streams_in.get(bid, [])
@@ -777,8 +872,11 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                                  "line_rate": c["line_rate"] if c["type"] == "image" else None})
                 own += r
         raw = rin + own
+        taps = [raw]
         if role == "processor":
-            out = raw / max(_f(b.params, "compression"), 1.0) * (1 + max(_f(b.params, "proc_overhead"), 0.0))
+            for st in stages(b.params):
+                taps.append(taps[-1] * stage_factor(st))
+            out = taps[-1]
         elif role == "storage":
             out = raw = sum(pulls.get(l["id"], 0.0) for l in outs.get(bid, []))  # played back to downlinks
         elif role in ("memory", "downlink"):
@@ -787,9 +885,15 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
         else:
             out = raw
         res[bid] = {"in": rin, "raw": raw if on else 0.0, "out": out if on else 0.0, "streams_in": s_in,
-                    "produced": produced, "line_rate": lr if any(c["line_rate"] for c in produced) else None}
+                    "produced": produced, "line_rate": lr if any(c["line_rate"] for c in produced) else None,
+                    "taps": [t if on else 0.0 for t in taps]}
         for l in outs.get(bid, []):
-            base = res[bid]["raw"] if _payload(l, project) == "raw" else res[bid]["out"]
+            pay = _payload(l, project)
+            if pay.startswith("stage:"):
+                k = int(pay.split(":")[1]) if pay.split(":")[1].isdigit() else len(taps) - 1
+                base = res[bid]["taps"][min(max(k, 0), len(taps) - 1)]
+            else:
+                base = res[bid]["raw"] if pay == "raw" else res[bid]["out"]
             r = pulls.get(l["id"], 0.0) if role == "storage" else base * _share(l)
             link_rate[l["id"]] = r
             rate_in[l["dependent"]] = rate_in.get(l["dependent"], 0.0) + r
@@ -877,6 +981,45 @@ def _buffer_bits(buf: dict, streams: list[Stream]) -> tuple[float, str]:
     return size * line, f"{size:g} lines x {line:,.0f} bit/line ({names})"
 
 
+END_NOTE = {"memory": "buffered", "storage": "stored", "downlink": "downlinked"}
+
+
+def _paths(project: Project, res: dict, link_rate: dict, limit: int = 64) -> list[list[dict]]:
+    """Each way data goes from a producer to where it ends up (a memory buffers it, a storage keeps it - and
+    plays it back to a downlink - a downlink sends it, or a block passes it no further)."""
+    outs: dict[str, list[dict]] = {}
+    for l in _data_links(project):
+        outs.setdefault(l["provider"], []).append(l)
+    paths: list[list[dict]] = []
+
+    def hop(bid: str, rate: float, via: dict | None) -> dict:
+        b = project.blocks[bid]
+        role = b.get("data_role", "none")
+        note = END_NOTE.get(role, "")
+        if role == "processor":
+            names = [str(st.get("name", "")) for st in stages(b.params)]
+            note = " → ".join(n for n in names if n) or "passed on"
+        return {"block_id": bid, "name": b.name, "role": role, "rate": rate, "note": note,
+                "via": str(via.get("standard", "")) if via else "", "label": str(via.get("label", "")) if via else ""}
+
+    def walk(path: list[dict], bid: str, seen: frozenset) -> None:
+        if len(paths) >= limit:
+            return
+        nxt = [l for l in outs.get(bid, []) if l["dependent"] not in seen]
+        role = project.blocks[bid].get("data_role", "none")
+        if not nxt or role in ("memory", "downlink"):
+            paths.append(path)
+            return
+        for l in nxt:
+            walk(path + [hop(l["dependent"], link_rate.get(l["id"], 0.0), l)], l["dependent"],
+                 seen | {l["dependent"]})
+
+    for bid, b in project.blocks.items():
+        if b.get("data_role", "none") == "producer" and in_budget(project, bid) and outs.get(bid):
+            walk([hop(bid, res[bid]["out"], None)], bid, frozenset({bid}))
+    return paths
+
+
 def compute(project: Project) -> DataResult:
     st = project.settings
     max_util = min(max(_f(st, "data_max_util", 0.8), 0.0), 1.0)
@@ -918,7 +1061,7 @@ def compute(project: Project) -> DataResult:
     for bid, b in project.blocks.items():
         role = b.get("data_role", "none")
         r = res[bid]
-        if role == "none" and not r["in"] and not links_out.get(bid):
+        if not in_budget(project, bid) or (role == "none" and not r["in"] and not links_out.get(bid)):
             continue
         row = DataBlock(bid, b.name, role, _state_in(project, bid, active), rate_in=r["in"], rate_out=r["out"],
                         raw_out=r["raw"], produced=r["produced"], line_rate=r["line_rate"],
@@ -929,18 +1072,30 @@ def compute(project: Project) -> DataResult:
             issues.append(DataIssue("warn", bid, f"{b.name}: a data producer with no channels makes no data."))
         if role == "processor":
             block = _f(p, "ram_block")
-            cores = 0
-            comp = _f(p, "compression")
-            if _f(p, "comp_rate") > 0 and comp > 1.0:
-                cores = math.ceil(r["in"] / 8 / _f(p, "comp_rate") - 1e-9) if r["in"] > 0 else 0
-            row.comp_cores = cores
             bufs = [dict(x) for x in (p.get("data_buffers") or [])]
-            if cores and _f(p, "comp_ram") > 0:
-                bufs.append({"name": f"Compressor x{cores}", "unit": "kbit", "size": _f(p, "comp_ram") / KBIT,
-                             "copies": cores, "place": "internal"})
-            # buffers are sized by the data the block gets in any state (the RAM is fixed in the design)
+            # the pipeline, stage by stage: what goes in and out, and the cores (engines) each needs
+            taps = r["taps"]
+            for k, st in enumerate(stages(p)):
+                rin_s, rout_s = taps[k], taps[k + 1]
+                core = _f(st, "core_rate")
+                cores = math.ceil(rin_s / 8 / core - 1e-9) if core > 0 and rin_s > 0 else 0
+                name = str(st.get("name", "")) or f"Stage {k + 1}"
+                row.stages.append({"name": name, "kind": st.get("kind", "reduce"), "factor": stage_factor(st),
+                                   "pct": _f(st, "pct"), "ratio": _f(st, "ratio"), "rate_in": rin_s,
+                                   "rate_out": rout_s, "core_rate": core, "cores": cores,
+                                   "core_ram": _f(st, "core_ram")})
+                row.comp_cores += cores
+                if cores and _f(st, "core_ram") > 0:
+                    bufs.append({"name": f"{name} x{cores} cores", "unit": "kbit", "size": _f(st, "core_ram") / KBIT,
+                                 "copies": cores, "place": "internal"})
+            # buffers are sized by the data the block gets in any state (the RAM is fixed in the design), after its
+            # discard stages - dropped data (dummy pixels, overscan) is never stored
             streams = r["streams_in"] or next((f[0][bid]["streams_in"] for _w, f in per_state
                                                if f[0][bid]["streams_in"]), [])
+            keep = math.prod(stage_factor(st) for st in stages(p) if st.get("kind") == "discard")
+            if keep != 1.0:
+                streams = [Stream(x.name, x.line_bits * keep, x.pixel_bits, x.frame_lines, x.rate * keep)
+                           for x in streams]
             for buf in bufs:
                 copies = max(int(_f(buf, "copies")), 1)
                 one, basis = _buffer_bits(buf, streams)
@@ -975,7 +1130,7 @@ def compute(project: Project) -> DataResult:
                 flag(row, row.proc_util, f"{b.name} datapath ({r['raw'] / 1e6:.0f} of "
                      f"{row.proc_capacity / 1e6:.0f} Mbit/s at the processing clock)", bid)
             # FPGA pins and transceivers its data links use (FPGA_Connection sheet)
-            for l in _data_links(project):
+            for l in _physical_links(project):
                 if bid not in (l["provider"], l["dependent"]):
                     continue
                 other = project.blocks[l["dependent"] if l["provider"] == bid else l["provider"]]
@@ -983,6 +1138,44 @@ def compute(project: Project) -> DataResult:
                 row.io_detail.append({"what": f"{'to' if l['provider'] == bid else 'from'} {other.name}",
                                       "standard": str(l.get("standard", "Custom")), "pins": pins, "xcvr": xcvr,
                                       "note": note})
+            # what sits inside the FPGA at its edges: a memory controller per memory, a NAND controller per NAND
+            # interface, a host per eMMC/SSD, an interface core per link
+            n_mem = sum(1 for l in links_out.get(bid, [])
+                        if project.blocks[l["dependent"]].get("data_role", "none") == "memory")
+            nand_ifs = 0
+            for l in _physical_links(project):
+                if bid not in (l["provider"], l["dependent"]):
+                    continue
+                other = project.blocks[l["dependent"] if l["provider"] == bid else l["provider"]]
+                q, orole = other.params, other.get("data_role", "none")
+                if orole == "memory":
+                    row.controllers.append({"what": f"{q.get('mem_standard', 'DDR')} controller", "to": other.name,
+                                            "count": 1, "detail": f"{int(_f(q, 'mem_width'))} bit"})
+                elif orole == "storage" and q.get("sto_type", "NAND") == "NAND":
+                    n = max(int(_f(q, "nand_ifs")), 1) * max(int(_f(q, "quantity", 1)), 1)
+                    nand_ifs += n
+                    row.controllers.append({"what": "NAND controller", "to": other.name, "count": n,
+                                            "detail": f"{q.get('nand_if', 'NV-DDR3')}, one per interface"})
+                elif orole == "storage":
+                    n = max(int(_f(q, "quantity", 1)), 1)
+                    row.controllers.append({"what": f"{q.get('sto_type', 'eMMC')} host", "to": other.name,
+                                            "count": n, "detail": "one per device"})
+                else:
+                    std = str(l.get("standard", "Custom"))
+                    lanes = max(int(_f(l, "lanes", 1)), 1)
+                    row.controllers.append({"what": f"{std} {'receiver' if l['dependent'] == bid else 'transmitter'}",
+                                            "to": other.name, "count": 1,
+                                            "detail": f"{lanes} lanes" if lanes > 1 else ""})
+            if int(_f(p, "mem_ctrl")) and n_mem:
+                for c in row.controllers:
+                    if c["what"].endswith(" controller") and c["what"] != "NAND controller":
+                        c["count"] = max(int(_f(p, "mem_ctrl")) // n_mem, 1)
+            if int(_f(p, "nand_ctrl")) and nand_ifs:
+                total = int(_f(p, "nand_ctrl"))
+                nands = [c for c in row.controllers if c["what"] == "NAND controller"]
+                for c in nands:
+                    c["count"] = max(round(total * c["count"] / nand_ifs), 1)
+                    c["detail"] += f" ({c['count']} set)"
             other_io = int(_f(p, "io_other"))
             if other_io:
                 row.io_detail.append({"what": "other (control, sequencing, monitoring)", "standard": "",
@@ -1047,7 +1240,16 @@ def compute(project: Project) -> DataResult:
                  + (f", plus {read_bps / 1e6:.0f} MB/s played back)" if read_bps > 0 else ")"), row.block_id)
             # the daily balance: written vs. played back, averaged over the mission profile
             row.day_in = row.mission_avg_in / 8 * 86400
-            row.day_out = row.mission_avg_out / 8 * 86400
+            # played back a day: along each link, its mission average - or for a downlink counting ground
+            # passes, its capacity over the passes' contact time
+            row.day_out = 0.0
+            for l in links_out.get(row.block_id, []):
+                dst = project.blocks[l["dependent"]]
+                if dst.get("data_role", "none") == "downlink" and dst.params.get("dl_contacts") == "passes":
+                    row.day_out += (downlink_capacity(dst.params) * _share(l)
+                                    * contact_seconds_per_day(project, dst.id) / 8)
+                else:
+                    row.day_out += avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)) / 8 * 86400
             gain = row.day_in - row.day_out
             row.days_to_full = row.capacity / gain if gain > 1e-9 and row.capacity > 0 else None
             downlinked = any(project.blocks[l["dependent"]].get("data_role", "none") in ("downlink", "none")
@@ -1083,6 +1285,9 @@ def compute(project: Project) -> DataResult:
                 issues.append(DataIssue("warn", row.block_id, f"{b.name}: storage capacity not set."))
         elif row.role == "downlink":
             row.dl_capacity = downlink_capacity(p)
+            row.dl_info_rate = downlink_info_rate(p)
+            row.contact_s = contact_seconds_per_day(project, row.block_id)
+            row.day_capacity = row.dl_capacity * row.contact_s / 8
             from_storage = sum(link_rate.get(l["id"], 0.0) for l in _data_links(project)
                                if l["dependent"] == row.block_id
                                and project.blocks[l["provider"]].get("data_role", "none") == "storage")
@@ -1106,12 +1311,14 @@ def compute(project: Project) -> DataResult:
         links.append(row)
 
     out = DataResult(blocks, links, issues, active, max_util, run_s, mission_h)
+    out.paths = _paths(project, res, link_rate)
     out.total_produced = sum(sum(c["rate"] for c in r.produced) for r in blocks if r.role == "producer")
     out.total_stored = sum(r.rate_in for r in blocks if r.role == "storage")
     out.mission_stored = sum(r.mission_bytes for r in blocks if r.role == "storage")
     out.day_produced = sum(r.mission_avg_out for r in blocks if r.role == "producer") / 8 * 86400
     # sent per day: live data, plus what the storage plays back - no more than was written to it
-    sent = sum(r.mission_avg_in for r in blocks if r.role == "downlink") / 8 * 86400
+    sent = sum(r.day_capacity if project.blocks[r.block_id].params.get("dl_contacts") == "passes"
+               else r.mission_avg_in / 8 * 86400 for r in blocks if r.role == "downlink")
     stores = [r for r in blocks if r.role == "storage"]
     out.day_downlinked = max(sent - sum(r.day_out for r in stores), 0.0) + sum(min(r.day_in, r.day_out)
                                                                               for r in stores)

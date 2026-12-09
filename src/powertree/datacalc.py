@@ -80,6 +80,13 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         _row("Data downlinked per day", d.day_downlinked / dr.GBYTE if d.day_downlinked else "no downlink",
              "GB/day" if d.day_downlinked else "", "downlinks, mission average x 24 h"),
     ]
+    if d.paths:
+        def step(h: dict) -> str:
+            note = f" [{h['note']}]" if h["note"] else ""
+            return f"{h['name']}{note} {h['rate'] / 8e6:,.4g} MB/s"
+        items += [_head("Data lifecycle (rate arriving at each step, now)"),
+                  _table(["From", "Path"], [[path[0]["name"], "  →  ".join(step(h) for h in path)]
+                                            for path in d.paths])]
     checks = [[i.severity.upper(), i.message] for i in d.issues]
     if checks:
         items += [_head("Findings"), _table(["", "Finding"], checks,
@@ -108,7 +115,8 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
             _row("Ground speed", v, "m/s", "√(g Re⁴ / (Re + h)³)"),
             _row("Orbital period", period / 60, "min", "2π √((Re + h)³ / (g Re²))"),
             _row("Orbits per day", 86400 / period, "", "24 h / period"),
-            _row("Swath", swath / 1e3, "km", "pixels per row x GSD (widest channel)"),
+            _row("Swath", swath / 1e3, "km", "pixels per row x GSD (widest channel)",
+                 note="counts every pixel read out, dummy ones too"),
             _row("Lines covered per second", v / gsd if gsd else 0, "lines/s", "ground speed / GSD"),
             _head("Imaging time"),
             _row("Share of the mission imaging", duty * 100, "%", "mission profile: states where it is On"),
@@ -186,16 +194,33 @@ def _producer(b: dr.DataBlock, p: dict, d: dr.DataResult) -> list[dict]:
 
 
 def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[dict]:
-    comp = max(dr._f(p, "compression"), 1.0)
     raw = b.raw_out
     items = [
         _head("Throughput"),
         _row("Data in", b.rate_in / 8e6, "MB/s", "Σ incoming data links"),
-        _row("Through the datapath", raw / 8e6, "MB/s", "data in (+ any own channels), uncompressed"),
-        _row("Compression / reduction", comp, ":1", note="worst case" if comp > 1 else "none"),
-        _row("Overhead added", dr._f(p, "proc_overhead") * 100, "%", note="packetisation, file system, ECC"),
-        _row("Data out", b.rate_out / 8e6, "MB/s", "datapath / compression ratio x (1 + overhead)"),
+        _row("Into the pipeline", raw / 8e6, "MB/s", "data in (+ any own channels)"),
     ]
+    if b.stages:
+        rows = []
+        for k, st in enumerate(b.stages, 1):
+            does = {"discard": f"drops {st['pct'] * 100:.4g} %", "reduce": f"÷ {st['ratio']:.4g}",
+                    "add": f"adds {st['pct'] * 100:.4g} %"}.get(st["kind"], "")
+            rows.append([k, st["name"], does, st["rate_in"] / 8e6, st["rate_out"] / 8e6,
+                         st["core_rate"] / 1e6 if st["core_rate"] else "–",
+                         st["rate_in"] / 8 / st["core_rate"] if st["core_rate"] else "–", st["cores"] or "–",
+                         st["core_ram"] / dr.KBIT * st["cores"] if st["cores"] and st["core_ram"] else "–"])
+        items += [
+            _head("Pipeline"),
+            _table(["#", "Stage", "Does", "In [MB/s]", "Out [MB/s]", "Per core [MB/s]", "Cores (exact)", "Cores",
+                    "Core RAM [kbit]"], rows),
+            _row("", "out = in x (1 − dropped) / ratio x (1 + added), stage by stage; a link can carry the data "
+                     "after any stage"),
+        ]
+    items.append(_row("Data out", b.rate_out / 8e6, "MB/s", "after the last stage"))
+    if b.controllers:
+        items += [_head("Controllers and interfaces inside"),
+                  _table(["Block", "For", "Count", "Detail"],
+                         [[c["what"], c["to"], c["count"], c["detail"]] for c in b.controllers])]
     if b.proc_capacity:
         clk, width = dr._f(p, "proc_clock"), dr._f(p, "proc_width")
         items += [
@@ -205,16 +230,6 @@ def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[
             _row("Datapath throughput", b.proc_capacity / 8e6, "MB/s", "clock x width / 8"),
             _row("Busy", (b.proc_util or 0) * 100, "%", "through the datapath / throughput",
                  status=_busy(b.proc_util, margin)),
-        ]
-    rate_core = dr._f(p, "comp_rate")
-    if comp > 1 and rate_core > 0:
-        exact = b.rate_in / 8 / rate_core
-        items += [
-            _head("Compressor"),
-            _row("Throughput per core", rate_core / 1e6, "MB/s", note="e.g. an IP core's datasheet figure"),
-            _row("Cores needed", exact, "", "data in / throughput per core"),
-            _row("Rounded up", b.comp_cores, "cores"),
-            _row("RAM per core", dr._f(p, "comp_ram") / dr.KBIT, "kbit"),
         ]
     block = dr._f(p, "ram_block")
     rows = []
@@ -440,12 +455,33 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
     return items
 
 
+def _carries(payload: str, params: dict) -> str:
+    if payload.startswith("stage:"):
+        k = int(payload.split(":")[1]) if payload.split(":")[1].isdigit() else 0
+        st = dr.stages(params)
+        return f"after stage {k}" + (f" ({st[k - 1].get('name', '')})" if 0 < k <= len(st) else "")
+    return payload
+
+
 def _downlink(project: Project, b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
-    duty = _duty(project, b.block_id)
-    rate, eff = dr._f(p, "dl_rate"), dr._f(p, "dl_eff")
-    return [
-        _head("Link"),
-        _row("Information rate", rate / 1e6, "Mbit/s", note="after channel coding"),
+    eff = dr._f(p, "dl_eff")
+    items = [_head("Link")]
+    if p.get("dl_mode") == "modcod":
+        mod = str(p.get("dl_mod", "QPSK"))
+        items += [
+            _row("Symbol rate", dr._f(p, "dl_symrate") / 1e6, "Msym/s"),
+            _row("Modulation", mod, note=f"{dr.MODULATIONS.get(mod, 2)} bits per symbol"),
+            _row("Code rate", dr._f(p, "dl_code"), "", note="information bits per coded bit"),
+            _row("Information rate", b.dl_info_rate / 1e6, "Mbit/s", "symbol rate x bits per symbol x code rate"),
+        ]
+    else:
+        items.append(_row("Information rate", b.dl_info_rate / 1e6, "Mbit/s", note="after channel coding"))
+    passes = p.get("dl_contacts") == "passes"
+    contacts = ([_row("Passes per day", dr._f(p, "dl_passes"), "", note="over all ground stations"),
+                 _row("Usable minutes per pass", dr._f(p, "dl_pass_min"), "min")] if passes else
+                [_row("Share of the mission transmitting", b.contact_s / 864, "%",
+                      "mission profile: states where it is On")])
+    return items + [
         _row("Efficiency", eff * 100, "%", note="transfer frame headers, idle frames"),
         _row("Usable", b.dl_capacity / 1e6, "Mbit/s", "rate x efficiency"),
         _head("Now"),
@@ -454,9 +490,10 @@ def _downlink(project: Project, b: dr.DataBlock, p: dict, margin: float) -> list
         _row("Live share", (b.util or 0) * 100, "%", "live / usable", status=_busy(b.util, margin),
              note="playback takes the rest, until the storage is empty"),
         _head("Contacts"),
-        _row("Share of the mission transmitting", duty * 100, "%", "mission profile: states where it is On"),
-        _row("Contact time per day", duty * 24 * 60, "min"),
-        _row("Capacity per day", b.dl_capacity * duty / 8 * 86400 / dr.GBYTE, "GB/day",
+        *contacts,
+        _row("Contact time per day", b.contact_s / 60, "min",
+             "passes x minutes per pass" if passes else "share x 24 h"),
+        _row("Capacity per day", b.day_capacity / dr.GBYTE, "GB/day",
              "usable x contact time per day", note="what it can send; the storage's daily balance says what it does"),
     ]
 
@@ -508,7 +545,8 @@ def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project
         items.append(_row("Pixel capacity", l.capacity / depth / 1e6, "Mpixel/s",
                           f"usable / {depth} bit per pixel ({l.capacity / depth / lanes / 1e6:.4g} per lane)"))
     items += [
-        _row("Carries", l.payload, note="processed = after compression; raw = before"),
+        _row("Carries", _carries(l.payload, project.blocks[l.provider].params),
+             note="raw = what the provider receives; processed = after its last stage"),
         _row("Share of the stream", dr._f(link, "share") * 100, "%"),
         _row("Rate", l.rate / 1e6, "Mbit/s", "provider output x share"),
         _row("", l.rate / 8e6, "MB/s"),
