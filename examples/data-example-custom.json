@@ -1,0 +1,1716 @@
+{
+  "version": 1,
+  "settings": {
+    "ambient_c": 25,
+    "scenario": "typ",
+    "source_corner": "typ",
+    "mission_h": 43800,
+    "mission_unit": "y",
+    "thermal_derating": true,
+    "show_mpn": true,
+    "active_system_state": "IMAGING",
+    "target_r": 0,
+    "switch_p": 1,
+    "derate_tj_c": 110,
+    "derate_i": 0.75,
+    "state_shares": {
+      "": 98,
+      "IMAGING": 2
+    },
+    "dormant_ratio": 0.1,
+    "data_max_util": 0.8,
+    "data_run_s": 360,
+    "seu_config": 9.18e-12,
+    "seu_uram": 5.29e-9
+  },
+  "system_states": [
+    "IMAGING"
+  ],
+  "blocks": [
+    {
+      "id": "69baf1dc",
+      "kind": "source",
+      "name": "12V_IN",
+      "x": 0,
+      "y": 260,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "in_rel": false,
+        "rel_unit": "MTBF (h)",
+        "rel_value": null,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "12V",
+          "group": "",
+          "regulation": "controlled",
+          "v": 12,
+          "v_min": 12,
+          "v_typ": 12,
+          "v_max": 12,
+          "imax": 5
+        }
+      ]
+    },
+    {
+      "id": "9d15a424",
+      "kind": "regulator",
+      "name": "BUCK",
+      "x": 220,
+      "y": 260,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 0.0001,
+        "iq_idle": 0,
+        "vin_min": 4.5,
+        "vin_max": 24,
+        "imax": 3,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 40,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.6,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0,
+          "imax": 3,
+          "isink_max": 0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "f16887aa",
+      "kind": "regulator",
+      "name": "PMIC",
+      "x": 460,
+      "y": 120,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 0.00015,
+        "iq_idle": 0,
+        "vin_min": 2.7,
+        "vin_max": 5.5,
+        "imax": 5,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 35,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 80,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "BUCK1",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0,
+          "imax": 4,
+          "isink_max": 0,
+          "eta_curve": ""
+        },
+        {
+          "name": "BUCK2",
+          "group": "",
+          "vout": 1.8,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0,
+          "imax": 2,
+          "isink_max": 0,
+          "eta_curve": ""
+        },
+        {
+          "name": "BUCK3",
+          "group": "",
+          "vout": 1.2,
+          "mode": "switching",
+          "eta": 0.88,
+          "dropout": 0.25,
+          "imax": 1,
+          "isink_max": 0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "debdf8aa",
+      "kind": "regulator",
+      "name": "LDO",
+      "x": 460,
+      "y": 400,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 0.00005,
+        "iq_idle": 0,
+        "vin_min": 2.2,
+        "vin_max": 6,
+        "imax": 1,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 60,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.3,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1,
+          "isink_max": 0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "4a55493f",
+      "kind": "load",
+      "name": "CIS125",
+      "x": 740,
+      "y": 0,
+      "scale": 1,
+      "state_overrides": {
+        "IMAGING": "on"
+      },
+      "params": {
+        "state": "idle",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "CIS125",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 100,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "producer",
+        "data_channels": [
+          {
+            "name": "PAN",
+            "type": "image",
+            "pixels": 16640,
+            "rows": 4,
+            "bits": 12,
+            "line_div": 1
+          },
+          {
+            "name": "MS",
+            "type": "image",
+            "pixels": 8320,
+            "rows": 6,
+            "bits": 12,
+            "line_div": 2
+          }
+        ],
+        "line_rate_mode": "orbit",
+        "orbit_alt": 450000,
+        "gsd": 0.5,
+        "data_pos": {
+          "x": 560,
+          "y": 80
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.004,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "8a3421b1",
+      "kind": "load",
+      "name": "FPGA",
+      "x": 740,
+      "y": 170,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "XQKU15P",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 12,
+        "tj_max": 100,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 150,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "processor",
+        "fpga_part": "XQKU15P",
+        "ram_int": 74029465.6,
+        "ram_block": 294912,
+        "xcvr_avail": 76,
+        "io_avail": 668,
+        "data_stages": [
+          {
+            "id": "drop",
+            "name": "Drop dummy pixels",
+            "kind": "discard",
+            "pct": 0.01201923076923077
+          },
+          {
+            "id": "ramc",
+            "name": "RAM controller",
+            "kind": "pass",
+            "x": 266,
+            "y": 100
+          },
+          {
+            "id": "comp",
+            "name": "Lossless compression",
+            "kind": "reduce",
+            "ratio": 1.5,
+            "core_rate": 600000000,
+            "core_ram": 294912
+          },
+          {
+            "id": "nandc",
+            "name": "NAND controller",
+            "kind": "pass",
+            "count": 6,
+            "core_rate": 258000000,
+            "x": 786,
+            "y": 160
+          },
+          {
+            "id": "eth",
+            "name": "10G Ethernet MAC",
+            "kind": "pass",
+            "x": 1206,
+            "y": 160
+          },
+          {
+            "id": "167001",
+            "name": "Live Processing Block",
+            "kind": "pass",
+            "x": 266,
+            "y": 180
+          },
+          {
+            "id": "099b61",
+            "name": "RAM controller (copy)",
+            "kind": "pass",
+            "x": 1426,
+            "y": 160
+          },
+          {
+            "id": "e0c657",
+            "name": "NAND controller (copy)",
+            "kind": "pass",
+            "count": 6,
+            "core_rate": 258000000,
+            "x": 986,
+            "y": 80
+          }
+        ],
+        "data_routes": [
+          {
+            "from": "drop",
+            "to": "ramc"
+          },
+          {
+            "from": "ramc",
+            "to": "comp"
+          },
+          {
+            "from": "comp",
+            "to": "nandc"
+          },
+          {
+            "from": "nandc",
+            "to": "eth"
+          },
+          {
+            "from": "drop",
+            "to": "167001"
+          },
+          {
+            "from": "167001",
+            "to": "comp"
+          },
+          {
+            "from": "comp",
+            "to": "e0c657"
+          }
+        ],
+        "io_other": 38,
+        "data_buffers": [
+          {
+            "name": "PAN A-B delay",
+            "size": 72,
+            "unit": "lines",
+            "channel": "PAN",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "PAN output",
+            "size": 2,
+            "unit": "lines",
+            "channel": "PAN",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "MS output",
+            "size": 2,
+            "unit": "lines",
+            "channel": "MS",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "NAND page buffers",
+            "size": 2324,
+            "unit": "kbit",
+            "channel": "",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "Ethernet",
+            "size": 224,
+            "unit": "kbit",
+            "channel": "",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "Frame store",
+            "size": 1024,
+            "unit": "lines",
+            "channel": "",
+            "copies": 2,
+            "place": "external"
+          }
+        ]
+      },
+      "ports": [
+        {
+          "name": "VCCINT",
+          "group": "",
+          "vnom": 0.85,
+          "tol": 3,
+          "model": "current",
+          "typ": 2,
+          "max": 3,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCAUX",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.3,
+          "max": 0.45,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "bf3e5aeb",
+      "kind": "load",
+      "name": "OBC",
+      "x": 740,
+      "y": 430,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 30,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_pos": {
+          "x": 3500,
+          "y": -20
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "91aefba5",
+      "kind": "load",
+      "name": "DDR4",
+      "x": 1040,
+      "y": 80,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 95,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "memory",
+        "mem_standard": "DDR4",
+        "mem_mts": 2400,
+        "mem_width": 16,
+        "mem_burst": 8,
+        "mem_eff": 0.9,
+        "mem_access": 2,
+        "mem_size": 8589934592,
+        "data_pos": {
+          "x": 1320,
+          "y": -280
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 1.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.25,
+          "max": 0.45,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "4d51e4ec",
+      "kind": "load",
+      "name": "NAND",
+      "x": 1040,
+      "y": 300,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "UT81NDQ512G8T",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 3,
+        "theta_ja": 45,
+        "tj_max": 85,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "storage",
+        "sto_type": "NAND",
+        "sto_size": 202937204736,
+        "sto_endurance": 40000,
+        "nand_if": "NV-DDR3",
+        "nand_mts": 666,
+        "nand_tprog": 0.000226,
+        "nand_tprog_eol": 0.00075,
+        "data_pos": {
+          "x": 1800,
+          "y": -320
+        }
+      },
+      "ports": [
+        {
+          "name": "VCC",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.05,
+          "max": 0.15,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCQ",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "c8f97adf",
+      "kind": "load",
+      "name": "Ethernet PHY",
+      "x": 1040,
+      "y": 520,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2940,
+          "y": -140
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "b9ea395c",
+      "kind": "load",
+      "name": "Ka-band TX",
+      "x": 1520,
+      "y": 260,
+      "scale": 1,
+      "state_overrides": {
+        "IMAGING": "off"
+      },
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "Ka-band TX",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 1,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "downlink",
+        "dl_mode": "modcod",
+        "dl_symrate": 600000000,
+        "dl_mod": "16APSK",
+        "dl_code": 0.75,
+        "dl_eff": 0.95,
+        "dl_contacts": "passes",
+        "dl_passes": 16,
+        "dl_pass_min": 12,
+        "data_pos": {
+          "x": 3900,
+          "y": -180
+        }
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 12,
+          "tol": 10,
+          "model": "power",
+          "typ": 25,
+          "max": 30,
+          "idle": 2,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "eada513a",
+      "kind": "load",
+      "name": "X-band TX",
+      "x": 1520,
+      "y": 480,
+      "scale": 1,
+      "state_overrides": {
+        "IMAGING": "off"
+      },
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "X-band TX",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 1,
+        "tj_max": 125,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "downlink",
+        "dl_mode": "modcod",
+        "dl_symrate": 100000000,
+        "dl_mod": "8PSK",
+        "dl_code": 0.75,
+        "dl_eff": 0.95,
+        "dl_contacts": "passes",
+        "dl_passes": 10,
+        "dl_pass_min": 10,
+        "data_pos": {
+          "x": 3880,
+          "y": 80
+        }
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 12,
+          "tol": 10,
+          "model": "power",
+          "typ": 12,
+          "max": 15,
+          "idle": 1,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "88fdea7a",
+      "kind": "load",
+      "name": "NAND_2",
+      "x": 1080,
+      "y": 340,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "UT81NDQ512G8T",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 3,
+        "theta_ja": 45,
+        "tj_max": 85,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "storage",
+        "sto_type": "NAND",
+        "sto_size": 202937204736,
+        "sto_endurance": 40000,
+        "nand_if": "NV-DDR3",
+        "nand_mts": 666,
+        "nand_tprog": 0.000226,
+        "nand_tprog_eol": 0.00075,
+        "data_pos": {
+          "x": 2060,
+          "y": -280
+        }
+      },
+      "ports": [
+        {
+          "name": "VCC",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.05,
+          "max": 0.15,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCQ",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "b064a3a7",
+      "kind": "load",
+      "name": "Ethernet PHY_2",
+      "x": 1080,
+      "y": 560,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2920,
+          "y": 0
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "e8aa0b29",
+      "kind": "load",
+      "name": "Ethernet PHY_3",
+      "x": 1080,
+      "y": 560,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2920,
+          "y": 0
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "9349b643",
+      "kind": "load",
+      "name": "Ethernet PHY_4",
+      "x": 1080,
+      "y": 560,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2920,
+          "y": -100
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "7cbc4187",
+      "kind": "load",
+      "name": "ETH_PHY",
+      "x": 3040,
+      "y": -300,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none"
+      },
+      "ports": [
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.15,
+          "max": 0.25,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 2.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.06,
+          "max": 0.1,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDIO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "e65bd022",
+      "kind": "load",
+      "name": "Ethernet PHY_5",
+      "x": 1080,
+      "y": 560,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2920,
+          "y": -100
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "31a3027f",
+      "kind": "load",
+      "name": "Ethernet PHY_6",
+      "x": 1120,
+      "y": 600,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_pos": {
+          "x": 2920,
+          "y": -100
+        }
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "3e9f3e18",
+      "kind": "load",
+      "name": "ADC",
+      "x": 1160,
+      "y": 320,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 30,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "producer",
+        "data_channels": [
+          {
+            "name": "Samples",
+            "type": "samples",
+            "adc_ch": 2,
+            "sps": 125000000,
+            "bits": 14
+          }
+        ],
+        "data_pos": {
+          "x": 1140,
+          "y": 300
+        }
+      },
+      "ports": [
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.35,
+          "max": 0.45,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.15,
+          "max": 0.2,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "08c470b8",
+      "kind": "load",
+      "name": "ETH_PHY_2",
+      "x": 560,
+      "y": -60,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none"
+      },
+      "ports": [
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.15,
+          "max": 0.25,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 2.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.06,
+          "max": 0.1,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDIO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "b662b0a6",
+      "kind": "load",
+      "name": "ETH_PHY_3",
+      "x": 680,
+      "y": -120,
+      "scale": 1,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40,
+        "tj_max": 105,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20,
+        "rel_source": "",
+        "t_ref": 25,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none"
+      },
+      "ports": [
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.15,
+          "max": 0.25,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 2.5,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.06,
+          "max": 0.1,
+          "idle": 0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VDDIO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04,
+          "idle": 0,
+          "redundancy": "single"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "src": "69baf1dc",
+      "src_port": 0,
+      "dst": "9d15a424",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "9d15a424",
+      "src_port": 0,
+      "dst": "f16887aa",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "9d15a424",
+      "src_port": 0,
+      "dst": "debdf8aa",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 0,
+      "dst": "8a3421b1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 1,
+      "dst": "8a3421b1",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "debdf8aa",
+      "src_port": 0,
+      "dst": "8a3421b1",
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 1,
+      "dst": "4a55493f",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 2,
+      "dst": "91aefba5",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "debdf8aa",
+      "src_port": 0,
+      "dst": "4d51e4ec",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 1,
+      "dst": "4d51e4ec",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "debdf8aa",
+      "src_port": 0,
+      "dst": "bf3e5aeb",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "69baf1dc",
+      "src_port": 0,
+      "dst": "b9ea395c",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "69baf1dc",
+      "src_port": 0,
+      "dst": "eada513a",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "f16887aa",
+      "src_port": 1,
+      "dst": "c8f97adf",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1
+    },
+    {
+      "src": "debdf8aa",
+      "src_port": 0,
+      "dst": "c8f97adf",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1
+    }
+  ],
+  "id": "a551a82854e4458287db45d82bbb37e7",
+  "redundancy_groups": [],
+  "signal_links": [
+    {
+      "id": "5be4cdac",
+      "provider": "4a55493f",
+      "dependent": "8a3421b1",
+      "label": "pixels",
+      "data": true,
+      "standard": "SERDES 8b/10b",
+      "lane_rate": 2000000000,
+      "lanes": 20,
+      "efficiency": 0.8,
+      "payload": "auto",
+      "share": 1,
+      "dst_fn": "drop"
+    },
+    {
+      "id": "f1b5bc31",
+      "provider": "8a3421b1",
+      "dependent": "91aefba5",
+      "label": "frame store",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0,
+      "lanes": 1,
+      "efficiency": 1,
+      "payload": "auto",
+      "share": 1,
+      "src_fn": "ramc",
+      "read_back": true
+    },
+    {
+      "id": "eef03460",
+      "provider": "8a3421b1",
+      "dependent": "4d51e4ec",
+      "label": "compressed ⇄ playback",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0,
+      "lanes": 1,
+      "efficiency": 1,
+      "payload": "auto",
+      "share": 1,
+      "src_fn": "nandc",
+      "read_back": true
+    },
+    {
+      "id": "bfb3d809",
+      "provider": "8a3421b1",
+      "dependent": "c8f97adf",
+      "label": "XFI",
+      "data": true,
+      "standard": "Ethernet 10G",
+      "lane_rate": 10000000000,
+      "lanes": 1,
+      "efficiency": 0.957,
+      "payload": "auto",
+      "share": 1,
+      "src_fn": "eth",
+      "own_fwd": 50000,
+      "own_back": 50000
+    },
+    {
+      "id": "a0c138ff",
+      "provider": "c8f97adf",
+      "dependent": "bf3e5aeb",
+      "label": "playback · TC/HK",
+      "data": true,
+      "standard": "Ethernet 10G",
+      "lane_rate": 10000000000,
+      "lanes": 1,
+      "efficiency": 0.957,
+      "payload": "auto",
+      "share": 1,
+      "own_fwd": 50000,
+      "own_back": 50000
+    },
+    {
+      "id": "1f79d48e",
+      "provider": "bf3e5aeb",
+      "dependent": "b9ea395c",
+      "label": "Ka playback",
+      "data": true,
+      "standard": "SERDES 8b/10b",
+      "lane_rate": 2500000000,
+      "lanes": 4,
+      "efficiency": 0.8,
+      "payload": "auto",
+      "share": 1,
+      "fill": true
+    },
+    {
+      "id": "596d03be",
+      "provider": "bf3e5aeb",
+      "dependent": "eada513a",
+      "label": "X playback",
+      "data": true,
+      "standard": "LVDS (raw)",
+      "lane_rate": 400000000,
+      "lanes": 2,
+      "efficiency": 1,
+      "payload": "auto",
+      "share": 1,
+      "fill": true
+    },
+    {
+      "id": "854a6a06",
+      "provider": "8a3421b1",
+      "dependent": "4a55493f",
+      "label": "sensor config",
+      "data": true,
+      "standard": "SPI",
+      "lane_rate": 10000000,
+      "lanes": 1,
+      "efficiency": 0.95,
+      "payload": "none",
+      "share": 1,
+      "own_fwd": 100000,
+      "own_back": 20000
+    },
+    {
+      "id": "0a1eaaa7",
+      "provider": "88fdea7a",
+      "dependent": "8a3421b1",
+      "label": "",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0,
+      "lanes": 1,
+      "efficiency": 0.75,
+      "payload": "auto",
+      "share": 1,
+      "dst_fn": "e0c657"
+    }
+  ]
+}

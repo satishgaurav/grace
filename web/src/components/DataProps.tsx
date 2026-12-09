@@ -752,9 +752,14 @@ export function FunctionProps({
           ))}
         {!into.length && !links.some((l) => l.dependent === b.id) && (
           <li className="text-slate-400">
-            {stages[0]?.id === fn || !routes.some((r) => r.to === fn)
+            {!routesOf(b.params).explicit ||
+            stages.find(
+              (x) =>
+                !routes.some((r) => r.to === x.id) &&
+                !linksOf(project).some((l) => l.dependent === b.id && l.dst_fn === x.id),
+            )?.id === fn
               ? "data arriving at the processor without a function named"
-              : "–"}
+              : "nothing yet: draw a route or link into its left square"}
           </li>
         )}
       </ul>

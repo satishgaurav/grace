@@ -84,6 +84,7 @@ export function cut(): boolean {
     if (!copyFns()) return false;
     useStore.getState().edit((p) => fns.fns.reduce((q, fn) => removeStage(q, fns.block, fn), p));
     useStore.getState().select([fns.block]);
+    useNotice.getState().show(`Cut ${fnWord(fns.fns.length)}`);
     return true;
   }
   if (!copy()) return false;

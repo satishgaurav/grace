@@ -835,3 +835,44 @@ describe("copying functions inside a processor", () => {
     );
   });
 });
+
+describe("copying blocks on the data path", () => {
+  it("keeps the data links' settings and moves the Data-view place too", () => {
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("A", "load", [{ name: "P" }], {
+          data_role: "processor",
+          data_pos: { x: 100, y: 50 },
+        }),
+        block("B", "load", [{ name: "P" }], { data_role: "storage" }),
+      ],
+      signal_links: [
+        {
+          id: "l1",
+          provider: "A",
+          dependent: "B",
+          label: "nand",
+          data: true,
+          standard: "Memory / NAND bus",
+          src_fn: "nc",
+          read_back: true,
+          own_fwd: 1000,
+        },
+      ],
+    };
+    const { project, ids } = pasteClip(p, copySelection(p, ["A", "B"])!, 40);
+    const link = linksOf(project).find((l) => l.provider === ids[0])!;
+    expect(link).toMatchObject({
+      dependent: ids[1],
+      label: "nand",
+      data: true,
+      standard: "Memory / NAND bus",
+      src_fn: "nc",
+      read_back: true,
+      own_fwd: 1000,
+    });
+    expect(link.id).not.toBe("l1");
+    expect(project.blocks.find((b) => b.id === ids[0])!.params.data_pos).toEqual({ x: 140, y: 90 });
+  });
+});

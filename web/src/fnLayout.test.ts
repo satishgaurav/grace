@@ -12,6 +12,14 @@ describe("functions laid out inside a processor", () => {
     expect(l.width).toBeGreaterThan(x("nc"));
   });
 
+  it("doesn't put a new function on one the user moved into the row", () => {
+    const l = layoutFunctions([{ id: "a" }, { id: "b", x: 254, y: 132 }, { id: "c" }]);
+    expect(l.at.get("b")).toEqual({ x: 254, y: 132 });
+    const xs = ["a", "b", "c"].map((id) => l.at.get(id)!.x).sort((p, q) => p - q);
+    expect(xs[1] - xs[0]).toBeGreaterThanOrEqual(176);
+    expect(xs[2] - xs[1]).toBeGreaterThanOrEqual(176);
+  });
+
   it("keeps a function where the user put it", () => {
     const l = layoutFunctions([{ id: "a", x: 300, y: 200 }]);
     expect(l.at.get("a")).toEqual({ x: 300, y: 200 });

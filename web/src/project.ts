@@ -878,6 +878,10 @@ export function pasteClip(
       x: b.x + offset,
       y: b.y + offset,
     };
+    // its own place on the Data view moves by the same step, so it doesn't land on the original there
+    const dp = b.params.data_pos as { x?: unknown; y?: unknown } | undefined;
+    if (dp && typeof dp.x === "number" && typeof dp.y === "number")
+      copy.params = { ...copy.params, data_pos: { x: dp.x + offset, y: dp.y + offset } };
     idMap.set(b.id, copy.id);
     project.blocks.push(copy);
   }
@@ -894,8 +898,16 @@ export function pasteClip(
         connections: [...project.connections, { ...conn, priority: c.priority, share: c.share }],
       };
   }
-  for (const l of clip.links ?? [])
+  for (const l of clip.links ?? []) {
+    // the link with all its settings (data link, interface, lanes, functions, two-way, own traffic ...)
+    const before = new Set(linksOf(project).map((x) => x.id));
     project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label);
+    const made = linksOf(project).find((x) => !before.has(x.id));
+    if (made) {
+      const { id: _id, provider: _p, dependent: _d, ...rest } = structuredClone(l);
+      project = updateLink(project, made.id, rest);
+    }
+  }
   for (const g of clip.groups)
     project = addGroup(
       project,

@@ -16,10 +16,22 @@ export interface FnLayout {
 
 export function layoutFunctions(stages: { id: string; x?: unknown; y?: unknown }[]): FnLayout {
   const at = new Map<string, { x: number; y: number }>();
-  stages.forEach((s, k) => {
-    const placed = typeof s.x === "number" && typeof s.y === "number";
-    at.set(s.id, placed ? { x: s.x as number, y: s.y as number } : { x: PAD + k * COL, y: FN_TOP });
-  });
+  const placed = (s: { x?: unknown; y?: unknown }) =>
+    typeof s.x === "number" && typeof s.y === "number";
+  for (const s of stages) if (placed(s)) at.set(s.id, { x: s.x as number, y: s.y as number });
+  // the others take the row's slots in list order, skipping any a moved function already covers
+  const taken = [...at.values()];
+  const free = (x: number) =>
+    !taken.some((p) => Math.abs(p.x - x) < FN_W + 8 && Math.abs(p.y - FN_TOP) < FN_H + 8);
+  let slot = 0;
+  for (const s of stages) {
+    if (placed(s)) continue;
+    while (!free(PAD + slot * COL)) slot++;
+    const p = { x: PAD + slot * COL, y: FN_TOP };
+    at.set(s.id, p);
+    taken.push(p);
+    slot++;
+  }
   const right = Math.max(PAD + FN_W, ...[...at.values()].map((p) => p.x + FN_W));
   const bottom = Math.max(FN_TOP + FN_H, ...[...at.values()].map((p) => p.y + FN_H));
   return { width: Math.max(right + PAD, 260), height: bottom + PAD, at };
