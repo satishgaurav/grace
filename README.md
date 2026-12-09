@@ -410,9 +410,11 @@ during ground contacts).
   another processor): each copy is a separate IP block with its own id, unwired, so two RAMs can each have their
   own RAM controller (instead of *Instances* of one). A
   memory read back along a link counts its bandwidth as writes + reads. The Data view lays the data path out left
-  to right (producers, processors, memory / storage, downlinks) apart from the power diagram; dragging a block
-  there keeps its place for that view only, and the layout button puts them all back. Blocks off the data path
-  are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
+  to right along the data links, apart from the power diagram: a column per step (sensor, FPGA, its RAM / NAND /
+  PHYs, the OBC, the transmitters), each ordered so lines cross less; blocks reached only over control lines (HK
+  ADCs, the config flash) in a row under the block that drives them, unlinked ones at the bottom. Dragging a block
+  there keeps its place for that view only; *Lay out* in the arrange toolbar puts the selected blocks (or all)
+  back, and align / distribute work on the Data view's places there. Blocks off the data path are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
   way; every link has its own connection point, and lines leaving one side turn at different points.
 * **RAM as a buffer**: tick *Two-way: read back* on a link into a memory and it is one bus both ways (an arrow at
   each end): the function writing it passes on what it reads back, so the data really goes through the memory.

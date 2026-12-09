@@ -634,6 +634,27 @@ export function routesOf(params: Record<string, unknown>): { routes: Route[]; ex
   return { explicit: false, routes: ids.slice(1).map((to, i) => ({ from: ids[i], to })) };
 }
 
+/** Whether a data link is a control line - its own traffic only, not the data (as datarate._payload): set so,
+ * or "auto" into an ADC / a sensor, to or from a configuration memory, or on a control function. */
+export function isControlLine(p: Project, l: SignalLink): boolean {
+  const pay = l.payload ?? "auto";
+  if (pay === "none") return true;
+  if (pay !== "auto") return false;
+  const block = (id: string) => p.blocks.find((b) => b.id === id);
+  const src = block(l.provider);
+  const dst = block(l.dependent);
+  const kind = (b: Block | undefined, fn: string | undefined) =>
+    b?.params.data_role === "processor" && fn
+      ? stagesOf(b.params).find((x) => x.id === fn)?.kind
+      : undefined;
+  return (
+    ["producer", "config"].includes(String(dst?.params.data_role)) ||
+    src?.params.data_role === "config" ||
+    kind(src, l.src_fn) === "control" ||
+    kind(dst, l.dst_fn) === "control"
+  );
+}
+
 /** The canvas node of a function inside a processor, and back. */
 export const fnNodeId = (block: string, fn: string) => `${block}::${fn}`;
 export function parseFnNode(id: string): { block: string; fn: string } | null {

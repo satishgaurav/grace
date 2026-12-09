@@ -55,18 +55,17 @@ export function layoutFunctions(
 }
 
 // -- the Data view's own layout ------------------------------------------------------------------------------
-// Blocks on the data path are laid out the way data flows, left to right - producers, processors, memories and
-// storage, downlinks - each column stacked in the order the blocks have on the power diagram. A block the user
-// moved on the Data view keeps its own place there (params.data_pos), apart from the power diagram.
+// Blocks on the data path are laid out the way the data flows, left to right: a column per step along the data
+// links (a sensor, the FPGA, its RAM / NAND / PHYs, the OBC, the transmitters), each column ordered to follow the
+// columns before it so lines cross less, and centred on the tallest. Blocks reached only over control lines (a
+// housekeeping ADC on an SPI bus, the configuration flash) sit in a row under the block that drives them; blocks
+// with no links in a row at the bottom. A block the user moved on the Data view keeps its own place there
+// (params.data_pos), apart from the power diagram.
 
-const ROLE_COLUMN: Record<string, number> = {
-  producer: 0,
-  none: 1,
-  processor: 1,
-  memory: 2,
-  storage: 2,
-  downlink: 3,
-};
+const GAP_X = 120;
+const GAP_Y = 48;
+// within a column, before the ordering by links: memories, then storage, then the rest
+const ROLE_ORDER: Record<string, number> = { memory: 0, storage: 1 };
 
 export interface DataBlockBox {
   id: string;
@@ -76,6 +75,7 @@ export interface DataBlockBox {
   width: number;
   height: number;
   to?: string[]; // the blocks it sends data to (data-carrying links)
+  ctl?: string[]; // the blocks it shares a control line with (either way)
 }
 
 export function layoutDataView(boxes: DataBlockBox[]): Map<string, { x: number; y: number }> {
@@ -84,31 +84,104 @@ export function layoutDataView(boxes: DataBlockBox[]): Map<string, { x: number; 
   const x0 = Math.min(...boxes.map((b) => b.x));
   const y0 = Math.min(...boxes.map((b) => b.y));
   const byId = new Map(boxes.map((b) => [b.id, b]));
-  // a relay (an OBC passing playback on to the transmitters) sits just before what it feeds
-  const column = (b: DataBlockBox, seen: Set<string>): number => {
-    if (b.role !== "none") return ROLE_COLUMN[b.role] ?? 1;
-    const next = (b.to ?? [])
-      .filter((id) => byId.has(id) && !seen.has(id))
-      .map((id) => column(byId.get(id)!, new Set([...seen, b.id])));
-    return next.length ? Math.min(...next) - 0.25 : 1;
+  const outs = new Map(
+    boxes.map((b) => [b.id, (b.to ?? []).filter((t) => byId.has(t) && t !== b.id)]),
+  );
+  const ins = new Map(boxes.map((b) => [b.id, [] as string[]]));
+  for (const [from, to] of outs) for (const t of to) ins.get(t)!.push(from);
+  const onPath = (id: string) => outs.get(id)!.length > 0 || ins.get(id)!.length > 0;
+
+  // the column: the longest way along the data links from a block nothing feeds (a loop stops counting)
+  const layer = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depth = (id: string): number => {
+    if (layer.has(id)) return layer.get(id)!;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const d =
+      Math.max(
+        -1,
+        ...ins
+          .get(id)!
+          .filter((f) => !visiting.has(f))
+          .map(depth),
+      ) + 1;
+    visiting.delete(id);
+    layer.set(id, d);
+    return d;
   };
-  const cols = new Map<number, DataBlockBox[]>();
-  for (const b of boxes) {
-    const c = column(b, new Set([b.id]));
-    cols.set(c, [...(cols.get(c) ?? []), b]);
-  }
-  let x = x0;
-  for (const c of [...cols.keys()].sort((a, b) => a - b)) {
-    // memories above storage in their column, otherwise as on the power diagram
-    const list = cols
-      .get(c)!
-      .sort((a, b) => (a.role === b.role ? a.y - b.y : a.role === "memory" ? -1 : 1));
-    let y = y0;
-    for (const b of list) {
-      at.set(b.id, { x, y });
-      y += b.height + 48;
+  const flow = boxes.filter((b) => onPath(b.id));
+  for (const b of flow) depth(b.id);
+  const columns: DataBlockBox[][] = [];
+  for (const b of flow) (columns[layer.get(b.id)!] ??= []).push(b);
+  const cols = columns.filter(Boolean);
+
+  // order each column: by role and power-diagram place first, then by where its feeders sit (twice over)
+  for (const c of cols)
+    c.sort((p, q) => (ROLE_ORDER[p.role] ?? 2) - (ROLE_ORDER[q.role] ?? 2) || p.y - q.y);
+  const index = new Map<string, number>();
+  const reindex = () => cols.forEach((c) => c.forEach((b, i) => index.set(b.id, i)));
+  reindex();
+  for (let sweep = 0; sweep < 2; sweep++) {
+    for (const c of cols.slice(1)) {
+      const centre = (b: DataBlockBox) => {
+        const from = ins.get(b.id)!.filter((f) => index.has(f));
+        return from.length
+          ? from.reduce((t, f) => t + index.get(f)!, 0) / from.length
+          : index.get(b.id)!;
+      };
+      const key = new Map(c.map((b) => [b.id, centre(b)]));
+      c.sort(
+        (p, q) =>
+          key.get(p.id)! - key.get(q.id)! || (ROLE_ORDER[p.role] ?? 2) - (ROLE_ORDER[q.role] ?? 2),
+      );
+      reindex();
     }
-    x += Math.max(...list.map((b) => b.width)) + 130;
+  }
+
+  // place the columns left to right, each centred on the tallest
+  const heightOf = (c: DataBlockBox[]) =>
+    c.reduce((t, b) => t + b.height, 0) + GAP_Y * (c.length - 1);
+  const tallest = Math.max(0, ...cols.map(heightOf));
+  let x = x0;
+  const colX: number[] = [];
+  for (const c of cols) {
+    let y = y0 + (tallest - heightOf(c)) / 2;
+    colX.push(x);
+    for (const b of c) {
+      at.set(b.id, { x, y });
+      y += b.height + GAP_Y;
+    }
+    x += Math.max(...c.map((b) => b.width)) + GAP_X;
+  }
+  let bottom = y0 + tallest;
+
+  // off the data path: under the block that drives them over a control line, in a row each
+  const rest = boxes.filter((b) => !onPath(b.id));
+  const anchorOf = (b: DataBlockBox) =>
+    (b.ctl ?? []).map((id) => byId.get(id)).find((a) => a && at.has(a.id) && onPath(a.id));
+  const under = new Map<string, DataBlockBox[]>();
+  const loose: DataBlockBox[] = [];
+  for (const b of rest) {
+    const a = anchorOf(b);
+    if (a) under.set(a.id, [...(under.get(a.id) ?? []), b]);
+    else loose.push(b);
+  }
+  // rows hang below the whole flow, starting under their anchor, one row per anchor
+  let rowY = bottom + GAP_Y * 2;
+  for (const [aid, list] of under) {
+    let rx = at.get(aid)!.x;
+    for (const b of list.sort((p, q) => p.x - q.x || p.y - q.y)) {
+      at.set(b.id, { x: rx, y: rowY });
+      rx += b.width + GAP_Y;
+    }
+    rowY += Math.max(...list.map((b) => b.height)) + GAP_Y;
+  }
+  bottom = rowY;
+  let lx = x0;
+  for (const b of loose.sort((p, q) => p.x - q.x || p.y - q.y)) {
+    at.set(b.id, { x: lx, y: bottom + GAP_Y });
+    lx += b.width + GAP_Y;
   }
   return at;
 }

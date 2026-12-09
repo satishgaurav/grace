@@ -35,6 +35,7 @@ import {
   updateLink,
   addRoute,
   fnNodeId,
+  isControlLine,
   parseFnNode,
   removeRoute,
   removeStage,
@@ -352,8 +353,16 @@ export function Canvas({
           width: box?.width ?? m?.width ?? 224,
           height: box?.height ?? m?.height ?? 160,
           to: linksOf(project)
-            .filter((l) => l.data && l.provider === b.id && l.payload !== "none")
+            .filter((l) => l.data && l.provider === b.id && !isControlLine(project, l))
             .map((l) => l.dependent),
+          ctl: linksOf(project)
+            .filter(
+              (l) =>
+                l.data &&
+                (l.provider === b.id || l.dependent === b.id) &&
+                isControlLine(project, l),
+            )
+            .map((l) => (l.provider === b.id ? l.dependent : l.provider)),
         };
       }),
     );
@@ -365,6 +374,7 @@ export function Canvas({
     );
   }, [project, dataMode, dataBlocks, fnLayouts, measured]);
   useEffect(() => setDataPlaces(dataPlace), [dataPlace]);
+  const dataIds = useMemo(() => [...dataPlace.keys()], [dataPlace]);
   const placeOf = useCallback(
     (b: { id: string; x: number; y: number }) =>
       dragPos[b.id] ?? (dataMode ? dataPlace.get(b.id) : undefined) ?? { x: b.x, y: b.y },
@@ -1071,7 +1081,7 @@ export function Canvas({
       >
         <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
         <GroupOutlines at={boxAt} results={groupResults} />
-        <ArrangeBar sizes={measured} />
+        <ArrangeBar sizes={measured} dataIds={dataIds} />
         <WireView />
         <Controls showInteractive={false} />
         {showMinimap && (
