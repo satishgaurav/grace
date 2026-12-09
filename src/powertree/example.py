@@ -139,6 +139,8 @@ def build_data_example() -> Project:
     data_link(fpga, nand, "compressed", BLOCK_CHECKED, src_fn="nandc")
     data_link(nand, tx, "playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6)
     data_link(mcu, fpga, "TC/HK", "Ethernet 100M")
+    # a control line, not on the data path: the FPGA sets the sensor's registers over SPI and reads its status
+    data_link(fpga, sensor, "sensor config", "SPI", lane_rate=10e6, payload="none", own_fwd=100e3, own_back=20e3)
     return p
 
 
@@ -237,8 +239,16 @@ def build_smallsat_data_example() -> Project:
 
     data_link(cam, fpga, "frames", "Camera Link", dst_fn="grab")
     data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6, dst_fn="ddc")
-    data_link(obc, fpga, "TC/HK", "Ethernet 100M", dst_fn="pkt")
+    # the OBC's housekeeping goes into the packets (stored, downlinked); its commands to the FPGA and the FPGA's
+    # status back are the link's own traffic
+    data_link(obc, fpga, "TC/HK", "Ethernet 100M", dst_fn="pkt", own_fwd=20e3, own_back=200e3)
     data_link(fpga, ddr, "frame buffer", BLOCK_CHECKED, src_fn="grab", read_back=True)
     data_link(fpga, emmc, "packets", BLOCK_CHECKED, src_fn="host")
     data_link(emmc, tx, "playback", "LVDS (raw)", lanes=4, lane_rate=200e6)
+    # control lines beside the data path: the OBC commands the transmitter and the SDR on one CAN bus and
+    # collects their housekeeping; the FPGA configures the camera over UART
+    can = {"payload": "none", "bus": "Platform CAN"}
+    data_link(obc, tx, "TX control", "CAN 2.0", own_fwd=5e3, own_back=20e3, **can)
+    data_link(obc, sdr, "SDR control", "CAN 2.0", own_fwd=10e3, own_back=40e3, **can)
+    data_link(fpga, cam, "camera config", "UART", payload="none", own_fwd=9.6e3, own_back=9.6e3)
     return p

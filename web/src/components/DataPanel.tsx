@@ -25,15 +25,45 @@ const linkColumns: Column<DataLinkResult>[] = [
   {
     accessorKey: "payload",
     header: "Carries",
-    cell: (c) => String(c.getValue()).replace("stage:", "after stage "),
+    cell: (c) =>
+      c.getValue() === "none"
+        ? "control line"
+        : String(c.getValue()).replace("stage:", "after stage "),
   },
-  { accessorKey: "rate", header: "Rate", cell: (c) => bitRate(c.getValue() as number) },
+  { accessorKey: "rate", header: "Rate →", cell: (c) => bitRate(c.getValue() as number) },
+  {
+    id: "back",
+    header: "Rate ←",
+    accessorFn: (l) => l.back_rate + l.own_back,
+    cell: (c) => ((c.getValue() as number) ? bitRate(c.getValue() as number) : ""),
+  },
+  {
+    id: "own",
+    header: "Own traffic → / ←",
+    accessorFn: (l) => l.own_fwd + l.own_back,
+    cell: (c) =>
+      c.row.original.own_fwd || c.row.original.own_back
+        ? `${bitRate(c.row.original.own_fwd)} / ${bitRate(c.row.original.own_back)}`
+        : "",
+  },
   {
     accessorKey: "capacity",
     header: "Usable capacity",
     cell: (c) => ((c.getValue() as number) ? bitRate(c.getValue() as number) : "on the block"),
   },
-  { accessorKey: "util", header: "Busy", cell: (c) => busy(c.getValue() as number | null) },
+  {
+    accessorKey: "util",
+    header: "Busy",
+    cell: (c) => (
+      <span title={c.row.original.bus ? `shared bus ${c.row.original.bus}` : undefined}>
+        {busy(c.getValue() as number | null)}
+        {c.row.original.bus && <span className="text-slate-500"> bus {c.row.original.bus}</span>}
+        {!c.row.original.bus && c.row.original.half_duplex && (
+          <span className="text-slate-500"> half duplex</span>
+        )}
+      </span>
+    ),
+  },
   {
     accessorKey: "mission_avg",
     header: "Mission average",

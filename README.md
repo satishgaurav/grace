@@ -418,6 +418,17 @@ during ground contacts).
   longest run against the free capacity, the seconds until it overflows and the time to read it empty - typical
   and with the storage at end of life. The imager example keeps up typically but, at end of life, its DDR4 would
   need 395 GB for a 6-minute run.
+* **Control and housekeeping lines** (SPI, UART, CAN, SpaceWire, I2C, 1553...): any link can carry traffic of
+  its own beside (or instead of) the data path - *Own traffic →* (telemetry, status, configuration from the
+  provider) and *Own traffic ←* (telecommands, replies), counted while both ends are On. Set *Carries* to *none*
+  for a pure control line: it stays out of the data flow, so an FPGA configuring its sensor over SPI isn't a
+  loop. *Own traffic → is kept* lets housekeeping join the data where it arrives (stored, downlinked); otherwise
+  it ends there. The link is checked both ways: full duplex (UART, SPI, SpaceWire, Ethernet) against the busier
+  direction, half duplex (CAN, I2C, 1553, or set on the link) against both added; links given the same *Shared
+  bus* name (units on one CAN bus) are checked together against one capacity. Their pins and interface cores
+  count at the FPGA like any link. Control lines are drawn green and dotted with an arrow at each end, and the
+  calculation sheet's summary lists them all. The small-sat example has a CAN bus to the transmitter and the
+  SDR, UART to the camera and the OBC's commands on its Ethernet link; the imager configures its sensor over SPI.
 * **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (the OBC at the end
   of its Ethernet link, in a payload-only study) but leave it and its data out of the numbers; its links are
   drawn grey and dashed, and their pins still count at the FPGA.

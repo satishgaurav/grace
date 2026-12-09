@@ -650,19 +650,27 @@ export function Canvas({
         };
       // a data link: solid sky blue with an arrow the way the data goes, the rate it carries and how busy the
       // interface is; grey and dashed to a block outside the data budget
+      // a control line (only its own traffic: commands, housekeeping, configuration) is green and dotted
       const r = rates.get(l.id);
+      const control = l.payload === "none";
       const color = !r
         ? "slate"
         : r.severity === "error"
           ? "red"
           : r.severity === "warn"
             ? "amber"
-            : "sky";
+            : control
+              ? "emerald"
+              : "sky";
+      // both ways: what is written / sent, and what is read back / replied
+      const back = r ? r.back_rate + r.own_back : 0;
+      const twoWay = !!l.read_back || back > 0;
       const label = [
         l.label,
-        // both ways: what is written, and what is read back
-        r && (l.read_back ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(r.back_rate)} ←` : bitRate(r.rate)),
-        r && r.util !== null ? `${Math.round(r.util * 100)} %` : null,
+        r && (twoWay ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(back)} ←` : bitRate(r.rate)),
+        r && r.util !== null
+          ? `${r.bus ? `bus ${r.bus} ` : ""}${Math.round(r.util * 100)} %`
+          : null,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -678,7 +686,7 @@ export function Canvas({
           color: `var(--color-${color}-500)`,
         },
         // a two-way link (written and read back over one bus): an arrow at each end
-        ...(l.read_back
+        ...(twoWay
           ? {
               markerStart: {
                 type: MarkerType.ArrowClosed,
@@ -689,9 +697,9 @@ export function Canvas({
             }
           : {}),
         style: {
-          strokeWidth: 2,
+          strokeWidth: control ? 1.5 : 2,
           stroke: `var(--color-${color}-500)`,
-          ...(r ? {} : { strokeDasharray: "4 3" }),
+          ...(!r ? { strokeDasharray: "4 3" } : control ? { strokeDasharray: "2 3" } : {}),
         },
       };
     });

@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from powertree import datarate, export
+from powertree import datacalc, datarate, export
 from powertree.datarate import GBYTE, KBIT, MBIT, compute, ground_speed, link_defaults, nand_write_speed
 from powertree.example import build_data_example
 from powertree.model import Project
@@ -184,7 +184,7 @@ def test_calculation_sheet_follows_the_workbook():
     cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
     fits = {r[1]: r[-1] for r in cands["rows"]}
     assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
-    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 170 + 8 + 38  # links + Ethernet to the OBC + control
+    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 170 + 8 + 38 + 4  # links + Ethernet to the OBC + control + sensor SPI
     assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
 
 
@@ -194,7 +194,7 @@ def test_processor_io_and_datapath_checks():
     fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
     d = compute(p)
     msgs = " ".join(i.message for i in d.issues)
-    assert "20 transceivers, 16 available" in msgs and "216 I/O pins, 100 available" in msgs
+    assert "20 transceivers, 16 available" in msgs and "220 I/O pins, 100 available" in msgs
     assert rows(d)["FPGA"].proc_util == pytest.approx(15496.84e6 * 416 / 411 / 12e9, rel=1e-4)
     assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
 
@@ -495,3 +495,54 @@ def test_fitted_controllers_also_limit_the_read_back():
 def test_memory_read_back_as_fast_as_written_never_fills():
     ddr = rows(compute(_buffered(nand_write=1000e6, mode="it is written")))["DDR"]
     assert ddr.fill_rate == 0 and ddr.drain is None
+
+
+# -- control lines: SPI / UART / CAN / SpaceWire with traffic of their own, beside the data path --------------
+def test_control_line_with_own_traffic_is_checked_but_stays_off_the_data_path():
+    p = _fpga_flow(extra_links=[("F", "S", {"standard": "SPI", "lane_rate": 10e6, "payload": "none",
+                                            "own_fwd": 200e3, "own_back": 50e3})])
+    d = compute(p)
+    assert not [i for i in d.issues if "loop" in i.message]  # F -> S doesn't feed the data back to the sensor
+    r = rows(d)
+    assert r["S"].rate_out == pytest.approx(8000e6) and r["N1"].rate_in == pytest.approx(1500e6)
+    spi = links(d)[("F", "S")]
+    assert spi.rate == pytest.approx(200e3) and spi.own_back == pytest.approx(50e3) and not spi.half_duplex
+    assert spi.util == pytest.approx(200e3 / (10e6 * 0.95))  # full duplex: the busier direction
+    assert r["F"].rate_out == pytest.approx(3000e6)  # the commands aren't the FPGA's data output
+    assert any(c["what"] == "SPI transmitter" and c["to"] == "S" for c in r["F"].controllers)
+    assert ["S", "F · RAM controller", "DDR", "F · Preprocessing", "F · Compression", "F · NAND controller",
+            "N1"] in [[h["name"] for h in path] for path in d.paths]
+
+
+def test_own_traffic_kept_joins_the_data_and_half_duplex_adds_both_ways():
+    p = _project(
+        ("HK", {"data_role": "none"}),
+        ("M", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_size": GBYTE}),
+        links=[("HK", "M", {"standard": "CAN 2.0", "payload": "none", "own_fwd": 300e3, "own_back": 200e3,
+                            "own_join": True})])
+    d = compute(p)
+    can = links(d)[("HK", "M")]
+    assert can.half_duplex and can.util == pytest.approx(500e3 / 450e3) and can.severity == "error"
+    assert rows(d)["M"].rate_in == pytest.approx(300e3)  # housekeeping kept: it is stored
+
+
+def test_links_on_a_shared_bus_share_its_capacity():
+    p = _project(
+        ("OBC", {"data_role": "none"}), ("A", {"data_role": "none"}), ("B", {"data_role": "none"}),
+        links=[("OBC", "A", {"standard": "CAN 2.0", "payload": "none", "own_fwd": 100e3, "own_back": 100e3,
+                             "bus": "CAN-A"}),
+               ("OBC", "B", {"standard": "CAN 2.0", "payload": "none", "own_fwd": 50e3, "own_back": 50e3,
+                             "bus": "can-a"})])
+    d = compute(p)
+    for l in d.links:
+        assert l.bus_links == 2 and l.bus_rate == pytest.approx(300e3) and l.util == pytest.approx(300e3 / 450e3)
+    assert sum("Bus CAN-A" in i.message for i in d.issues) == 0  # 67 %: under the 80 % margin
+    sheet = datacalc.sheet(p, d)
+    assert any("columns" in it and "Own →" in it["columns"] for it in sheet[0]["items"])
+
+
+def test_own_traffic_only_while_both_ends_are_on():
+    p = _project(("OBC", {"data_role": "none"}), ("TX", {"data_role": "downlink", "dl_rate": 1e6}),
+                 links=[("OBC", "TX", {"standard": "UART", "payload": "none", "own_fwd": 10e3})])
+    next(b for b in p.blocks.values() if b.name == "TX").params["state"] = "off"
+    assert links(compute(p))[("OBC", "TX")].rate == 0

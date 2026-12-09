@@ -30,7 +30,7 @@
   ],
   "blocks": [
     {
-      "id": "6359067f",
+      "id": "7d9757b4",
       "kind": "source",
       "name": "12V_IN",
       "x": 0,
@@ -69,7 +69,7 @@
       ]
     },
     {
-      "id": "c2e849a7",
+      "id": "5243fc95",
       "kind": "regulator",
       "name": "BUCK",
       "x": 220,
@@ -118,7 +118,7 @@
       ]
     },
     {
-      "id": "1529b473",
+      "id": "fa5cc942",
       "kind": "regulator",
       "name": "PMIC",
       "x": 460,
@@ -189,7 +189,7 @@
       ]
     },
     {
-      "id": "02699516",
+      "id": "be3e3e4e",
       "kind": "regulator",
       "name": "LDO",
       "x": 460,
@@ -238,7 +238,7 @@
       ]
     },
     {
-      "id": "b9344671",
+      "id": "94a722cb",
       "kind": "load",
       "name": "Camera",
       "x": 740,
@@ -295,7 +295,7 @@
       ]
     },
     {
-      "id": "09c45b0b",
+      "id": "9a7ec573",
       "kind": "load",
       "name": "SDR",
       "x": 1000,
@@ -351,7 +351,7 @@
       ]
     },
     {
-      "id": "a8c9b4aa",
+      "id": "2f4d5d3e",
       "kind": "load",
       "name": "Payload FPGA",
       "x": 860,
@@ -511,7 +511,7 @@
       ]
     },
     {
-      "id": "d74114b4",
+      "id": "25f66b6e",
       "kind": "load",
       "name": "OBC",
       "x": 740,
@@ -563,7 +563,7 @@
       ]
     },
     {
-      "id": "2252a7ab",
+      "id": "93591e4e",
       "kind": "load",
       "name": "LPDDR4",
       "x": 1180,
@@ -614,7 +614,7 @@
       ]
     },
     {
-      "id": "6c48f22f",
+      "id": "34a2152b",
       "kind": "load",
       "name": "eMMC",
       "x": 1180,
@@ -674,7 +674,7 @@
       ]
     },
     {
-      "id": "513d13bc",
+      "id": "f2e7a9af",
       "kind": "load",
       "name": "X-band TX",
       "x": 1180,
@@ -727,117 +727,117 @@
   ],
   "connections": [
     {
-      "src": "6359067f",
+      "src": "7d9757b4",
       "src_port": 0,
-      "dst": "c2e849a7",
+      "dst": "5243fc95",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "6359067f",
+      "src": "7d9757b4",
       "src_port": 0,
-      "dst": "513d13bc",
+      "dst": "f2e7a9af",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "c2e849a7",
+      "src": "5243fc95",
       "src_port": 0,
-      "dst": "1529b473",
+      "dst": "fa5cc942",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "c2e849a7",
+      "src": "5243fc95",
       "src_port": 0,
-      "dst": "02699516",
+      "dst": "be3e3e4e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 0,
-      "dst": "a8c9b4aa",
+      "dst": "2f4d5d3e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 1,
-      "dst": "a8c9b4aa",
+      "dst": "2f4d5d3e",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "02699516",
+      "src": "be3e3e4e",
       "src_port": 0,
-      "dst": "a8c9b4aa",
+      "dst": "2f4d5d3e",
       "dst_port": 2,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 1,
-      "dst": "b9344671",
+      "dst": "94a722cb",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 1,
-      "dst": "09c45b0b",
+      "dst": "9a7ec573",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 2,
-      "dst": "2252a7ab",
+      "dst": "93591e4e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "02699516",
+      "src": "be3e3e4e",
       "src_port": 0,
-      "dst": "6c48f22f",
+      "dst": "34a2152b",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "1529b473",
+      "src": "fa5cc942",
       "src_port": 1,
-      "dst": "6c48f22f",
+      "dst": "34a2152b",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "02699516",
+      "src": "be3e3e4e",
       "src_port": 0,
-      "dst": "d74114b4",
+      "dst": "25f66b6e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     }
   ],
-  "id": "7d1c90f11736421d86a69abfb2ecef99",
+  "id": "88c3d55a84944e018dd05f4af3c9f84f",
   "redundancy_groups": [],
   "signal_links": [
     {
-      "id": "10d2f997",
-      "provider": "b9344671",
-      "dependent": "a8c9b4aa",
+      "id": "5ed8607c",
+      "provider": "94a722cb",
+      "dependent": "2f4d5d3e",
       "label": "frames",
       "data": true,
       "standard": "Camera Link",
@@ -849,9 +849,9 @@
       "dst_fn": "grab"
     },
     {
-      "id": "638069e8",
-      "provider": "09c45b0b",
-      "dependent": "a8c9b4aa",
+      "id": "cc40c38d",
+      "provider": "9a7ec573",
+      "dependent": "2f4d5d3e",
       "label": "IQ",
       "data": true,
       "standard": "JESD204B",
@@ -863,9 +863,9 @@
       "dst_fn": "ddc"
     },
     {
-      "id": "4d85297d",
-      "provider": "d74114b4",
-      "dependent": "a8c9b4aa",
+      "id": "1d47aeb1",
+      "provider": "25f66b6e",
+      "dependent": "2f4d5d3e",
       "label": "TC/HK",
       "data": true,
       "standard": "Ethernet 100M",
@@ -874,12 +874,14 @@
       "efficiency": 0.957,
       "payload": "auto",
       "share": 1.0,
-      "dst_fn": "pkt"
+      "dst_fn": "pkt",
+      "own_fwd": 20000.0,
+      "own_back": 200000.0
     },
     {
-      "id": "b6cf6405",
-      "provider": "a8c9b4aa",
-      "dependent": "2252a7ab",
+      "id": "cf706af1",
+      "provider": "2f4d5d3e",
+      "dependent": "93591e4e",
       "label": "frame buffer",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -892,9 +894,9 @@
       "read_back": true
     },
     {
-      "id": "bf1053ca",
-      "provider": "a8c9b4aa",
-      "dependent": "6c48f22f",
+      "id": "d84fb3c9",
+      "provider": "2f4d5d3e",
+      "dependent": "34a2152b",
       "label": "packets",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -906,9 +908,9 @@
       "src_fn": "host"
     },
     {
-      "id": "5ff662c8",
-      "provider": "6c48f22f",
-      "dependent": "513d13bc",
+      "id": "0f0ecb72",
+      "provider": "34a2152b",
+      "dependent": "f2e7a9af",
       "label": "playback",
       "data": true,
       "standard": "LVDS (raw)",
@@ -917,6 +919,53 @@
       "efficiency": 1.0,
       "payload": "auto",
       "share": 1.0
+    },
+    {
+      "id": "ab849603",
+      "provider": "25f66b6e",
+      "dependent": "f2e7a9af",
+      "label": "TX control",
+      "data": true,
+      "standard": "CAN 2.0",
+      "lane_rate": 1000000.0,
+      "lanes": 1,
+      "efficiency": 0.45,
+      "payload": "none",
+      "share": 1.0,
+      "own_fwd": 5000.0,
+      "own_back": 20000.0,
+      "bus": "Platform CAN"
+    },
+    {
+      "id": "d897e99d",
+      "provider": "25f66b6e",
+      "dependent": "9a7ec573",
+      "label": "SDR control",
+      "data": true,
+      "standard": "CAN 2.0",
+      "lane_rate": 1000000.0,
+      "lanes": 1,
+      "efficiency": 0.45,
+      "payload": "none",
+      "share": 1.0,
+      "own_fwd": 10000.0,
+      "own_back": 40000.0,
+      "bus": "Platform CAN"
+    },
+    {
+      "id": "fe166eb3",
+      "provider": "2f4d5d3e",
+      "dependent": "94a722cb",
+      "label": "camera config",
+      "data": true,
+      "standard": "UART",
+      "lane_rate": 115200.0,
+      "lanes": 1,
+      "efficiency": 0.8,
+      "payload": "none",
+      "share": 1.0,
+      "own_fwd": 9600.0,
+      "own_back": 9600.0
     }
   ]
 }

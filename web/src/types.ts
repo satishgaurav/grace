@@ -58,7 +58,14 @@ export interface SignalLink {
   lane_rate?: number; // bit/s per lane
   lanes?: number;
   efficiency?: number;
-  payload?: "auto" | "processed" | "raw" | `stage:${number}`; // stage:N = the data after pipeline stage N
+  // stage:N = the data after pipeline stage N; none = a control line, only its own traffic
+  payload?: "auto" | "processed" | "raw" | "none" | `stage:${number}`;
+  /** traffic of its own (bit/s), not from the data path: telemetry / status → and commands / replies ← */
+  own_fwd?: number;
+  own_back?: number;
+  own_join?: boolean; // the own traffic → joins the data at the dependent (stored, downlinked)
+  duplex?: "as the standard" | "full" | "half";
+  bus?: string; // links with the same bus name share one capacity
   /** into a memory: what is written is read back over the same link (one bus, both ways) */
   read_back?: boolean;
   back_share?: number;
@@ -430,9 +437,15 @@ export interface DataLinkResult {
   rate: number; // bit/s
   capacity: number; // bit/s usable, 0 = checked on the memory / storage block
   util: number | null;
-  payload: "processed" | "raw";
+  payload: string; // processed | raw | none | stage:N
   mission_avg: number;
   back_rate: number; // two-way: bit/s read back over it
+  own_fwd: number; // bit/s of its own traffic →, included in rate
+  own_back: number; // bit/s of its own traffic ←
+  half_duplex: boolean;
+  bus: string; // shared bus: util is the whole bus's
+  bus_rate: number; // bit/s over every link on the bus, both ways
+  bus_links: number;
   severity: "ok" | "warn" | "error";
 }
 

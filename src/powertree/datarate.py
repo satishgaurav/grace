@@ -465,9 +465,26 @@ LINK_FIELDS = [
                   "through the memory."),
     FieldSpec("back_share", "Read back", "float", 1.0, "%", 0.01, 0, 1, 1,
               tip="Two-way only: the share of what is written that is read back."),
-    FieldSpec("payload", "Carries", "choice", "auto", choices=("auto", "processed", "raw"),
+    FieldSpec("own_fwd", "Own traffic →", "float", 0.0, "kbit/s", 1e3, 0, 1e15, 4,
+              tip="Traffic of the link's own, not from the data path: telemetry, housekeeping, status, configuration "
+                  "sent from the provider to the dependent (a control line: SPI, UART, CAN, SpaceWire...). Counted "
+                  "on the link while both ends are On.", units=BIT_RATE_UNITS),
+    FieldSpec("own_back", "Own traffic ←", "float", 0.0, "kbit/s", 1e3, 0, 1e15, 4,
+              tip="Own traffic the other way, from the dependent back to the provider: telecommands, replies, "
+                  "register reads.", units=BIT_RATE_UNITS),
+    FieldSpec("own_join", "Own traffic → is kept", "bool", False,
+              tip="The own traffic → joins the data at the dependent (e.g. housekeeping stored and downlinked with "
+                  "the science data); otherwise it ends there (commands, configuration)."),
+    FieldSpec("duplex", "Duplex", "choice", "as the standard", choices=("as the standard", "full", "half"),
+              tip="full: each direction has the whole capacity (UART, SPI, SpaceWire, Ethernet). half: both "
+                  "directions share it (CAN, I2C, RS-485, MIL-STD-1553)."),
+    FieldSpec("bus", "Shared bus", "str", "",
+              tip="Links with the same bus name share one capacity (several units on one CAN bus or 1553 bus, an "
+                  "SPI bus with several chip selects): the bus is checked with all their traffic."),
+    FieldSpec("payload", "Carries", "choice", "auto", choices=("auto", "processed", "raw", "none"),
               tip="processed: the provider's output (after compression). raw: what it receives, uncompressed "
-                  "(e.g. pixels buffered in DDR). auto: raw into a memory, processed otherwise."),
+                  "(e.g. pixels buffered in DDR). auto: raw into a memory, processed otherwise. none: no data from "
+                  "the data path, only its own traffic (a control line)."),
     FieldSpec("share", "Share of the stream", "float", 1.0, "%", 0.01, 0, 1, 1,
               tip="Part of the provider's stream this link carries (e.g. 50 % each to two storage banks)."),
 ]
@@ -612,6 +629,12 @@ class DataLink:
     payload: str
     mission_avg: float = 0.0
     back_rate: float = 0.0  # two-way: bit/s read back over it
+    own_fwd: float = 0.0  # bit/s of its own traffic (control, housekeeping) →, included in rate
+    own_back: float = 0.0  # bit/s of its own traffic ←
+    half_duplex: bool = False  # both directions share the capacity
+    bus: str = ""  # shared bus name: util is the whole bus's
+    bus_rate: float = 0.0  # bit/s over all the links on the bus, both ways
+    bus_links: int = 0
     severity: str = "ok"
 
 
@@ -781,10 +804,25 @@ def _payload(link: dict, project: Project) -> str:
     """What a link carries from its provider: "raw" (its input), "processed" (its output) or "stage:N" (after
     pipeline stage N); "auto" = raw into a memory, processed otherwise."""
     p = str(link.get("payload", "auto"))
-    if p in ("raw", "processed") or p.startswith("stage:"):
+    if p in ("raw", "processed", "none") or p.startswith("stage:"):
         return p
     dst = project.blocks.get(link["dependent"])
     return "raw" if dst is not None and dst.get("data_role", "none") == "memory" else "processed"
+
+
+def carries_data(link: dict, project: Project) -> bool:
+    """Whether data from the data path flows on a link (not a control line with only its own traffic)."""
+    return _payload(link, project) != "none"
+
+
+def _dst_node(project: Project, link: dict) -> str:
+    """The graph node a link arrives at: the block, or the function / input point of a processor it ends on."""
+    bid = link["dependent"]
+    b = project.blocks[bid]
+    ids = {x["id"] for x in stages(b.params)} if b.get("data_role", "none") == "processor" else set()
+    if not ids:
+        return bid
+    return node_id(bid, link["dst_fn"]) if link.get("dst_fn") in ids else node_id(bid, "in")
 
 
 def channel(ch: dict, line_rate: float) -> dict:
@@ -845,7 +883,7 @@ def _flow(project: Project, state: str | None):
     """Rates for one system state (see _pass): live data first, then what the downlinks pull from storage with
     the capacity left over."""
     res, link_rate, looped, graph = _pass(project, state, {})
-    links = _data_links(project)
+    links = [l for l in _data_links(project) if carries_data(l, project)]
     outs: dict[str, list[dict]] = {}
     for l in links:
         outs.setdefault(l["provider"], []).append(l)
@@ -900,7 +938,7 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
         for x in st:
             nodes[node_id(bid, x["id"])] = {"block": bid, "fn": x["id"], "name": str(x.get("name", "")) or x["id"],
                                             "stage": x}
-    links = _data_links(project)
+    links = [l for l in _data_links(project) if carries_data(l, project)]  # control lines aren't in the graph
     targeted = {(l["dependent"], l.get("dst_fn")) for l in links}
     for bid, st in funcs.items():
         ids = [x["id"] for x in st]
@@ -939,10 +977,7 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
         return node_id(bid, ids[-1])
 
     def dst_of(l: dict) -> str:
-        bid = l["dependent"]
-        if bid not in funcs:
-            return bid
-        return node_id(bid, l["dst_fn"]) if l.get("dst_fn") in {x["id"] for x in funcs[bid]} else node_id(bid, "in")
+        return _dst_node(project, l)
 
     for l in links:
         edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l)})
@@ -991,8 +1026,8 @@ def _limit_in(project: Project, nodes: dict, outs: dict, n: str, eol: bool, seen
         lim = _limit_in(project, nodes, outs, e["dst"], eol, seen | {n}) / share
         if "link" in e:
             l = next((x for x in project.signal_links if x["id"] == e["link"]), None)
-            cap = _link_capacity(l) if l else 0.0
-            if cap > 0:
+            cap = max(_link_capacity(l) - max(_f(l, "own_fwd"), 0.0), 1.0) if l and _link_capacity(l) > 0 else 0.0
+            if cap > 0:  # what its own traffic leaves
                 lim = min(lim, cap / share)
         out = min(out, lim)
     lim = out / factor if factor > 0 else math.inf
@@ -1050,6 +1085,17 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
     rate_in: dict[str, float] = {}
     streams_in: dict[str, list[Stream]] = {}
     link_rate: dict[str, float] = {}
+    links_by_id = {l["id"]: l for l in _data_links(project)}
+    # control lines: only their own traffic, which may join the data where they arrive
+    for l in links_by_id.values():
+        if carries_data(l, project):
+            continue
+        own, back = own_traffic(project, l, state)
+        link_rate[l["id"]] = own
+        if back:
+            link_rate[f"{l['id']}~own"] = back
+        if own and l.get("own_join"):
+            rate_in[_dst_node(project, l)] = rate_in.get(_dst_node(project, l), 0.0) + own
     node_out: dict[str, float] = {}
     res: dict[str, dict] = {bid: {"in": 0.0, "raw": 0.0, "out": 0.0, "read": 0.0, "streams_in": [], "produced": [],
                                   "line_rate": None, "taps": [0.0], "stages": {}} for bid in project.blocks}
@@ -1111,7 +1157,13 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                 er = out * e["share"]
             e["rate"] = er
             if "link" in e:
-                link_rate[e["link"]] = er
+                l = links_by_id[e["link"]]
+                own, back = own_traffic(project, l, state)
+                link_rate[e["link"]] = er + own
+                if back:
+                    link_rate[f"{e['link']}~own"] = back
+                if own and l.get("own_join"):
+                    er += own  # it joins the data at the far end
             if ("link" in e or "back" in e) and role == "memory" and not node["fn"]:
                 r["read"] += er
             if "back" in e:
@@ -1123,10 +1175,11 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
     links_in: dict[str, float] = {}
     links_out: dict[str, list[float]] = {}
     for l in _data_links(project):
-        rr_ = link_rate.get(l["id"], 0.0)
+        own = own_traffic(project, l, state)[0]
+        rr_ = link_rate.get(l["id"], 0.0) - own  # the data path's part; own traffic counts in only when kept
         if project.blocks[l["provider"]].get("data_role", "none") != "memory":
-            links_in[l["dependent"]] = links_in.get(l["dependent"], 0.0) + rr_
-        if project.blocks[l["dependent"]].get("data_role", "none") != "memory":
+            links_in[l["dependent"]] = links_in.get(l["dependent"], 0.0) + rr_ + (own if l.get("own_join") else 0.0)
+        if project.blocks[l["dependent"]].get("data_role", "none") != "memory" and carries_data(l, project):
             links_out.setdefault(l["provider"], []).append(rr_)
     for bid, r in res.items():
         b = project.blocks[bid]
@@ -1151,6 +1204,8 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
 
 
 BLOCK_CHECKED = "Memory / NAND bus"
+# standards whose two directions share the line (a bus, or one pair turned around)
+HALF_DUPLEX = {"CAN 2.0", "CAN FD", "I2C", "MIL-STD-1553B", "Parallel bus"}
 ETH_FRAME_OVERHEAD = 38  # bytes on the wire per frame: preamble + SFD 8, header 14, FCS 4, inter-frame gap 12
 ETH_PROTO_HEADERS = {"UDP/IPv4": 28, "TCP/IPv4": 40, "raw Ethernet": 0}
 
@@ -1164,6 +1219,17 @@ def ethernet_efficiency(link: dict) -> float:
     mtu = max(_f(link, "eth_mtu"), 64.0)
     hdr = ETH_PROTO_HEADERS.get(str(link.get("eth_proto", "UDP/IPv4")), 28)
     return max(mtu - hdr, 0.0) / (mtu + ETH_FRAME_OVERHEAD)
+
+
+def half_duplex(link: dict) -> bool:
+    d = str(link.get("duplex", "as the standard"))
+    return d == "half" if d in ("full", "half") else str(link.get("standard", "")) in HALF_DUPLEX
+
+
+def own_traffic(project: Project, link: dict, state: str | None) -> tuple[float, float]:
+    """(→, ←) bit/s of a link's own traffic in a system state: while both its ends are On."""
+    on = all(_state_in(project, link[k], state) == "on" for k in ("provider", "dependent"))
+    return (max(_f(link, "own_fwd"), 0.0), max(_f(link, "own_back"), 0.0)) if on else (0.0, 0.0)
 
 
 def _link_capacity(link: dict) -> float:
@@ -1304,9 +1370,12 @@ def compute(project: Project) -> DataResult:
         issues.append(DataIssue("warn", looped[0], "Data links form a loop through "
                                 + ", ".join(project.blocks[b].name for b in looped)
                                 + ": a block in it counts only what reaches it from outside the loop."))
-    links_out: dict[str, list[dict]] = {}
+    links_out: dict[str, list[dict]] = {}  # data-carrying links leaving each block
+    linked: set[str] = set()  # blocks with any data or control link
     for l in _data_links(project):
-        links_out.setdefault(l["provider"], []).append(l)
+        linked.update((l["provider"], l["dependent"]))
+        if carries_data(l, project):
+            links_out.setdefault(l["provider"], []).append(l)
 
     def flag(row, util: float | None, what: str, bid: str | None, verb: str = "busy"):
         if util is None:
@@ -1325,7 +1394,7 @@ def compute(project: Project) -> DataResult:
     for bid, b in project.blocks.items():
         role = b.get("data_role", "none")
         r = res[bid]
-        if not in_budget(project, bid) or (role == "none" and not r["in"] and not links_out.get(bid)):
+        if not in_budget(project, bid) or (role == "none" and not r["in"] and bid not in linked):
             continue
         row = DataBlock(bid, b.name, role, _state_in(project, bid, active), rate_in=r["in"], rate_out=r["out"],
                         raw_out=r["raw"], produced=r["produced"], line_rate=r["line_rate"],
@@ -1628,14 +1697,38 @@ def compute(project: Project) -> DataResult:
         cap = _link_capacity(l)
         rate = link_rate.get(l["id"], 0.0)
         src, dst = project.blocks[l["provider"]], project.blocks[l["dependent"]]
+        own, own_back = own_traffic(project, l, active)
+        back = link_rate.get(f"{l['id']}~back", 0.0) + own_back
+        half = half_duplex(l)
+        # full duplex: the busier direction; half duplex: both directions take turns on the line
+        load = rate + back if half else max(rate, back)
         row = DataLink(l["id"], l["provider"], l["dependent"], src.name, dst.name, str(l.get("label", "")),
-                       str(l.get("standard", "Custom")), rate, cap, rate / cap if cap > 0 else None,
+                       str(l.get("standard", "Custom")), rate, cap, load / cap if cap > 0 else None,
                        _payload(l, project), mission_avg=avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)),
-                       back_rate=link_rate.get(f"{l['id']}~back", 0.0))
-        if row.standard != BLOCK_CHECKED:
-            flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, "
-                 f"{rate / 1e6:.4g} of {cap / 1e6:.4g} Mbit/s)", l["dependent"])
+                       back_rate=link_rate.get(f"{l['id']}~back", 0.0), own_fwd=own, own_back=own_back,
+                       half_duplex=half, bus=str(l.get("bus", "") or "").strip())
+        if row.standard != BLOCK_CHECKED and not row.bus:
+            ways = (f"{rate / 1e6:.4g} → + {back / 1e6:.4g} ← (half duplex)" if half and back else
+                    f"{rate / 1e6:.4g} → / {back / 1e6:.4g} ←" if back else f"{rate / 1e6:.4g}")
+            flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, {ways} of "
+                 f"{cap / 1e6:.4g} Mbit/s)", l["dependent"])
         links.append(row)
+    # a shared bus: every link on it takes turns on one line - its traffic both ways against the smallest capacity
+    buses: dict[str, list[DataLink]] = {}
+    for row in links:
+        if row.bus and row.standard != BLOCK_CHECKED:
+            buses.setdefault(row.bus.casefold(), []).append(row)
+    for rows in buses.values():
+        total = sum(x.rate + x.back_rate + x.own_back for x in rows)
+        caps = [x.capacity for x in rows if x.capacity > 0]
+        cap = min(caps) if caps else 0.0
+        util = total / cap if cap > 0 else None
+        for x in rows:
+            x.bus_rate, x.bus_links, x.util = total, len(rows), util
+        flag(rows[0], util, f"Bus {rows[0].bus} ({len(rows)} links, {total / 1e6:.4g} of {cap / 1e6:.4g} Mbit/s)",
+             rows[0].dependent)
+        for x in rows[1:]:
+            x.severity = rows[0].severity
 
     out = DataResult(blocks, links, issues, active, max_util, run_s, mission_h)
     out.paths = _paths(project, res, graph)

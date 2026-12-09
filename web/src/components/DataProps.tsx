@@ -460,12 +460,19 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
       ? f
       : {
           ...f,
-          choices: ["auto", "raw", "processed", ...pipeline.map((_, i) => `stage:${i + 1}`)],
+          choices: [
+            "auto",
+            "raw",
+            "processed",
+            ...pipeline.map((_, i) => `stage:${i + 1}`),
+            "none",
+          ],
           labels: [
             "auto",
             "raw (what it receives)",
             "processed (after the last stage)",
             ...pipeline.map((st, i) => `after ${i + 1}: ${text(st.name, `stage ${i + 1}`)}`),
+            "none: a control line, own traffic only",
           ],
         };
   const r = useAnalysis().data?.data?.links.find((x) => x.link_id === l.id);
@@ -515,6 +522,10 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 // two-way only into a memory
                 if (f.key === "read_back") return dependent?.params.data_role === "memory";
                 if (f.key === "back_share") return !!l.read_back;
+                // a control line carries only its own traffic
+                if (f.key === "share") return l.payload !== "none";
+                if (f.key === "own_join") return !!l.own_fwd;
+                if (f.key === "duplex") return !!l.own_back || !!l.read_back;
                 return !f.key.startsWith("eth_");
               })
               .map(carries)}
@@ -565,12 +576,24 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               }`}
             >
               <Line
-                k={`Carries (${r.payload.replace("stage:", "after stage ")})`}
+                k={
+                  r.payload === "none"
+                    ? "Carries (control line)"
+                    : `Carries (${r.payload.replace("stage:", "after stage ")})`
+                }
                 v={bitRate(r.rate)}
               />
               <Line k="Usable capacity" v={r.capacity ? bitRate(r.capacity) : "on the block"} />
-              <Line k="Busy" v={pct(r.util)} bad={r.util !== null && r.util > 1} />
+              {(r.own_fwd > 0 || r.own_back > 0) && (
+                <Line k="Own traffic → / ←" v={`${bitRate(r.own_fwd)} / ${bitRate(r.own_back)}`} />
+              )}
               {l.read_back && <Line k="Read back" v={bitRate(r.back_rate)} />}
+              {r.bus && <Line k={`Bus ${r.bus} (${r.bus_links} links)`} v={bitRate(r.bus_rate)} />}
+              <Line
+                k={r.bus ? "Bus busy" : r.half_duplex ? "Busy (half duplex: → + ←)" : "Busy"}
+                v={pct(r.util)}
+                bad={r.util !== null && r.util > 1}
+              />
               <Line k="Mission average" v={bitRate(r.mission_avg)} />
             </div>
           )}

@@ -87,6 +87,19 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         items += [_head("Data lifecycle (rate arriving at each step, now)"),
                   _table(["From", "Path"], [[path[0]["name"], "  →  ".join(step(h) for h in path)]
                                             for path in d.paths])]
+    # the control side: links with traffic of their own (commands, telemetry, configuration), not from the data
+    # path, and the buses they share
+    ctl = [l for l in d.links if l.own_fwd or l.own_back or l.bus]
+    if ctl:
+        items += [_head("Control and housekeeping links (own traffic, now)"),
+                  _table(["From", "To", "Interface", "Own →", "Own ←", "Data →", "Duplex / bus", "Busy"],
+                         [[l.src_name, l.dst_name, l.standard, f"{l.own_fwd / 1e3:,.4g} kbit/s",
+                           f"{l.own_back / 1e3:,.4g} kbit/s", f"{(l.rate - l.own_fwd) / 1e6:,.4g} Mbit/s",
+                           f"bus {l.bus} ({l.bus_links} links)" if l.bus else "half" if l.half_duplex else "full",
+                           f"{(l.util or 0) * 100:.1f} %"] for l in ctl],
+                         [_busy(l.util, margin) for l in ctl]),
+                  _row("Own traffic now", sum(l.own_fwd + l.own_back for l in ctl) / 1e3, "kbit/s",
+                       "all control links, both ways")]
     checks = [[i.severity.upper(), i.message] for i in d.issues]
     if checks:
         items += [_head("Findings"), _table(["", "Finding"], checks,
@@ -588,14 +601,55 @@ def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project
     if depth:
         items.append(_row("Pixel capacity", l.capacity / depth / 1e6, "Mpixel/s",
                           f"usable / {depth} bit per pixel ({l.capacity / depth / lanes / 1e6:.4g} per lane)"))
+    data = l.rate - l.own_fwd
+    back = l.back_rate + l.own_back
+    if l.payload == "none":
+        items.append(_row("Carries", "own traffic only", note="a control line: nothing from the data path"))
+    else:
+        items += [
+            _row("Carries", _carries(l.payload, project.blocks[l.provider].params),
+                 note="raw = what the provider receives; processed = after its last stage"),
+            _row("Share of the stream", dr._f(link, "share") * 100, "%"),
+            _row("Data path →", data / 1e6, "Mbit/s", "provider output x share"),
+        ]
+    fwd_set, back_set = max(dr._f(link, "own_fwd"), 0.0), max(dr._f(link, "own_back"), 0.0)
+    if fwd_set or back_set:
+        off = not (l.own_fwd or l.own_back)
+        items += [
+            _head("Own traffic (control, housekeeping)"),
+            _row("Own traffic →", fwd_set / 1e3, "kbit/s", note=(
+                "joins the data at the dependent" if link.get("own_join") else "ends at the dependent")),
+            _row("Own traffic ←", back_set / 1e3, "kbit/s", note="commands / replies back to the provider"),
+        ]
+        if off:
+            items.append(_row("Now", "not sent", note="only while both ends are On - one is Off in this state"))
+    if l.back_rate:
+        items.append(_row("Read back ←", l.back_rate / 1e6, "Mbit/s", "written x read-back share"))
+    load = l.rate + back if l.half_duplex else max(l.rate, back)
     items += [
-        _row("Carries", _carries(l.payload, project.blocks[l.provider].params),
-             note="raw = what the provider receives; processed = after its last stage"),
-        _row("Share of the stream", dr._f(link, "share") * 100, "%"),
-        _row("Rate", l.rate / 1e6, "Mbit/s", "provider output x share"),
+        _head("Load"),
+        _row("Rate →", l.rate / 1e6, "Mbit/s", "data path + own traffic →" if l.own_fwd else ""),
         _row("", l.rate / 8e6, "MB/s"),
-        _row("Busy", (l.util or 0) * 100, "%", "rate / usable capacity", status=_busy(l.util, margin)),
-        _row("Headroom", (l.capacity - l.rate) / 1e6, "Mbit/s"),
-        _row("Mission average", l.mission_avg / 1e6, "Mbit/s"),
     ]
+    if back:
+        items += [
+            _row("Rate ←", back / 1e6, "Mbit/s", "read back + own traffic ←" if l.back_rate and l.own_back else ""),
+            _row("Duplex", "half" if l.half_duplex else "full",
+                 note="both directions share the line" if l.half_duplex else "each direction has the capacity"),
+            _row("Load", load / 1e6, "Mbit/s", "→ + ←" if l.half_duplex else "the busier direction"),
+        ]
+    if l.bus:
+        items += [
+            _row("Shared bus", l.bus, note=f"{l.bus_links} links take turns on it"),
+            _row("Bus load", l.bus_rate / 1e6, "Mbit/s", "every link on the bus, both ways"),
+            _row("Busy", (l.util or 0) * 100, "%", "bus load / usable capacity", status=_busy(l.util, margin)),
+            _row("Headroom", (l.capacity - l.bus_rate) / 1e6, "Mbit/s"),
+        ]
+    else:
+        items += [
+            _row("Busy", (l.util or 0) * 100, "%", "load / usable capacity" if back else "rate / usable capacity",
+                 status=_busy(l.util, margin)),
+            _row("Headroom", (l.capacity - load) / 1e6, "Mbit/s"),
+        ]
+    items.append(_row("Mission average", l.mission_avg / 1e6, "Mbit/s", "→, over the mission profile"))
     return items
