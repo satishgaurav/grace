@@ -92,7 +92,7 @@ export const useStore = create<State>()(
 export type Pane = "minimap" | "palette" | "results" | "properties" | "arrange";
 
 /** "system" follows the device's light / dark setting. */
-export type WireMode = "both" | "power" | "signal";
+export type WireMode = "both" | "power" | "signal" | "data";
 
 export type Theme = "system" | "light" | "dark";
 
@@ -160,6 +160,19 @@ export const useNotice = create<NoticeState>()((set) => ({
     set({ text, tone });
     noticeTimer = setTimeout(() => set({ text: null }), tone === "warn" ? 8000 : 3500);
   },
+}));
+
+/** The data-rate calculation sheet: open or not, and the section to show (a block's or link's, or the top). */
+export const useCalcSheet = create<{
+  open: boolean;
+  focus: string | null;
+  show: (focus?: string | null) => void;
+  close: () => void;
+}>()((set) => ({
+  open: false,
+  focus: null,
+  show: (focus = null) => set({ open: true, focus }),
+  close: () => set({ open: false }),
 }));
 
 /** Whether the review of a KiCad import's signal-link suggestions is open (see LinkSuggestionsDialog). */

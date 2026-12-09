@@ -44,6 +44,7 @@ def schema() -> dict:
                                for k, v in datarate.LINK_STANDARDS.items()},
             "memory_standards": {k: datarate.memory_defaults(k) for k in datarate.MEMORY_STANDARDS},
             "nand_interfaces": dict(datarate.NAND_INTERFACES),
+            "fpga_parts": {f.name: datarate.fpga_defaults(f.name) for f in datarate.FPGA_CATALOG},
         },
     }
 

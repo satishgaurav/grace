@@ -17,7 +17,7 @@ import {
   updateBlock,
 } from "../project";
 import { sortRails } from "../untangle";
-import { edgeId, useLinkReview, useStore } from "../store";
+import { edgeId, useLinkReview, useStore, useView } from "../store";
 import type { Block, Port, Schema, SignalLink } from "../types";
 import { useAnalysis } from "../hooks";
 import { DataLinkFields, DataSection } from "./DataProps";
@@ -78,6 +78,7 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
     });
   const select = useStore((s) => s.select);
   const member = groupOf(project, b.id);
+  const dataMode = useView((s) => s.wires) === "data";
   const peers = project.blocks.filter(
     (o) =>
       o.id !== b.id &&
@@ -85,6 +86,18 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
       !o.params.rel_own &&
       text(o.params.mpn).trim().toLowerCase() === text(b.params.mpn).trim().toLowerCase(),
   ).length;
+  // Data view: only what the data budget needs - the block's role, its figures and its data links
+  if (dataMode && schema.data)
+    return (
+      <div className="text-xs">
+        <p className="border-b border-slate-200 px-3 py-2 text-[11px] text-slate-500">
+          <b className="text-slate-800">{b.name}</b> - data view. Power and reliability settings are
+          in the Both / Power views.
+        </p>
+        <DataSection schema={schema.data} block={b} />
+        <SignalLinks block={b} />
+      </div>
+    );
   return (
     <div className="text-xs">
       <Section title={b.kind}>

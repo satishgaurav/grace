@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { bitRate, bits, byteRate, bytes, duration } from "./format";
+import { bitRate, bits, byteRate, bytes, duration, sheetValue } from "./format";
 
 describe("data-rate formatting", () => {
   it("shows rates in decimal units and sizes in binary ones", () => {
@@ -18,5 +18,16 @@ describe("data-rate formatting", () => {
     expect(duration(3 * 3600)).toBe("3 h");
     expect(duration(5 * 86400)).toBe("5 days");
     expect(duration(null)).toBe("–");
+  });
+});
+
+describe("calculation sheet values", () => {
+  it("groups whole numbers and rounds the rest to 4 significant figures", () => {
+    expect(sheetValue(16384)).toBe("16,384");
+    expect(sheetValue(7141.136632)).toBe("7,141");
+    expect(sheetValue(28.03603)).toBe("28.04");
+    expect(sheetValue(1.25)).toBe("1.25");
+    expect(sheetValue(9.18e-12)).toBe("9.180e-12");
+    expect(sheetValue("–")).toBe("–");
   });
 });

@@ -4,6 +4,7 @@ import { Canvas } from "./components/Canvas";
 import { KpiBar } from "./components/KpiBar";
 import { Palette } from "./components/Palette";
 import { PropertiesPanel } from "./components/PropertiesPanel";
+import { CalcSheet } from "./components/CalcSheet";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
 import { X } from "lucide-react";
@@ -172,7 +173,7 @@ export default function App() {
                 schema={schema.data}
                 library={library.data}
                 groupResults={analysis.data?.reliability.redundancy_groups}
-                dataLinks={analysis.data?.data?.links}
+                dataResult={analysis.data?.data}
               />
             </div>
             {shown.results && (
@@ -215,6 +216,7 @@ export default function App() {
           {notice.text}
         </div>
       )}
+      <CalcSheet />
       <Suspense fallback={null}>
         {aboutOpen && <AboutDialog open onOpenChange={setAboutOpen} />}
         {kicadOpen && (

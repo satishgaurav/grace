@@ -123,7 +123,7 @@ describe("the whole app", () => {
     expect(screen.getByRole("button", { name: "About" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Look up parts" })).toBeNull(); // no server, no lookup
     expect(await screen.findByText(/Cannot reach the PowerTree server/)).toBeTruthy();
-    for (const view of ["Signal", "Power", "Both"]) {
+    for (const view of ["Signal", "Power", "Data", "Both"]) {
       await act(async () => fireEvent.click(screen.getByRole("radio", { name: view })));
       expect(screen.getByRole("radio", { name: view }).getAttribute("aria-checked")).toBe("true");
     }

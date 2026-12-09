@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 
-from . import datarate
+from . import datacalc, datarate
 from .analysis import AnalysisResult, analyze
 from .model import Project
 from .reliability import ReliabilityResult, compute
@@ -93,8 +93,30 @@ def results(project: Project) -> list[tuple[str, list[str], list[list]]]:
     if d.active:
         issues = out.pop()
         issues[2].extend([i.severity, i.message] for i in d.issues)
-        out += [*data_tables(d), issues]
+        out += [*data_tables(d), ("Data calculations", ["section", "description", "value", "unit", "how", "comment",
+                                                        "status"], sheet_rows(datacalc.sheet(project, d))), issues]
     return out
+
+
+def sheet_rows(sections: list[dict]) -> list[list]:
+    """The calculation sheet flattened to rows: tables become a header row and one row per line."""
+    out = []
+    for sec in sections:
+        out.append([sec["title"], None, None, None, None, None, sec["status"]])
+        for it in sec["items"]:
+            if "head" in it:
+                out.append([None, it["head"], None, None, None, None, None])
+            elif "columns" in it:
+                out.append([None, " | ".join(it["columns"]), None, None, None, None, None])
+                for r, st in zip(it["rows"], it["status"]):
+                    out.append([None, " | ".join(_cell(v) for v in r), None, None, None, None, st])
+            else:
+                out.append([None, it["label"], it["value"], it["unit"], it["how"], it["note"], it["status"]])
+    return out
+
+
+def _cell(v) -> str:
+    return f"{v:.6g}" if isinstance(v, float) else str(v)
 
 
 def to_csv(project: Project) -> str:

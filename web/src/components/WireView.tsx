@@ -1,7 +1,7 @@
 import { Panel } from "@xyflow/react";
-import { Activity, Layers, Zap } from "lucide-react";
+import { Activity, Database, Layers, Sheet, Zap } from "lucide-react";
 import type { ReactNode } from "react";
-import { useView, type WireMode } from "../store";
+import { useCalcSheet, useView, type WireMode } from "../store";
 import { Tip, TipProvider } from "./Tip";
 
 const MODES: { mode: WireMode; icon: ReactNode; label: string; detail: string }[] = [
@@ -22,6 +22,13 @@ const MODES: { mode: WireMode; icon: ReactNode; label: string; detail: string }[
     icon: <Activity size={13} />,
     label: "Signal",
     detail: "Signal links only - power wires fade and can't be started",
+  },
+  {
+    mode: "data",
+    icon: <Database size={13} />,
+    label: "Data",
+    detail:
+      "The data path only: data blocks show their rates, RAM, bandwidth and storage use; everything else fades. Draw data links bottom ◆ to top ◆.",
   },
 ];
 
@@ -45,7 +52,7 @@ export function WireView() {
                 onClick={() => setWires(mode)}
                 className={
                   wires === mode
-                    ? `flex items-center gap-1 rounded px-1.5 py-0.5 font-medium ${mode === "signal" ? "bg-violet-100 text-violet-800" : "bg-slate-200 text-slate-800"}`
+                    ? `flex items-center gap-1 rounded px-1.5 py-0.5 font-medium ${mode === "signal" ? "bg-violet-100 text-violet-800" : mode === "data" ? "bg-sky-100 text-sky-800" : "bg-slate-200 text-slate-800"}`
                     : "flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                 }
               >
@@ -54,6 +61,17 @@ export function WireView() {
               </button>
             </Tip>
           ))}
+          {wires === "data" && (
+            <Tip name="Calculation sheet" detail="Every data-rate step, workbook style">
+              <button
+                onClick={() => useCalcSheet.getState().show()}
+                className="ml-1 flex items-center gap-1 rounded border-l border-slate-200 px-1.5 py-0.5 text-sky-800 hover:bg-sky-50"
+              >
+                <Sheet size={13} />
+                <span className="sr-only">Calculation sheet</span>
+              </button>
+            </Tip>
+          )}
         </div>
       </TipProvider>
     </Panel>

@@ -85,6 +85,123 @@ NAND_INTERFACES = {"SDR (async)": 50.0, "NV-DDR": 200.0, "NV-DDR2": 533.0, "NV-D
 
 STORAGE_TYPES = ("NAND", "eMMC", "SSD", "other")
 
+# storage alternatives compared on a storage block (New_Calcs: eMMC STORAGE, M.2 SSD STORAGE): sustained write
+# B/s per device, capacity bytes per device, note
+STORAGE_REFERENCE = {
+    "eMMC": (200e6, 256 * 1024**3, "Samsung eMMC, max sequential write"),
+    "M.2 SSD": (2000e6, 1024 * 1024**3, "PCIe M.2 SSD sequential write (needs a PCIe/NVMe host)"),
+}
+
+
+@dataclass(frozen=True)
+class Fpga:
+    """An FPGA candidate (FPGA_Option sheet): block RAM / LSRAM in Mbit, UltraRAM blocks (288 kbit each),
+    transceivers, single-ended HP + HD I/O (0 = not listed), configuration bits (0 = not listed)."""
+    family: str
+    name: str
+    bram_mbit: float
+    uram: int
+    xcvr: int
+    hp_io: int = 0
+    hd_io: int = 0
+    config_bits: float = 0.0
+
+    @property
+    def ram_bits(self) -> float:
+        return self.bram_mbit * MBIT + self.uram * URAM_BITS
+
+    @property
+    def io(self) -> int:
+        return self.hp_io + self.hd_io
+
+
+URAM_BITS = 4096 * 72  # one UltraRAM block: 4k deep x 72 bit = 288 kbit
+# single-event upset rates, GEO solar minimum behind 100 mil Al (Lee et al., 16 nm UltraScale+ heavy ion and
+# neutron data, as used in the FPGA_Option sheet): per configuration bit and per UltraRAM bit, per day
+SEU_CONFIG_PER_BIT_DAY = 9.18e-12
+SEU_URAM_PER_BIT_DAY = 5.29e-9
+
+
+def _bram36(n: int) -> float:
+    return n * 36 / 1024
+
+
+FPGA_CATALOG: tuple[Fpga, ...] = (
+    Fpga("PolarFire", "MPF050T", 3.125, 0, 4),
+    Fpga("PolarFire", "MPF100T", 6.875, 0, 8),
+    Fpga("PolarFire", "MPF200T", 12.03125, 0, 16, 13, 232),
+    Fpga("PolarFire", "MPF300T", 18.59375, 0, 16, 276, 236),
+    Fpga("PolarFire", "MPF500T", 29.6875, 0, 24, 324, 260),
+    Fpga("PolarFire SoC", "MPFS025T", 1.640625, 0, 4, 60, 48),
+    Fpga("PolarFire SoC", "MPFS095T", 6.015625, 0, 4, 144, 132),
+    Fpga("PolarFire SoC", "MPFS160T", 10.15625, 0, 8, 144, 168),
+    Fpga("PolarFire SoC", "MPFS250T", 15.859375, 0, 16, 144, 228),
+    Fpga("PolarFire SoC", "MPFS460T", 28.515625, 0, 20, 180, 288),
+    Fpga("Kintex UltraScale", "XQKU040", _bram36(600), 0, 20),
+    Fpga("Kintex UltraScale", "XQKU060", _bram36(1080), 0, 32),
+    Fpga("Kintex UltraScale", "XQKU095", _bram36(1680), 0, 64),
+    Fpga("Kintex UltraScale", "XCKU115", _bram36(2160), 0, 64),
+    Fpga("Kintex UltraScale+", "KU3P", 12.7, 48, 16, 208, 96, 123449056),
+    Fpga("Kintex UltraScale+", "KU5P", 16.9, 64, 16, 208, 96, 123449056),
+    Fpga("Kintex UltraScale+", "KU9P", 32.1, 0, 28, 208, 96, 212086240),
+    Fpga("Kintex UltraScale+", "KU11P", 21.1, 80, 52, 418, 96, 188647264),
+    Fpga("Kintex UltraScale+", "KU13P", 26.2, 112, 28, 208, 96, 229605952),
+    Fpga("Kintex UltraScale+", "XQKU15P", 34.6, 128, 76, 572, 96, 290744896),
+    Fpga("Kintex UltraScale+", "KU19P", 60.8, 288, 32, 468, 72, 521959264),
+    Fpga("Virtex UltraScale+", "XQVU3P", 25.3, 320, 40, 520, 0, 213752800),
+    Fpga("Virtex UltraScale+", "VU5P", 36.0, 470, 80, 832, 0, 427519232),
+    Fpga("Virtex UltraScale+", "XQVU7P", 50.6, 640, 80, 832, 0, 427519232),
+    Fpga("Virtex UltraScale+", "VU9P", 75.9, 960, 120, 832, 0, 641272864),
+    Fpga("Virtex UltraScale+", "XQVU11P", 70.9, 960, 96, 624, 0, 679913248),
+    Fpga("Virtex UltraScale+", "VU13P", 94.5, 1280, 128, 832, 0, 906547008),
+    Fpga("Zynq UltraScale+", "ZU3EG", 7.6, 0, 0, 0, 0, 44549344),
+    Fpga("Zynq UltraScale+", "ZU4EG", 4.5, 48, 16, 0, 0, 61269472),
+    Fpga("Zynq UltraScale+", "ZU5EG", 5.1, 64, 16, 0, 0, 61269472),
+    Fpga("Zynq UltraScale+", "ZU6EG", 25.1, 0, 24, 0, 0, 212086240),
+    Fpga("Zynq UltraScale+", "ZU7EG", 11.0, 96, 24, 0, 0, 154488448),
+    Fpga("Zynq UltraScale+", "XQZU9EG", 32.1, 0, 24, 0, 0, 212086240),
+    Fpga("Zynq UltraScale+", "XQZU11EG", 21.1, 80, 48, 416, 96, 188647264),
+    Fpga("Zynq UltraScale+", "XQZU15EG", 26.2, 112, 24, 0, 0, 229605952),
+    Fpga("Zynq UltraScale+", "ZU17EG", 28.0, 102, 72, 0, 0, 290744896),
+    Fpga("Zynq UltraScale+", "XQZU19EG", 34.6, 128, 72, 572, 96, 290744896),
+)
+FPGA_BY_NAME = {f.name: f for f in FPGA_CATALOG}
+
+
+def fpga_defaults(name: str) -> dict:
+    """The processor fields a catalogue FPGA fills in: its RAM, block size, transceivers and I/O."""
+    f = FPGA_BY_NAME.get(name)
+    if f is None:
+        return {"fpga_part": "custom"}
+    block = 288 * KBIT if f.uram else (20 * KBIT if f.family.startswith("PolarFire") else 36 * KBIT)
+    return {"fpga_part": name, "ram_int": f.ram_bits, "ram_block": block, "xcvr_avail": f.xcvr, "io_avail": f.io}
+
+
+# FPGA pins a data link uses at a processor (FPGA_Connection sheet): standard -> (pins per lane, fixed pins,
+# transceivers per lane, note)
+LINK_PINS: dict[str, tuple[int, int, int, str]] = {
+    "SpaceWire": (0, 8, 0, "LVDS Data + Strobe, in and out: 4 pairs"),
+    "SpaceFibre": (0, 0, 1, "one transceiver per lane"),
+    "CAN 2.0": (0, 3, 0, "TX, RX, standby to a 1.8 V-IO transceiver (e.g. TCAN1044AV)"),
+    "CAN FD": (0, 3, 0, "TX, RX, standby to a transceiver"),
+    "UART": (0, 2, 0, "TX, RX"),
+    "RS-422/485": (0, 4, 0, "TX and RX pairs (LVDS-capable IO)"),
+    "SPI": (1, 2, 0, "SCLK, CS + data lines (2 for standard SPI: MOSI, MISO)"),
+    "I2C": (0, 2, 0, "SCL, SDA"),
+    "MIL-STD-1553B": (0, 4, 0, "TX/RX and inhibit to the bus transceiver"),
+    "Ethernet 100M": (0, 8, 0, "RMII to a PHY"),
+    "Ethernet 1G": (0, 12, 0, "RGMII to a PHY"),
+    "LVDS (raw)": (2, 2, 0, "a pair per lane + a clock pair"),
+    "SERDES 8b/10b": (0, 0, 1, "one transceiver (Rx or Tx) per lane"),
+    "SERDES 64b/66b": (0, 0, 1, "one transceiver per lane"),
+    "PCIe Gen3": (0, 0, 1, "one transceiver per lane"),
+    "Parallel bus": (1, 2, 0, "a pin per data line + clock and valid"),
+    "Custom": (1, 0, 0, "a pin per lane"),
+}
+NAND_PINS_PER_INTERFACE = 20  # ALE, CE# x2, CLE, DQ[7:0], DQS, DQS_c, RE#, RE_c, WE#, WP#, R/B# x2
+DDR_CMD_PINS = 28  # address, bank, command, clock pair, CKE, ODT, CS, reset
+EMMC_PINS = 10  # CLK, CMD, DAT[7:0]
+
 DATA_FIELDS = [
     FieldSpec("data_role", "Data role", "choice", "none", choices=ROLES,
               tip="producer: makes data (sensor, instrument, housekeeping). processor: FPGA/MCU - buffers and "
@@ -118,6 +235,9 @@ CHANNEL_FIELDS = [
 ]
 
 PROCESSOR_FIELDS = [
+    FieldSpec("fpga_part", "FPGA (catalogue)", "choice", "custom", choices=("custom",) + tuple(FPGA_BY_NAME),
+              tip="Picking one fills in its RAM, block size, transceivers and I/O from the FPGA_Option catalogue. "
+                  "custom: enter them yourself."),
     FieldSpec("compression", "Compression ratio", "float", 1.0, ":1", 1.0, 1.0, 1000, 2,
               tip="Output = input / ratio (use the worst case, e.g. 1.5 for lossless imagery). 1 = none."),
     FieldSpec("comp_rate", "Compressor throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e13, 1,
@@ -129,6 +249,17 @@ PROCESSOR_FIELDS = [
     FieldSpec("ram_block", "RAM block size", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
               tip="Each buffer is rounded up to whole blocks (UltraRAM 288, BRAM 36, PolarFire LSRAM 20). "
                   "0 = no rounding."),
+    FieldSpec("proc_clock", "Processing clock", "float", 0.0, "MHz", 1e6, 0, 1e11, 1,
+              tip="Clock of the pixel datapath (0 = no check). Throughput = clock x datapath width."),
+    FieldSpec("proc_width", "Datapath width", "int", 0, "bit/clock", 1.0, 0, 1e6, 0,
+              tip="Bits handled per clock across all parallel datapaths (e.g. 10 pixels x 12 bit = 120)."),
+    FieldSpec("xcvr_avail", "Transceivers available", "int", 0, "", 1.0, 0, 1e4, 0,
+              tip="GTH/GTY/SERDES lanes on the part (0 = no check). Each SERDES/SpaceFibre/PCIe lane uses one."),
+    FieldSpec("io_avail", "I/O pins available", "int", 0, "", 1.0, 0, 1e5, 0,
+              tip="Single-ended HP + HD I/O in the chosen package (0 = no check)."),
+    FieldSpec("io_other", "Other I/O used", "int", 0, "", 1.0, 0, 1e5, 0,
+              tip="Pins not on a data link: sensor control (clocks, SPI, reset), power sequencing and monitoring, "
+                  "DAC PWMs..."),
 ]
 
 BUFFER_FIELDS = [
@@ -238,6 +369,9 @@ class BufferRow:
     place: str
     bits: float  # as sized
     blocks: int  # RAM blocks used (0 without a block size)
+    basis: str = ""  # how it is sized, e.g. "72 lines x 789120 bit (PAN)"
+    copies: int = 1
+    allocated: float = 0.0  # bits taken in RAM blocks (= bits without a block size)
 
 
 @dataclass
@@ -261,6 +395,13 @@ class DataBlock:
     ram_blocks: int = 0
     ram_ext_need: float = 0.0
     comp_cores: int = 0
+    proc_capacity: float = 0.0  # bit/s the datapath handles (0 = not set)
+    proc_util: float | None = None
+    xcvr_need: int = 0
+    xcvr_avail: int = 0
+    io_need: int = 0
+    io_avail: int = 0
+    io_detail: list[dict] = field(default_factory=list)  # [{what, standard, pins, xcvr, note}]
     # memory
     mem_peak: float = 0.0  # B/s
     mem_usable: float = 0.0  # B/s after efficiency and packing
@@ -268,6 +409,7 @@ class DataBlock:
     mem_packing: float = 1.0
     mem_need: float = 0.0  # bits of external buffers sent here
     mem_size: float = 0.0
+    pixel_bits: int = 0  # memory: the pixel depth that packs worst (0 = no image data)
     # storage
     sto_write_typ: float = 0.0  # B/s per device
     sto_write_eol: float = 0.0
@@ -483,20 +625,50 @@ def _link_capacity(link: dict) -> float:
                                                                      0.0), 1.0)
 
 
-def _buffer_bits(buf: dict, streams: list[Stream]) -> float:
+def link_pins(link: dict, other) -> tuple[int, int, str]:
+    """(I/O pins, transceivers, how) a data link uses at a processor; ``other`` is the block at its far end."""
+    std = str(link.get("standard", "Custom"))
+    lanes = max(int(_f(link, "lanes", 1)), 1)
+    if std == BLOCK_CHECKED:
+        role, q = other.get("data_role", "none"), other.params
+        if role == "memory":
+            w = max(int(_f(q, "mem_width")), 1)
+            dqs = math.ceil(w / 8)
+            return w + 3 * dqs + DDR_CMD_PINS, 0, (f"{w} DQ + {dqs} x (DQS pair + DM) + {DDR_CMD_PINS} "
+                                                   "address/command/clock")
+        if role == "storage":
+            n = max(int(_f(q, "quantity", 1)), 1)
+            kind = q.get("sto_type", "NAND")
+            if kind == "NAND":
+                ifs = max(int(_f(q, "nand_ifs")), 1)
+                return (NAND_PINS_PER_INTERFACE * ifs * n, 0,
+                        f"{NAND_PINS_PER_INTERFACE} per interface x {ifs} interfaces x {n} devices")
+            if kind == "eMMC":
+                return EMMC_PINS * n, 0, f"{EMMC_PINS} per device x {n}"
+            if kind == "SSD":
+                return 0, 4 * n, f"PCIe x4 per device x {n}"
+        return 0, 0, "set the far end's data role"
+    per_lane, fixed, xcvr, note = LINK_PINS.get(std, LINK_PINS["Custom"])
+    if std == "SPI":
+        return fixed + (2 if lanes == 1 else lanes), 0, note
+    return per_lane * lanes + fixed, xcvr * lanes, note
+
+
+def _buffer_bits(buf: dict, streams: list[Stream]) -> tuple[float, str]:
+    """(bits of one copy, how it is sized)."""
     unit = buf.get("unit", "lines")
     size = _f(buf, "size")
     if unit == "kbit":
-        return size * KBIT
+        return size * KBIT, f"{size:g} kbit"
     if unit == "Mbit":
-        return size * MBIT
+        return size * MBIT, f"{size:g} Mbit"
     ch = str(buf.get("channel", "")).strip().casefold()
     seen, line = set(), 0.0
     for s in streams:
         if (not ch or s.name.casefold() == ch) and s.name not in seen:
             seen.add(s.name)
             line += s.line_bits
-    return size * line
+    return size * line, f"{size:g} lines x {line:,.0f} bit/line ({'+'.join(sorted(seen)) or 'no image data in'})"
 
 
 def compute(project: Project) -> DataResult:
@@ -565,11 +737,12 @@ def compute(project: Project) -> DataResult:
                                                if f[0][bid]["streams_in"]), [])
             for buf in bufs:
                 copies = max(int(_f(buf, "copies")), 1)
-                one = _buffer_bits(buf, streams)
+                one, basis = _buffer_bits(buf, streams)
                 nblk = math.ceil(one / block - 1e-9) * copies if block > 0 else 0
                 bits = (nblk * block) if block > 0 else one * copies
                 place = buf.get("place", "internal")
-                row.buffers.append(BufferRow(str(buf.get("name", "")), place, one * copies, nblk))
+                row.buffers.append(BufferRow(str(buf.get("name", "")), place, one * copies, nblk, basis, copies,
+                                             bits if place == "internal" else one * copies))
                 if place == "external":
                     row.ram_ext_need += one * copies
                 else:
@@ -589,6 +762,36 @@ def compute(project: Project) -> DataResult:
                                                          "memory block."))
                 for l in mems:
                     ext_to_mem[l["dependent"]] = ext_to_mem.get(l["dependent"], 0.0) + row.ram_ext_need / len(mems)
+            # the pixel datapath: clock x width against everything that goes through it, uncompressed
+            row.proc_capacity = _f(p, "proc_clock") * _f(p, "proc_width")
+            if row.proc_capacity > 0:
+                row.proc_util = r["raw"] / row.proc_capacity
+                flag(row, row.proc_util, f"{b.name} datapath ({r['raw'] / 1e6:.0f} of "
+                     f"{row.proc_capacity / 1e6:.0f} Mbit/s at the processing clock)", bid)
+            # FPGA pins and transceivers its data links use (FPGA_Connection sheet)
+            for l in _data_links(project):
+                if bid not in (l["provider"], l["dependent"]):
+                    continue
+                other = project.blocks[l["dependent"] if l["provider"] == bid else l["provider"]]
+                pins, xcvr, note = link_pins(l, other)
+                row.io_detail.append({"what": f"{'to' if l['provider'] == bid else 'from'} {other.name}",
+                                      "standard": str(l.get("standard", "Custom")), "pins": pins, "xcvr": xcvr,
+                                      "note": note})
+            other_io = int(_f(p, "io_other"))
+            if other_io:
+                row.io_detail.append({"what": "other (control, sequencing, monitoring)", "standard": "",
+                                      "pins": other_io, "xcvr": 0, "note": ""})
+            row.io_need = sum(x["pins"] for x in row.io_detail)
+            row.xcvr_need = sum(x["xcvr"] for x in row.io_detail)
+            row.io_avail, row.xcvr_avail = int(_f(p, "io_avail")), int(_f(p, "xcvr_avail"))
+            if row.xcvr_avail and row.xcvr_need > row.xcvr_avail:
+                row.severity = "error"
+                issues.append(DataIssue("error", bid, f"{b.name} needs {row.xcvr_need} transceivers, "
+                                                      f"{row.xcvr_avail} available."))
+            if row.io_avail and row.io_need > row.io_avail:
+                row.severity = "error"
+                issues.append(DataIssue("error", bid, f"{b.name} needs {row.io_need} I/O pins, {row.io_avail} "
+                                                      "available."))
         blocks.append(row)
 
     for row in blocks:
@@ -600,7 +803,9 @@ def compute(project: Project) -> DataResult:
             row.mem_peak = mts * 1e6 * width / 8
             word = width * burst
             depths = {s.pixel_bits for s in res[row.block_id]["streams_in"] if s.pixel_bits > 0}
-            row.mem_packing = min((math.floor(word / d) * d / word for d in depths if d <= word), default=1.0)
+            packs = {d: math.floor(word / d) * d / word for d in depths if d <= word}
+            row.mem_packing = min(packs.values(), default=1.0)
+            row.pixel_bits = min(packs, key=packs.get) if packs else 0
             row.mem_usable = row.mem_peak * min(max(_f(p, "mem_eff"), 0.0), 1.0) * row.mem_packing
             row.mem_demand = row.rate_in / 8 * _f(p, "mem_access")
             row.util = row.mem_demand / row.mem_usable if row.mem_usable > 0 else None

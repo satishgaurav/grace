@@ -40,3 +40,12 @@ body {
   opacity: 0.15;
   pointer-events: none;
 }
+
+/* Data view: blocks off the data path fade and stay out of the way; power handles hide (no power wiring) */
+.react-flow__node-block.data-faded {
+  opacity: 0.18;
+}
+[data-wires="data"] .react-flow__node-block .react-flow__handle:not([data-handleid^="sig-"]) {
+  visibility: hidden;
+  pointer-events: none;
+}

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { bitRate, bits, byteRate, bytes, duration, pct } from "../format";
-import { useStore } from "../store";
+import { useCalcSheet, useStore } from "../store";
 import type { DataBlockResult, DataLinkResult, DataResult } from "../types";
 import { DataTable, type Column } from "./DataTable";
 
@@ -146,7 +146,8 @@ export function DataPanel({ data }: { data?: DataResult }) {
           SERDES…).
         </p>
         <p className="text-slate-500">
-          The <i>Data example</i> (toolbar) shows an imager: sensor → FPGA → DDR4 + NAND.
+          The <i>Data example</i> (toolbar) shows an imager: sensor → FPGA → DDR4 + NAND. The{" "}
+          <i>Data</i> view (canvas, top left) shows the data path on its own.
         </p>
         <DataSettings />
       </div>
@@ -156,9 +157,17 @@ export function DataPanel({ data }: { data?: DataResult }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 p-2">
       <DataSettings />
-      <div className="text-[11px] text-slate-700">
-        <b>{data.state ?? "Base"}</b>: produced {byteRate(data.total_produced / 8)} · into storage{" "}
-        {byteRate(data.total_stored / 8)} · stored over the mission {bytes(data.mission_stored)}
+      <div className="flex items-center gap-2 text-[11px] text-slate-700">
+        <button
+          className="rounded border border-sky-300 bg-sky-50 px-2 py-0.5 font-medium text-sky-800 hover:bg-sky-100"
+          onClick={() => useCalcSheet.getState().show()}
+        >
+          Calculation sheet
+        </button>
+        <span>
+          <b>{data.state ?? "Base"}</b>: produced {byteRate(data.total_produced / 8)} · into storage{" "}
+          {byteRate(data.total_stored / 8)} · stored over the mission {bytes(data.mission_stored)}
+        </span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">
         <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">

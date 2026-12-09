@@ -125,6 +125,36 @@ export interface DataSchema {
   link_standards: Record<string, Params & { note: string }>;
   memory_standards: Record<string, Params>;
   nand_interfaces: Record<string, number>;
+  /** catalogue FPGA -> the processor fields it fills (RAM, block size, transceivers, I/O) */
+  fpga_parts: Record<string, Params>;
+}
+
+/** One line of the calculation sheet (datacalc.py): a row, a heading or a table. */
+export type SheetItem =
+  | {
+      label: string;
+      value: number | string;
+      unit: string;
+      how: string;
+      note: string;
+      status: "ok" | "warn" | "error" | null;
+    }
+  | { head: string }
+  | {
+      columns: string[];
+      rows: (number | string)[][];
+      status: ("ok" | "warn" | "error" | null)[];
+      info: boolean;
+    };
+
+export interface SheetSection {
+  id: string;
+  title: string;
+  kind: "summary" | "orbit" | "producer" | "processor" | "memory" | "storage" | "link";
+  block_id: string | null;
+  link_id: string | null;
+  status: "ok" | "warn" | "error";
+  items: SheetItem[];
 }
 
 export interface PartTemplate {
@@ -303,6 +333,14 @@ export interface DataBlockResult {
   ram_blocks: number;
   ram_ext_need: number;
   comp_cores: number;
+  proc_capacity: number; // bit/s, 0 = not set
+  proc_util: number | null;
+  xcvr_need: number;
+  xcvr_avail: number;
+  io_need: number;
+  io_avail: number;
+  io_detail: { what: string; standard: string; pins: number; xcvr: number; note: string }[];
+  pixel_bits: number;
   mem_peak: number; // B/s
   mem_usable: number;
   mem_demand: number;

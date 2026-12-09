@@ -121,7 +121,7 @@ def test_data_link_survives_save_and_load():
 
 def test_export_has_data_tables():
     titles = [t for t, _h, _r in export.results(build_data_example())]
-    assert titles[-3:] == ["Data links", "Data blocks", "Issues"]
+    assert titles[-4:] == ["Data links", "Data blocks", "Data calculations", "Issues"]
     assert "Data links" not in [t for t, _h, _r in export.results(Project())]
 
 
@@ -138,3 +138,62 @@ def test_api_serves_the_data_example_schema_and_budget():
     schema = c.get("/api/schema").json()["data"]
     assert {"SpaceWire", "CAN 2.0", "UART", "SPI"} <= set(schema["link_standards"])
     assert schema["memory_standards"]["QDR-IV"]["mem_access"] == 1.0
+
+
+def _sections():
+    from powertree import datacalc
+    p = build_data_example()
+    return {s["id"].split("-")[0] + ":" + s["title"].split(" - ")[-1]: s for s in datacalc.sheet(p, compute(p))}
+
+
+def _value(section, label):
+    return next(it["value"] for it in section["items"] if it.get("label") == label)
+
+
+def test_calculation_sheet_follows_the_workbook():
+    s = _sections()
+    orbit = s["orbit:CIS125"]
+    assert _value(orbit, "Ground speed") == pytest.approx(7141.137, abs=1e-3)  # New_Calcs C13
+    assert _value(orbit, "Swath") == pytest.approx(8.22)  # C14, km
+    assert _value(orbit, "Imaging time per day") == pytest.approx(28.8)  # C28
+    mem = s["block:DDR4"]
+    assert _value(mem, "Pixel speed") == pytest.approx(3000)  # E107
+    assert _value(mem, "per pixel stored") == pytest.approx(1350)  # E110
+    assert mem["status"] == "warn"  # 96 % busy; the alternatives table doesn't count
+    nand = s["block:NAND"]
+    timing = next(it for it in nand["items"] if "columns" in it)
+    assert [r[-1] for r in timing["rows"]] == pytest.approx([516.0, 168.5], abs=0.1)  # NAND C76 / C88
+    alt = next(it for it in nand["items"] if "columns" in it and it["columns"][0] == "Storage")
+    assert [r[4] for r in alt["rows"]] == [3, 7, 1]  # NAND, eMMC (E175: 10 before compression), SSD
+    fpga = s["block:FPGA"]
+    cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
+    fits = {r[1]: r[-1] for r in cands["rows"]}
+    assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
+    assert _value(fpga, "Transceivers needed") == 20 and _value(fpga, "I/O pins needed") == 173 + 38  # links + sensor control, sequencing, DACs
+    assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
+
+
+def test_processor_io_and_datapath_checks():
+    p = build_data_example()
+    fpga = next(b for b in p.blocks.values() if b.name == "FPGA")
+    fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
+    d = compute(p)
+    msgs = " ".join(i.message for i in d.issues)
+    assert "20 transceivers, 16 available" in msgs and "211 I/O pins, 100 available" in msgs
+    assert rows(d)["FPGA"].proc_util == pytest.approx(15496.9e6 / 12e9, rel=1e-4)
+    assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
+
+
+def test_fpga_catalogue_fills_the_processor():
+    f = datarate.fpga_defaults("XQKU15P")
+    assert f["ram_int"] / MBIT == pytest.approx(70.6) and f["ram_block"] == 288 * KBIT and f["xcvr_avail"] == 76
+    assert datarate.fpga_defaults("MPF500T")["ram_block"] == 20 * KBIT
+
+
+def test_sheet_endpoint():
+    from fastapi.testclient import TestClient
+
+    from powertree.server.app import create_app
+    c = TestClient(create_app(web_dist=None))
+    sh = c.post("/api/data/sheet", json=build_data_example().to_dict()).json()
+    assert sh[0]["id"] == "summary" and any(s["kind"] == "storage" for s in sh)

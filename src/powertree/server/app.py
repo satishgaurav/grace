@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__, datarate, export
+from .. import __version__, datacalc, datarate, export
 from ..analysis import analyze as run_analysis
 from ..example import build_data_example, build_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
@@ -104,6 +104,12 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         a = run_analysis(project)
         return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a)),
                 "data": serialize.data(datarate.compute(project))}
+
+    @app.post("/api/data/sheet")
+    def data_sheet(data: dict) -> list[dict]:
+        """The data-rate budget step by step, workbook style (see datacalc.py)."""
+        project = _project(data)
+        return datacalc.sheet(project, datarate.compute(project))
 
     @app.post("/api/export")
     def export_results(data: dict, format: str = "csv") -> Response:

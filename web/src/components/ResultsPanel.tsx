@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { AlertTriangle, CircleAlert, Info } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { fit, fixed, hours, num, pct } from "../format";
-import { useStore } from "../store";
+import { useStore, useView } from "../store";
 import type {
   AnalyzeResponse,
   BlockReliability,
@@ -351,6 +351,14 @@ export function ResultsPanel({
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [showMatrix, setShowMatrix] = useState(false);
   const [cell, setCell] = useState<{ sn: number; pn: number } | null>(null);
+  // the Data view brings the Data tab forward (and leaving it, the power table)
+  const wires = useView((s) => s.wires);
+  const [tab, setTab] = useState(wires === "data" ? "data" : "power");
+  const [seenWires, setSeenWires] = useState(wires);
+  if (seenWires !== wires) {
+    setSeenWires(wires); // the view changed: follow it
+    setTab(wires === "data" ? "data" : tab === "data" ? "power" : tab);
+  }
   const a = data?.analysis;
   const r = data?.reliability;
   const blocks = a ? a.order.map((id) => a.blocks[id]).filter(Boolean) : [];
@@ -381,7 +389,7 @@ export function ResultsPanel({
     );
 
   return (
-    <Tabs.Root defaultValue="power" className="flex h-full flex-col">
+    <Tabs.Root value={tab} onValueChange={setTab} className="flex h-full flex-col">
       <Tabs.List className="flex items-center overflow-x-auto border-b border-slate-200 bg-slate-50 px-2">
         <Tabs.Trigger value="power" className={tabCls}>
           Power &amp; heat

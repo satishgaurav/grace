@@ -73,3 +73,14 @@ export const duration = (s: number | null | undefined) =>
         : s < 172800
           ? `${Number((s / 3600).toPrecision(3))} h`
           : `${Number((s / 86400).toPrecision(3))} days`;
+
+/** A sheet value: whole numbers with digit grouping, others to 4 significant figures. */
+export function sheetValue(v: number | string): string {
+  if (typeof v === "string") return v;
+  if (!Number.isFinite(v)) return "–";
+  if (Number.isInteger(v)) return v.toLocaleString("en-US");
+  const a = Math.abs(v);
+  if (a >= 1e4) return Math.round(v).toLocaleString("en-US");
+  if (a !== 0 && a < 1e-3) return v.toExponential(3);
+  return Number(v.toPrecision(4)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+}

@@ -11,7 +11,7 @@ import {
   type EdgeChangeset,
   type NodeChangeset,
 } from "@xyflow/react";
-import { useCallback, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { bitRate, num } from "../format";
 import {
   BLOCK_HEADER,
@@ -31,12 +31,13 @@ import {
   removeBlocks,
   removeLink,
   sameConn,
+  updateLink,
 } from "../project";
 import { useCompact, useMedia, useMedium } from "../hooks";
 import { edgeId, useStore, useView } from "../store";
 import type {
   Analysis,
-  DataLinkResult,
+  DataResult,
   Connection,
   EdgeResult,
   GroupResult,
@@ -52,6 +53,16 @@ import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
 
 export const PALETTE_MIME = "application/x-powertree-part";
 const nodeTypes = { block: BlockNode, junction: JunctionNode };
+
+/** A new data link's interface until the user picks one (as datarate.link_defaults("SpaceWire")). */
+const SPACEWIRE = {
+  standard: "SpaceWire",
+  lane_rate: 200e6,
+  lanes: 1,
+  efficiency: 0.75,
+  payload: "auto",
+  share: 1,
+} as const;
 
 /** "V · A · W" over several wires on one rail (their currents and powers add up). */
 function railLabel(rs: (EdgeResult | undefined)[]): string | undefined {
@@ -138,14 +149,43 @@ export function Canvas({
   schema,
   library,
   groupResults,
-  dataLinks,
+  dataResult,
 }: {
   analysis?: Analysis;
   schema?: Schema;
   library?: PartTemplate[];
   groupResults?: GroupResult[];
-  dataLinks?: DataLinkResult[];
+  dataResult?: DataResult;
 }) {
+  const dataLinks = dataResult?.links;
+  // Wires view (WireView): the kind not being worked on fades; the Data view shows the data path only
+  const wires = useView((s) => s.wires);
+  const dataMode = wires === "data";
+  // entering the Data view frames the data path
+  const flow = useReactFlow();
+  useEffect(() => {
+    if (!dataMode) return;
+    const p = useStore.getState().project;
+    const ids = new Set([
+      ...p.blocks.filter((b) => (b.params.data_role ?? "none") !== "none").map((b) => b.id),
+      ...linksOf(p)
+        .filter((l) => l.data)
+        .flatMap((l) => [l.provider, l.dependent]),
+    ]);
+    if (!ids.size) return;
+    // after the blocks have redrawn with their data figures (a different size)
+    const t = setTimeout(
+      () =>
+        void flow.fitView({
+          nodes: [...ids].map((id) => ({ id })),
+          padding: 0.15,
+          maxZoom: 1,
+          duration: 300,
+        }),
+      250,
+    );
+    return () => clearTimeout(t);
+  }, [dataMode, flow]);
   const project = useStore((s) => s.project);
   const selected = useStore((s) => s.selected);
   const selectedEdge = useStore((s) => s.selectedEdge);
@@ -245,40 +285,73 @@ export function Canvas({
       ];
     });
   }, [project, measured, dragPos, barSize]);
-  const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(
-    () => [
-      ...project.blocks.map((b): BlockNodeType => ({
-        id: b.id,
-        type: "block",
-        position: dragPos[b.id] ?? { x: b.x, y: b.y },
-        measured: measured[b.id],
-        selected: selected.includes(b.id),
-        data: { block: b, result: analysis?.blocks[b.id], showMpn, ambient },
-      })),
-      ...junctions.map(({ bus, off, position, height, caption }): JunctionNodeType => ({
-        id: bus.id,
-        type: "junction",
-        position,
-        measured: measured[bus.id],
-        selectable: false, // draggable: dropping it saves where it goes (see onNodesChange)
-        deletable: false,
-        data: {
-          title: "Redundant branches joined in parallel",
-          caption,
-          count: bus.sources.length,
-          height,
-          // dragging an end: shown live, saved (one undo step) when it's let go
-          onResize: (h, shift, done) => {
-            if (!done) return setBarSize((s) => ({ ...s, [bus.id]: { h, shift } }));
-            const base = off ?? { dx: 0, dy: 0 };
-            edit((p) => setBusOffset(p, bus.group, bus.key, { ...base, dy: base.dy + shift, h }));
-            setBarSize(({ [bus.id]: _done, ...rest }) => rest);
+  const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(() => {
+    const dataRows = new Map((dataResult?.blocks ?? []).map((r) => [r.block_id, r]));
+    const onPath = new Set(
+      linksOf(project)
+        .filter((l) => l.data)
+        .flatMap((l) => [l.provider, l.dependent]),
+    );
+    return [
+      ...project.blocks.map((b): BlockNodeType => {
+        // Data view: blocks with a data role or on a data link show their data figures; the rest fade
+        const inData = (b.params.data_role ?? "none") !== "none" || onPath.has(b.id);
+        return {
+          id: b.id,
+          type: "block",
+          position: dragPos[b.id] ?? { x: b.x, y: b.y },
+          measured: measured[b.id],
+          selected: selected.includes(b.id),
+          className: dataMode && !inData ? "data-faded" : undefined,
+          data: {
+            block: b,
+            result: analysis?.blocks[b.id],
+            showMpn,
+            ambient,
+            data:
+              dataMode && inData
+                ? { row: dataRows.get(b.id) ?? null, margin: dataResult?.max_util ?? 0.8 }
+                : undefined,
           },
-        },
-      })),
-    ],
-    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured, junctions, edit],
-  );
+        };
+      }),
+      ...(dataMode ? [] : junctions).map(
+        ({ bus, off, position, height, caption }): JunctionNodeType => ({
+          id: bus.id,
+          type: "junction",
+          position,
+          measured: measured[bus.id],
+          selectable: false, // draggable: dropping it saves where it goes (see onNodesChange)
+          deletable: false,
+          data: {
+            title: "Redundant branches joined in parallel",
+            caption,
+            count: bus.sources.length,
+            height,
+            // dragging an end: shown live, saved (one undo step) when it's let go
+            onResize: (h, shift, done) => {
+              if (!done) return setBarSize((s) => ({ ...s, [bus.id]: { h, shift } }));
+              const base = off ?? { dx: 0, dy: 0 };
+              edit((p) => setBusOffset(p, bus.group, bus.key, { ...base, dy: base.dy + shift, h }));
+              setBarSize(({ [bus.id]: _done, ...rest }) => rest);
+            },
+          },
+        }),
+      ),
+    ];
+  }, [
+    project,
+    selected,
+    analysis,
+    showMpn,
+    ambient,
+    dragPos,
+    measured,
+    junctions,
+    edit,
+    dataMode,
+    dataResult,
+  ]);
   // wires drawn through a junction stand for these connections (click selects one, Delete removes them all)
   const busWires = useMemo(() => {
     const m = new Map<string, Connection[]>();
@@ -405,8 +478,7 @@ export function Canvas({
       };
     });
   }, [project, selectedEdge, dataLinks]);
-  // Wires view (WireView): the kind not being worked on fades - no labels, and it can't be clicked or deleted
-  const wires = useView((s) => s.wires);
+  // the kind not being worked on fades - no labels, and it can't be clicked or deleted
   const allEdges = useMemo(() => {
     const fade = (e: Edge): Edge => ({
       ...e,
@@ -419,11 +491,17 @@ export function Canvas({
       className: "wire-faded",
       style: { ...e.style, opacity: 0.12 },
     });
+    const links = linksOf(project);
+    const isData = (e: Edge) => links.some((l) => l.data && linkEdgeId(l) === e.id);
     return [
-      ...(wires === "signal" ? edges.map(fade) : edges),
-      ...(wires === "power" ? linkEdges.map(fade) : linkEdges),
+      ...(wires === "signal" || wires === "data" ? edges.map(fade) : edges),
+      ...(wires === "power"
+        ? linkEdges.map(fade)
+        : wires === "data"
+          ? linkEdges.map((e) => (isData(e) ? e : fade(e)))
+          : linkEdges),
     ];
-  }, [edges, linkEdges, wires]);
+  }, [edges, linkEdges, wires, project]);
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<BlockNodeType | JunctionNodeType>) => {
@@ -536,7 +614,13 @@ export function Canvas({
         setTimeout(() => setToast(null), 3500);
         return;
       }
-      edit((p) => addLink(p, c.source, c.target));
+      // drawn in the Data view: a data link, SpaceWire until its interface is set
+      edit((p) => {
+        const next = addLink(p, c.source, c.target);
+        if (!dataMode) return next;
+        const id = linksOf(next).at(-1)!.id;
+        return updateLink(next, id, { data: true, ...SPACEWIRE });
+      });
       return;
     }
     const conn = toConn(c);

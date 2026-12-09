@@ -6,6 +6,7 @@ import type {
   PartTemplate,
   Project,
   Schema,
+  SheetSection,
 } from "./types";
 
 export class ApiError extends Error {
@@ -58,6 +59,8 @@ export const api = {
         used_for: string;
       }[];
     }>("/api/about"),
+  dataSheet: (project: Project, signal?: AbortSignal) =>
+    request<SheetSection[]>("/api/data/sheet", { ...json(project), signal }),
   example: (name: "power" | "data" = "power") =>
     request<Project>(name === "data" ? "/api/example?name=data" : "/api/example"),
   health: () => request<{ ok: boolean; version: string; lookup: boolean }>("/api/health"),

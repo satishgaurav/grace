@@ -1,0 +1,454 @@
+"""The data-rate budget written out step by step, as a sizing workbook would: for each data block and link, every
+input, intermediate value and result with its unit, how it was worked out and a comment - so a reviewer can
+follow (and check) each number. Built from the results of ``datarate.compute``.
+
+A sheet is a list of sections ``{id, title, kind, block_id, link_id, status, items}``; an item is a row
+``{label, value, unit, how, note, status}``, a heading ``{head}`` or a table ``{columns, rows, status}``.
+Values are numbers (the UI rounds them) or text.
+"""
+from __future__ import annotations
+
+import math
+
+from . import datarate as dr
+from .model import Project
+
+G, RE = dr.G, dr.R_EARTH
+
+
+def _row(label: str, value, unit: str = "", how: str = "", note: str = "", status: str | None = None) -> dict:
+    return {"label": label, "value": value, "unit": unit, "how": how, "note": note, "status": status}
+
+
+def _head(text: str) -> dict:
+    return {"head": text}
+
+
+def _table(columns: list[str], rows: list[list], status: list[str | None] | None = None, info: bool = False) -> dict:
+    """``info``: a comparison (alternatives, candidates) - its colours don't count as findings of the section."""
+    return {"columns": columns, "rows": rows, "status": status or [None] * len(rows), "info": info}
+
+
+def _busy(u: float | None, margin: float) -> str | None:
+    if u is None:
+        return None
+    return "error" if u > 1 + 1e-9 else "warn" if margin > 0 and u > margin + 1e-9 else "ok"
+
+
+def _sev(rows: list[dict]) -> str:
+    found: set = set()
+    for it in rows:
+        if "columns" in it:
+            found.update([] if it["info"] else it["status"])
+        else:
+            found.add(it.get("status"))
+    return "error" if "error" in found else "warn" if "warn" in found else "ok"
+
+
+def _duty(project: Project, bid: str) -> float:
+    """Share of the mission the block is On (mission profile; the active state alone without one)."""
+    from .reliability import mission_profile
+    profile = mission_profile(project) or [(project.settings.get("active_system_state") or None, 1.0)]
+    return sum(w for s, w in profile if dr._state_in(project, bid, s) == "on")
+
+
+def sheet(project: Project, d: dr.DataResult) -> list[dict]:
+    margin = d.max_util
+    blocks = {b.block_id: b for b in d.blocks}
+    sections: list[dict] = []
+
+    def add(sid: str, title: str, kind: str, items: list[dict], block_id: str | None = None,
+            link_id: str | None = None) -> None:
+        sections.append({"id": sid, "title": title, "kind": kind, "block_id": block_id, "link_id": link_id,
+                         "status": _sev(items), "items": items})
+
+    # -- summary ----------------------------------------------------------------------------------------
+    items = [
+        _row("Rates shown for system state", d.state or "Base", "",
+             note="A block that isn't On in this state makes and passes no data."),
+        _row("Utilisation margin", margin * 100, "%", note="Warn above this share of a capacity."),
+        _row("Mission duration", d.mission_h / 8760, "years", f"{d.mission_h:,.0f} h / 8760"),
+        _row("Data produced now", d.total_produced / 8e6, "MB/s", "sum of the producers' channels"),
+        _row("Data into storage now", d.total_stored / 8e6, "MB/s"),
+        _row("Data stored over the mission", d.mission_stored / dr.GBYTE / 1024, "TB",
+             "storage inputs averaged over the mission profile x mission time"),
+    ]
+    checks = [[i.severity.upper(), i.message] for i in d.issues]
+    if checks:
+        items += [_head("Findings"), _table(["", "Finding"], checks,
+                                            [i.severity if i.severity != "info" else None for i in d.issues])]
+    else:
+        items.append(_row("Findings", "all checks pass", status="ok"))
+    add("summary", "Summary", "summary", items)
+
+    # -- orbit / mission, for imagers whose line rate comes from the orbit -------------------------------
+    for b in project.blocks.values():
+        p = b.params
+        if b.get("data_role", "none") != "producer" or p.get("line_rate_mode") != "orbit":
+            continue
+        h, gsd = dr._f(p, "orbit_alt"), dr._f(p, "gsd")
+        v = dr.ground_speed(h)
+        period = 2 * math.pi * math.sqrt((RE + h) ** 3 / (G * RE**2))
+        duty = _duty(project, b.id)
+        chans = [c for c in (p.get("data_channels") or []) if c.get("type", "image") == "image"]
+        swath = max((dr._f(c, "pixels") * gsd * dr._f(c, "line_div") for c in chans), default=0.0)
+        items = [
+            _head("Constants"),
+            _row("g", G, "m/s²"), _row("Earth radius Re", RE, "m"),
+            _head("Orbit"),
+            _row("Altitude h", h / 1e3, "km"),
+            _row("Ground sample distance", gsd, "m", note="worst case (largest) pixel footprint"),
+            _row("Ground speed", v, "m/s", "√(g Re⁴ / (Re + h)³)"),
+            _row("Orbital period", period / 60, "min", "2π √((Re + h)³ / (g Re²))"),
+            _row("Orbits per day", 86400 / period, "", "24 h / period"),
+            _row("Swath", swath / 1e3, "km", "pixels per row x GSD (widest channel)"),
+            _row("Lines covered per second", v / gsd if gsd else 0, "lines/s", "ground speed / GSD"),
+            _head("Imaging time"),
+            _row("Share of the mission imaging", duty * 100, "%", "mission profile: states where it is On"),
+            _row("Imaging time per orbit", duty * period / 60, "min", "share x orbital period"),
+            _row("Imaging time per day", duty * 24 * 60, "min"),
+            _row("Total imaging time", duty * d.mission_h * 60, "min", "share x mission time"),
+            _row("Ground distance per run", v * d.run_s / 1e3 if d.run_s else "–", "km",
+                 f"ground speed x longest run ({d.run_s:g} s)" if d.run_s else "set the longest run (Data tab)"),
+        ]
+        add(f"orbit-{b.id}", f"Orbit & mission - {b.name}", "orbit", items, b.id)
+
+    for b in d.blocks:
+        blk = project.blocks[b.block_id]
+        p = blk.params
+        if b.role == "producer":
+            add(f"block-{b.block_id}", f"Producer - {b.name}", "producer", _producer(b, p, d), b.block_id)
+        elif b.role == "processor":
+            add(f"block-{b.block_id}", f"Processor - {b.name}", "processor", _processor(b, p, margin), b.block_id)
+        elif b.role == "memory":
+            add(f"block-{b.block_id}", f"External memory - {b.name}", "memory", _memory(b, p, margin), b.block_id)
+        elif b.role == "storage":
+            add(f"block-{b.block_id}", f"Storage - {b.name}", "storage", _storage(project, b, p, d, margin),
+                b.block_id)
+
+    links = {l["id"]: l for l in project.signal_links}
+    for l in d.links:
+        add(f"link-{l.link_id}", f"Link - {l.src_name} → {l.dst_name}{f' ({l.label})' if l.label else ''}", "link",
+            _link(l, links[l.link_id], blocks.get(l.provider), project, margin), link_id=l.link_id)
+    return sections
+
+
+def _producer(b: dr.DataBlock, p: dict, d: dr.DataResult) -> list[dict]:
+    items = []
+    if p.get("line_rate_mode") == "orbit":
+        items.append(_row("Line rate", b.line_rate or 0, "lines/s", "ground speed / GSD (see Orbit & mission)"))
+    elif b.line_rate:
+        items.append(_row("Line rate", b.line_rate, "lines/s", "entered"))
+    rows, total_px = [], 0.0
+    for ch in p.get("data_channels") or []:
+        name = str(ch.get("name", ""))
+        if ch.get("type", "image") == "fixed":
+            r = dr._f(ch, "rate")
+            rows.append([name, "fixed", "–", "–", "–", "–", "–", "–", r / 1e6, r / 8e6])
+            continue
+        px, rows_, bits, div = dr._f(ch, "pixels"), dr._f(ch, "rows"), dr._f(ch, "bits"), dr._f(ch, "line_div")
+        lr = (b.line_rate or dr.line_rate_of(p)) / (div or 1)
+        pix_line = px * rows_
+        pix_rate = pix_line * lr
+        total_px += pix_rate
+        rows.append([name, "image", px, rows_, bits, lr, pix_line, pix_line * bits / 8, pix_rate / 1e6,
+                     pix_line * bits * lr / 8e6])
+    items += [
+        _head("Channels"),
+        _table(["Channel", "Type", "Pixels/row", "Rows (TDI)", "Bits/pixel", "Line rate [lines/s]",
+                "Pixels/line", "Bytes/line", "Pixel rate [Mpixel/s]", "Data rate [MB/s]"], rows),
+        _head("Output"),
+    ]
+    out = sum(c["rate"] for c in b.produced)
+    if total_px:
+        items.append(_row("Pixel rate", total_px / 1e6, "Mpixel/s", "Σ pixels per line x line rate"))
+    items += [
+        _row("Data rate", out / 8e6, "MB/s", "Σ pixels per line x bits x line rate / 8"),
+        _row("", out / 1e9, "Gbit/s"),
+        _row("Mission average", b.mission_avg_out / 8e6, "MB/s", "over the mission profile"),
+    ]
+    if d.run_s:
+        items.append(_row("Data in the longest run", out / 8 * d.run_s / dr.GBYTE, "GB",
+                          f"data rate x {d.run_s:g} s"))
+    if b.state != "on":
+        items.append(_row("State", b.state, note="makes no data in this state", status="warn"))
+    return items
+
+
+def _processor(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+    comp = max(dr._f(p, "compression"), 1.0)
+    raw = b.raw_out
+    items = [
+        _head("Throughput"),
+        _row("Data in", b.rate_in / 8e6, "MB/s", "Σ incoming data links"),
+        _row("Through the datapath", raw / 8e6, "MB/s", "data in (+ any own channels), uncompressed"),
+        _row("Compression ratio", comp, ":1", note="worst case lossless" if comp > 1 else "no compression"),
+        _row("Data out", b.rate_out / 8e6, "MB/s", "datapath / compression ratio"),
+    ]
+    if b.proc_capacity:
+        clk, width = dr._f(p, "proc_clock"), dr._f(p, "proc_width")
+        items += [
+            _head("Processing clock"),
+            _row("Clock", clk / 1e6, "MHz"),
+            _row("Datapath width", width, "bit/clock"),
+            _row("Datapath throughput", b.proc_capacity / 8e6, "MB/s", "clock x width / 8"),
+            _row("Busy", (b.proc_util or 0) * 100, "%", "through the datapath / throughput",
+                 status=_busy(b.proc_util, margin)),
+        ]
+    rate_core = dr._f(p, "comp_rate")
+    if comp > 1 and rate_core > 0:
+        exact = b.rate_in / 8 / rate_core
+        items += [
+            _head("Compressor"),
+            _row("Throughput per core", rate_core / 1e6, "MB/s", note="e.g. an IP core's datasheet figure"),
+            _row("Cores needed", exact, "", "data in / throughput per core"),
+            _row("Rounded up", b.comp_cores, "cores"),
+            _row("RAM per core", dr._f(p, "comp_ram") / dr.KBIT, "kbit"),
+        ]
+    block = dr._f(p, "ram_block")
+    rows = []
+    for x in b.buffers:
+        exact = x.bits / block if block > 0 and x.place == "internal" else None
+        rows.append([x.name, x.basis, x.copies, x.bits / dr.MBIT, exact if exact is not None else "–",
+                     x.blocks if block > 0 and x.place == "internal" else "–", x.allocated / dr.MBIT, x.place])
+    items += [
+        _head("Buffers (RAM)"),
+        _row("RAM block size", block / dr.KBIT if block else "none", "kbit" if block else "",
+             note="UltraRAM 4096 x 72 = 288 kbit, BRAM 36 kbit, PolarFire LSRAM 20 kbit"),
+        _table(["Buffer", "Sized as", "Copies", "Size [Mbit]", "RAM blocks (exact)", "RAM blocks", "Allocated [Mbit]",
+                "Where"], rows),
+        _row("Internal RAM needed", b.ram_int_need / dr.MBIT, "Mbit", "Σ internal buffers, in whole RAM blocks"),
+    ]
+    if b.ram_int:
+        items += [
+            _row("Internal RAM available", b.ram_int / dr.MBIT, "Mbit"),
+            _row("Used", b.ram_int_need / b.ram_int * 100, "%", status=_busy(b.ram_int_need / b.ram_int, margin)),
+        ]
+        if block:
+            items.append(_row("RAM blocks", f"{b.ram_blocks_need} of {b.ram_blocks}", "",
+                              status=_busy(b.ram_blocks_need / b.ram_blocks if b.ram_blocks else None, margin)))
+    if b.ram_ext_need:
+        items.append(_row("External buffers", b.ram_ext_need / dr.GBIT, "Gbit", "sent to the external memory"))
+    if b.io_detail:
+        items += [
+            _head("I/O and transceivers"),
+            _table(["Connection", "Interface", "I/O pins", "Transceivers", "How"],
+                   [[x["what"], x["standard"], x["pins"], x["xcvr"], x["note"]] for x in b.io_detail]),
+            _row("I/O pins needed", b.io_need, "", status=("error" if b.io_avail and b.io_need > b.io_avail
+                                                           else "ok" if b.io_avail else None),
+                 note=f"{b.io_avail} available" if b.io_avail else "set I/O available to check"),
+            _row("Transceivers needed", b.xcvr_need, "",
+                 status=("error" if b.xcvr_avail and b.xcvr_need > b.xcvr_avail else "ok" if b.xcvr_avail else None),
+                 note=f"{b.xcvr_avail} available" if b.xcvr_avail else "set transceivers available to check"),
+        ]
+    # every catalogue FPGA against this design's needs (FPGA_Option sheet)
+    rows, status = [], []
+    for f in dr.FPGA_CATALOG:
+        need = b.ram_int_need
+        if block and abs(block - 288 * dr.KBIT) < 1 and f.uram == 0:
+            need = sum(x.bits for x in b.buffers if x.place == "internal")  # no UltraRAM: in BRAM unrounded
+        ram_u = need / f.ram_bits if f.ram_bits else None
+        x_ok = b.xcvr_need <= f.xcvr
+        io_ok = not f.io or b.io_need <= f.io
+        cfg = f.config_bits * dr.SEU_CONFIG_PER_BIT_DAY
+        uram = f.uram * dr.URAM_BITS * dr.SEU_URAM_PER_BIT_DAY
+        rows.append([f.family, f.name, f.ram_bits / dr.MBIT, f.uram or "–", (ram_u or 0) * 100,
+                     f"{b.xcvr_need} / {f.xcvr}", f"{b.io_need} / {f.io}" if f.io else "–",
+                     1 / cfg if cfg else "–", 1 / uram if uram else "–",
+                     "yes" if ram_u is not None and ram_u <= 1 and x_ok and io_ok else "no"])
+        status.append("ok" if rows[-1][-1] == "yes" and (ram_u or 0) <= margin else
+                      "warn" if rows[-1][-1] == "yes" else "error")
+    items += [
+        _head("FPGA candidates"),
+        _row("Fits", "internal RAM, transceivers and (where listed) I/O",
+             note="SEU: GEO solar minimum behind 100 mil Al (Lee et al.); config 9.18e-12, UltraRAM 5.29e-9 "
+                  "upsets/bit/day"),
+        _table(["Family", "Device", "RAM [Mbit]", "UltraRAM", "RAM used [%]", "Transceivers", "I/O",
+                "Days between config upsets", "Days between URAM upsets", "Fits"], rows,
+               [x if x != "error" else None for x in status], info=True),
+    ]
+    return items
+
+
+def _memory(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+    mts, width, bl = dr._f(p, "mem_mts"), int(dr._f(p, "mem_width")), int(dr._f(p, "mem_burst"))
+    eff, acc = dr._f(p, "mem_eff"), dr._f(p, "mem_access")
+    word = width * bl
+    items = [
+        _head(f"{p.get('mem_standard', 'DDR4')} interface"),
+        _row("Transfer rate", mts, "MT/s", note="the controller/IP limit if lower than the device's"),
+        _row("Data width", width, "bit"),
+        _row("Burst length", bl, ""),
+        _row("Bits per burst", word, "bit", "width x burst length"),
+        _row("Peak bandwidth", b.mem_peak / 1e6, "MB/s", "MT/s x width / 8"),
+    ]
+    if b.pixel_bits:
+        used = math.floor(word / b.pixel_bits)
+        items += [
+            _head("Pixel packing"),
+            _row("Pixel depth", b.pixel_bits, "bit"),
+            _row("Pixels per burst (max)", word / b.pixel_bits, "", "bits per burst / pixel depth"),
+            _row("Pixels per burst (used)", used, "", "whole pixels only"),
+            _row("Pixels per transfer", used / bl, "", "used / burst length"),
+            _row("Packing efficiency", b.mem_packing * 100, "%", "used x depth / bits per burst"),
+            _row("Pixel speed", mts * used / bl, "Mpixel/s", "MT/s x pixels per transfer"),
+            _row("after efficiency", mts * used / bl * eff, "Mpixel/s", f"x {eff:g}"),
+            _row("per pixel stored", mts * used / bl * eff / acc, "Mpixel/s",
+                 f"/ {acc:g} accesses (write + read)" if acc == 2 else f"/ {acc:g} accesses"),
+            _row("Pixels to store", b.rate_in / b.pixel_bits / 1e6, "Mpixel/s", "data in / pixel depth"),
+        ]
+    items += [
+        _head("Bandwidth"),
+        _row("Efficiency", eff * 100, "%", note="refresh, bank conflicts, read/write turnaround"),
+        _row("Usable", b.mem_usable / 1e6, "MB/s", "peak x efficiency x packing"),
+        _row("Accesses per byte", acc, "", note="2 = written and read back on one bus; QDR: 1 (separate ports)"),
+        _row("Demand", b.mem_demand / 1e6, "MB/s", "data in x accesses"),
+        _row("Busy", (b.util or 0) * 100, "%", "demand / usable", status=_busy(b.util, margin)),
+        _head("Capacity"),
+        _row("Capacity", b.mem_size / dr.GBIT, "Gbit"),
+        _row("External buffers", b.mem_need / dr.GBIT, "Gbit", "from the processor's external buffers",
+             status="error" if b.mem_need > b.mem_size > 0 else "ok" if b.mem_need else None),
+    ]
+    rows, status = [], []
+    for name, (m, w, burst, e, a, _gb) in dr.MEMORY_STANDARDS.items():
+        if name == "Custom":
+            continue
+        wd = w * burst
+        pack = (math.floor(wd / b.pixel_bits) * b.pixel_bits / wd) if b.pixel_bits and b.pixel_bits <= wd else 1.0
+        usable = m * 1e6 * w / 8 * e * pack / a
+        u = b.rate_in / 8 / usable if usable else None
+        rows.append([name, m, w, burst, pack * 100, e * 100, a, usable / 1e6, (u or 0) * 100,
+                     math.ceil(u - 1e-9) if u else 0])
+        status.append(_busy(u, margin))
+    items += [_head("Alternatives (one device at typical speed)"),
+              _table(["Standard", "MT/s", "Width", "BL", "Packing [%]", "Efficiency [%]", "Accesses",
+                      "Usable per byte stored [MB/s]", "Busy [%]", "Devices in parallel"], rows, status, info=True)]
+    return items
+
+
+def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margin: float) -> list[dict]:
+    items = []
+    bps = b.rate_in / 8
+    if p.get("sto_type", "NAND") == "NAND":
+        mts, width = dr._f(p, "nand_mts"), dr._f(p, "nand_width")
+        page, spare, cmd = dr._f(p, "nand_page"), dr._f(p, "nand_spare"), dr._f(p, "nand_cmd")
+        luns, ifs = int(dr._f(p, "nand_luns")), int(dr._f(p, "nand_ifs"))
+        bus = mts * width / 8  # MB/s = B/us
+        t_if = (page + spare + cmd) / bus if bus else 0
+        items += [
+            _head(f"NAND page ({p.get('nand_if', 'NV-DDR3')})"),
+            _row("Page data", page, "bytes"), _row("Spare / ECC", spare, "bytes"),
+            _row("Commands", cmd, "bytes", note="rough estimate of command/address cycles"),
+            _row("Total per page", page + spare + cmd, "bytes"),
+            _row("Interface rate", mts, "MT/s", note="double data rate: 2 transfers per clock"),
+            _row("Clock period", 2000 / mts if mts else 0, "ns", "2 / MT/s"),
+            _row("Bus width", width, "bit"),
+            _row("Command & data time", t_if, "µs", "total per page / (MT/s x width / 8)"),
+            _row("LUNs per interface", luns, ""),
+            _row("Loading the other LUNs", (luns - 1) * t_if, "µs",
+                 "(LUNs − 1) x command & data time: the controller fills them while this one programs"),
+        ]
+        rows = []
+        for label, key in (("Typical", "nand_tprog"), ("End of life (max)", "nand_tprog_eol")):
+            tprog = dr._f(p, key) * 1e6  # µs
+            prog = max(tprog, (luns - 1) * t_if)
+            per_lun = (t_if + prog) / luns
+            speed = page / per_lun if per_lun else 0.0  # B/µs = MB/s
+            rows.append([label, tprog, prog, t_if + prog, per_lun, speed, speed * ifs])
+        items += [
+            _table(["", "tPROG [µs]", "Program (or wait) [µs]", "Page total [µs]", "Per LUN [µs]",
+                    "Per interface [MB/s]", f"Per device ({ifs} interfaces) [MB/s]"], rows),
+            _row("Note", "the larger of tPROG and the time to load the other LUNs is used",
+                 note="NV-DDR2 at a slow clock can be interface-bound rather than program-bound"),
+        ]
+    else:
+        items.append(_row("Write speed per device", b.sto_write_typ / 1e6, "MB/s", "entered"))
+    items += [
+        _head("Speed"),
+        _row("Data in", bps / 1e6, "MB/s"), _row("", bps * 8 / 1e9, "Gbit/s"),
+        _row("Devices fitted", b.devices, "", note="the block's Quantity; data striped across them"),
+        _row("Write speed, typical", b.devices * b.sto_write_typ / 1e6, "MB/s", "devices x per device"),
+        _row("Devices needed, typical", b.devices_typ, "", "data in / per-device speed",
+             status="error" if b.devices_typ > b.devices else "ok"),
+        _row("Busy, typical", (b.util or 0) * 100, "%", status=_busy(b.util, margin)),
+        _row("Devices needed, end of life", b.devices_eol, "", "slowest program time",
+             status="warn" if b.devices_eol > b.devices else "ok"),
+        _row("Busy, end of life", (b.util_eol or 0) * 100, "%", note="programming slows as the device wears",
+             status="warn" if (b.util_eol or 0) > 1 else "ok"),
+        _head("Capacity"),
+        _row("Per device", dr._f(p, "sto_size") / dr.GBYTE, "GB", note="in the mode used (SLC = TLC / 3)"),
+        _row("Total", b.capacity / dr.GBYTE, "GB"), _row("", b.capacity * 8 / 1024**4, "Tbit"),
+        _row("Time to fill", (b.fill_s or 0) / 60 if b.fill_s else "–", "min", "capacity / data in"),
+    ]
+    if d.run_s:
+        items += [
+            _row("Longest run", d.run_s, "s"),
+            _row("Needed for it", b.run_need / dr.GBYTE, "GB", "data in x longest run",
+                 status="error" if b.run_need > b.capacity else "ok"),
+        ]
+    items += [
+        _head("Mission wear"),
+        _row("Mission average in", b.mission_avg_in / 8e6, "MB/s", "data in per state x share of the mission"),
+        _row("as a share of the rate now", b.mission_avg_in / b.rate_in * 100 if b.rate_in else "–", "%",
+             note="e.g. the imaging duty"),
+        _row("Data written over the mission", b.mission_bytes / dr.GBYTE / 1024, "TB",
+             f"average x {d.mission_h:,.0f} h"),
+        _row("Full writes of the storage", b.mission_writes, "", "data written / total capacity"),
+    ]
+    if b.endurance:
+        items += [_row("Endurance", b.endurance, "P/E cycles"),
+                  _row("Use factor", b.mission_writes / b.endurance * 100, "%", "writes / endurance",
+                       status=_busy(b.mission_writes / b.endurance, margin))]
+    rows = [[f"{p.get('sto_type', 'NAND')} (this block)", b.sto_write_typ / 1e6, dr._f(p, "sto_size") / dr.GBYTE,
+             b.devices_typ, math.ceil(b.devices_typ - 1e-9), math.ceil(b.devices_typ - 1e-9) * dr._f(p, "sto_size")
+             / dr.GBYTE, ""]]
+    for name, (w, size, note) in dr.STORAGE_REFERENCE.items():
+        n = bps / w
+        rows.append([name, w / 1e6, size / dr.GBYTE, n, math.ceil(n - 1e-9), math.ceil(n - 1e-9) * size / dr.GBYTE,
+                     note])
+    items += [_head("Alternatives"),
+              _table(["Storage", "Write per device [MB/s]", "Size per device [GB]", "Devices needed",
+                      "Rounded up", "Installed [GB]", "Note"], rows, info=True)]
+    return items
+
+
+def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project, margin: float) -> list[dict]:
+    std = l.standard
+    note = dr.LINK_STANDARDS.get(std, dr.LINK_STANDARDS["Custom"])[3]
+    items = [_row("Interface", std, note=note)]
+    if std == dr.BLOCK_CHECKED:
+        items += [_row("Carries", l.payload, note="raw = before compression"),
+                  _row("Rate", l.rate / 1e6, "Mbit/s"), _row("", l.rate / 8e6, "MB/s"),
+                  _row("Capacity", "checked on the memory / storage block")]
+        return items
+    lane, lanes = dr._f(link, "lane_rate"), max(int(dr._f(link, "lanes")), 1)
+    eff = dr._f(link, "efficiency")
+    items += [
+        _row("Lane rate", lane / 1e6, "Mbit/s", note="line rate of one lane (SPI: clock; UART: baud)"),
+        _row("Lanes", lanes, ""),
+        _row("Line rate", lane * lanes / 1e6, "Mbit/s", "lane rate x lanes"),
+        _row("Efficiency", eff * 100, "%", note="line code (8b/10b = 80 %), framing, protocol"),
+        _row("Usable capacity", l.capacity / 1e6, "Mbit/s", "line rate x efficiency"),
+        _row("", l.capacity / 8e6, "MB/s"),
+    ]
+    # pixel depth of what it carries: the provider's image channels, or the image data it passes on
+    prov = project.blocks[l.provider]
+    depths = [int(dr._f(c, "bits")) for c in (prov.params.get("data_channels") or [])
+              if prov.get("data_role", "none") == "producer" and c.get("type", "image") == "image"]
+    if not depths:
+        res = dr._flow(project, project.settings.get("active_system_state") or None)[0]
+        depths = [x.pixel_bits for x in res.get(l.provider, {}).get("streams_in", [])]
+    depth = min(depths) if depths else 0
+    if depth:
+        items.append(_row("Pixel capacity", l.capacity / depth / 1e6, "Mpixel/s",
+                          f"usable / {depth} bit per pixel ({l.capacity / depth / lanes / 1e6:.4g} per lane)"))
+    items += [
+        _row("Carries", l.payload, note="processed = after compression; raw = before"),
+        _row("Share of the stream", dr._f(link, "share") * 100, "%"),
+        _row("Rate", l.rate / 1e6, "Mbit/s", "provider output x share"),
+        _row("", l.rate / 8e6, "MB/s"),
+        _row("Busy", (l.util or 0) * 100, "%", "rate / usable capacity", status=_busy(l.util, margin)),
+        _row("Headroom", (l.capacity - l.rate) / 1e6, "Mbit/s"),
+        _row("Mission average", l.mission_avg / 1e6, "Mbit/s"),
+    ]
+    return items

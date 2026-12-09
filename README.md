@@ -344,6 +344,27 @@ workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
   Usable capacity = lane rate x lanes x efficiency. A link carries the provider's output (after compression)
   or, with *Carries: raw*, what it receives (*auto*: raw into a memory), times its *Share of the stream*.
   A data link is still a signal link: the dependent loses its function when the provider fails.
+* **Data view** (canvas, top left: Both / Power / Signal / **Data**): the data path on its own. Blocks off it
+  fade; each data block shows its figures instead of power - a producer its channels and line rate, a
+  processor in → out, compression, internal RAM, transceivers and I/O, a memory its bandwidth and buffers, a
+  storage its write load (typical and end of life), time to fill and mission wear - with bars that turn amber
+  above the margin and red over capacity. Links drawn here are data links. The properties panel shows only the
+  data settings, and the results switch to the Data tab.
+* **Calculation sheet** (Data view toolbar, the Data tab, or *Show the calculation step by step* on a block or
+  link): every step of the budget, workbook style - Description | Value | Units | How | Comment, section by
+  section: summary and findings; orbit and mission (ground speed, orbital period, swath, imaging time); each
+  producer's channels; each processor's throughput, processing clock, compressor cores, buffer table rounded
+  to RAM blocks, I/O and transceiver budget and the **FPGA candidates** (PolarFire, PolarFire SoC, Kintex
+  UltraScale/UltraScale+, Virtex UltraScale+, Zynq UltraScale+: RAM, UltraRAM, transceivers, I/O, days between
+  configuration and UltraRAM upsets in GEO) checked against the design; each memory's interface, pixel packing,
+  bandwidth, capacity and the other memory standards for the same load; each storage's NAND page timing
+  (typical and end of life), devices needed, capacity, longest run, mission wear and eMMC / M.2 SSD
+  alternatives; each link's capacity, pixel capacity and load. The Excel/CSV export includes it.
+* **Processor I/O budget** (FPGA_Connection): a data link's pins at the FPGA come from its interface -
+  SpaceWire 4 LVDS pairs, CAN 3, UART 2, SPI clock + select + data lines, SERDES/SpaceFibre/PCIe one
+  transceiver per lane, a DDR bus its DQ + DQS/DM + 28 address/command pins, NAND 20 pins per interface per
+  device - plus *Other I/O used* (sensor control, sequencing, monitoring). Picking an *FPGA (catalogue)* fills in
+  its RAM, block size, transceivers and I/O; a *Processing clock* x *Datapath width* checks the pixel datapath.
 * **Results**: each data link shows its rate and how busy it is on the canvas (amber above the margin, red over
   capacity). The *Data* tab lists links and blocks and sets the margin (warn above 80 % busy by default) and
   the *Longest run* the storage must hold. Rates are for the active system state - a block that isn't On makes

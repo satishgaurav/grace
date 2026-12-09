@@ -42,7 +42,7 @@ def build_data_example() -> Project:
     into an FPGA (line buffers, 1.5:1 lossless compression), raw pixels buffered in a x16 DDR4-2400, three NV-DDR3
     SLC NAND devices, and an MCU sending housekeeping over CAN. Imaging takes 2 % of a 5-year mission.
     Placeholder power and reliability data."""
-    from .datarate import BLOCK_CHECKED, GBYTE, KBIT, link_defaults
+    from .datarate import BLOCK_CHECKED, GBYTE, KBIT, fpga_defaults, link_defaults
     lib = by_key(load_library())
     p = Project()
     p.settings.update({"mission_h": 5 * 8760.0, "mission_unit": "y", "data_run_s": 360.0,
@@ -72,8 +72,10 @@ def build_data_example() -> Project:
             {"name": "MS", "type": "image", "pixels": 8220, "rows": 6, "bits": 12, "line_div": 2.0}]})
     sensor.state_overrides["IMAGING"] = "on"
     fpga.params.update({
-        "mpn": "XQKU15P", "compression": 1.5, "comp_rate": 600e6, "comp_ram": 288 * KBIT,
-        "ram_int": 70.6 * 1024**2, "ram_block": 288 * KBIT,
+        "mpn": "XQKU15P", **fpga_defaults("XQKU15P"), "compression": 1.5, "comp_rate": 600e6,
+        "comp_ram": 288 * KBIT,
+        # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
+        "io_other": 1 + 14 + 6 + 6 + 11,
         "data_buffers": [
             {"name": "PAN A-B delay", "size": 72, "unit": "lines", "channel": "PAN", "copies": 1,
              "place": "internal"},

@@ -2,7 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { bitRate, bits, byteRate, bytes, duration, pct, text } from "../format";
 import { linksOf, updateBlock, updateLink } from "../project";
 import { useAnalysis } from "../hooks";
-import { useStore } from "../store";
+import { useCalcSheet, useStore } from "../store";
 import type { Block, DataSchema, FieldSpec, Params, SignalLink } from "../types";
 import { FieldRows } from "./Field";
 import { Section } from "./Section";
@@ -177,6 +177,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
   const v = b.params;
   const onRoleField = (k: string, val: unknown) => {
     if (k === "mem_standard") set({ ...schema.memory_standards[String(val)] });
+    else if (k === "fpga_part") set({ ...(schema.fpga_parts[String(val)] ?? { fpga_part: val }) });
     else if (k === "nand_if") set({ nand_if: val, nand_mts: schema.nand_interfaces[String(val)] });
     else set({ [k]: val });
   };
@@ -221,6 +222,14 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
         </p>
       )}
       {role !== "none" && <DataSummary id={b.id} />}
+      {role !== "none" && (
+        <button
+          className="mt-1 w-full rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 hover:bg-sky-100"
+          onClick={() => useCalcSheet.getState().show(`block-${b.id}`)}
+        >
+          Show the calculation step by step
+        </button>
+      )}
       {role !== "none" && !nLinks && (
         <p className="mt-1 text-[11px] text-slate-500">
           No data links yet: draw a signal link (bottom ◆ to top ◆) and tick <i>Data link</i> on it.
@@ -293,6 +302,12 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               <Line k="Mission average" v={bitRate(r.mission_avg)} />
             </div>
           )}
+          <button
+            className="mt-1 w-full rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 hover:bg-sky-100"
+            onClick={() => useCalcSheet.getState().show(`link-${l.id}`)}
+          >
+            Show the calculation step by step
+          </button>
         </>
       )}
     </div>
