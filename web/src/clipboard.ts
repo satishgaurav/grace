@@ -12,6 +12,7 @@ import {
   type FnClip,
 } from "./project";
 import { dataPlaceOf } from "./dataPlaces";
+import { drawnBoxes, freeSpot, type Box } from "./placement";
 import { useNotice, useStore, useView } from "./store";
 
 let clip: Clip | null = null;
@@ -106,19 +107,32 @@ export function paste(): boolean {
     const step = 40 * pastes;
     const r = pasteClip(p, c, step);
     ids = r.ids;
-    if (!onData) return r.project;
-    // on the Data view: next to where the originals are drawn there, not in the automatic columns
+    // where the copies go: a step from where the originals are drawn (on the Data view, its own places, not
+    // the automatic columns) - and never on top of a block, the originals included
+    const drawn = drawnBoxes();
+    const taken: Box[] = [...drawn.values()];
     const at = new Map(
       c.blocks.map((b, i) => {
-        const o = dataPlaceOf(b.id);
-        return [ids[i], o ? { x: o.x + step, y: o.y + step } : null] as const;
+        const o = onData ? dataPlaceOf(b.id) : { x: b.x, y: b.y };
+        const size = drawn.get(b.id) ?? { width: 224, height: 100 };
+        if (!o) return [ids[i], null] as const;
+        const spot = freeSpot({ x: o.x + step, y: o.y + step, ...size }, taken);
+        taken.push({ ...spot, width: size.width, height: size.height });
+        return [ids[i], spot] as const;
       }),
     );
     return {
       ...r.project,
-      blocks: r.project.blocks.map((b) =>
-        at.get(b.id) ? { ...b, params: { ...b.params, data_pos: at.get(b.id) } } : b,
-      ),
+      blocks: r.project.blocks.map((b) => {
+        const spot = at.get(b.id);
+        if (!spot) return b;
+        return onData
+          ? {
+              ...b,
+              params: { ...b.params, data_pos: { x: Math.round(spot.x), y: Math.round(spot.y) } },
+            }
+          : { ...b, x: spot.x, y: spot.y };
+      }),
     };
   });
   useStore.getState().select(ids);

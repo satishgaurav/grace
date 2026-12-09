@@ -64,6 +64,7 @@ import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
 import { FuncNode, type FuncNodeType } from "./FuncNode";
 import { FN_H, FN_W, layoutDataView, layoutFunctions, type FnLayout } from "../fnLayout";
 import { setDataPlaces } from "../dataPlaces";
+import { freeSpot, setDrawn, type Box as Rect2 } from "../placement";
 
 export const PALETTE_MIME = "application/x-powertree-part";
 const nodeTypes = { block: BlockNode, junction: JunctionNode, func: FuncNode };
@@ -374,6 +375,19 @@ export function Canvas({
     );
   }, [project, dataMode, dataBlocks, fnLayouts, measured]);
   useEffect(() => setDataPlaces(dataPlace), [dataPlace]);
+  // where each block is drawn in this view, and how big - for keeping blocks out of each other
+  const drawnRects = useCallback((): Map<string, Rect2> => {
+    const m = new Map<string, Rect2>();
+    for (const b of project.blocks) {
+      if (dataMode && !dataBlocks.has(b.id)) continue;
+      const at = (dataMode ? dataPlace.get(b.id) : undefined) ?? { x: b.x, y: b.y };
+      const box = fnLayouts.get(b.id);
+      const size = box ?? measured[b.id] ?? { width: 224, height: 100 };
+      m.set(b.id, { x: at.x, y: at.y, width: size.width, height: size.height });
+    }
+    return m;
+  }, [project, dataMode, dataBlocks, dataPlace, fnLayouts, measured]);
+  useEffect(() => setDrawn(drawnRects), [drawnRects]);
   const dataIds = useMemo(() => [...dataPlace.keys()], [dataPlace]);
   const placeOf = useCallback(
     (b: { id: string; x: number; y: number }) =>
@@ -819,6 +833,15 @@ export function Canvas({
         setDragPos({});
       }
       if (Object.keys(done).length) {
+        // only a processor's functions go inside it: a block dropped onto others moves just outside them
+        const rects = drawnRects();
+        for (const id of Object.keys(done)) {
+          const r = rects.get(id);
+          if (!r) continue;
+          const others = [...rects].filter(([o]) => o !== id && !(o in done)).map(([, x]) => x);
+          done[id] = freeSpot({ ...r, ...done[id] }, others);
+          rects.set(id, { ...r, ...done[id] });
+        }
         // moved on the Data view: its place there only, the power diagram keeps its own
         const onData = useView.getState().wires === "data";
         edit((p) => ({
@@ -848,7 +871,7 @@ export function Canvas({
       if (removed.size) edit((p) => removeBlocks(p, removed));
       if (sel) select(sel);
     },
-    [edit, select, junctions],
+    [edit, select, junctions, drawnRects],
   );
 
   const onEdgesChange = useCallback(
@@ -990,19 +1013,26 @@ export function Canvas({
       const t = library?.find((x) => x.key === key);
       if (!t || !schema) return;
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      const made = blockFromTemplate(useStore.getState().project, schema, t, pos.x, pos.y);
+      // never onto another block
+      const spot = freeSpot({ x: pos.x, y: pos.y, width: 224, height: 120 }, [
+        ...drawnRects().values(),
+      ]);
+      const made = blockFromTemplate(useStore.getState().project, schema, t, spot.x, spot.y);
       // dropped on the Data view: it stays where it was dropped there (the power diagram gets the same spot)
       const b =
         useView.getState().wires === "data"
           ? {
               ...made,
-              params: { ...made.params, data_pos: { x: Math.round(pos.x), y: Math.round(pos.y) } },
+              params: {
+                ...made.params,
+                data_pos: { x: Math.round(spot.x), y: Math.round(spot.y) },
+              },
             }
           : made;
       edit((p) => ({ ...p, blocks: [...p.blocks, b] }));
       select([b.id]);
     },
-    [library, schema, screenToFlowPosition, edit, select],
+    [library, schema, screenToFlowPosition, edit, select, drawnRects],
   );
 
   return (
