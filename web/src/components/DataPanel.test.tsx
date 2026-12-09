@@ -51,6 +51,14 @@ const block = (over: Partial<DataBlockResult>): DataBlockResult => ({
   mission_bytes: 4e15,
   mission_writes: 6690,
   endurance: 40000,
+  sto_read: 0,
+  read_util: null,
+  day_in: 0,
+  day_out: 0,
+  days_to_full: null,
+  dl_capacity: 0,
+  dl_live: 0,
+  dl_playback: 0,
   util: 0.83,
   util_eol: 2.55,
   severity: "warn",
@@ -84,6 +92,8 @@ const result = (over: Partial<DataResult> = {}): DataResult => ({
   total_produced: 15.5e9,
   total_stored: 10.3e9,
   mission_stored: 4e15,
+  day_produced: 0,
+  day_downlinked: 0,
   ...over,
 });
 

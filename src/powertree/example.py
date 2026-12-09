@@ -114,3 +114,95 @@ def build_data_example() -> Project:
     data_link(fpga, nand, "compressed", BLOCK_CHECKED)
     data_link(mcu, fpga, "HK", "CAN 2.0")
     return p
+
+
+def build_smallsat_data_example() -> Project:
+    """A small Earth-observation and RF-monitoring satellite's data path - a different shape from the imager
+    example: a frame camera (4096 x 3072, 12 bit, 2 frames/s) over Camera Link and a two-channel SDR (20 MS/s,
+    14-bit samples in 16-bit words) over JESD204B into a Zynq UltraScale+ that buffers frames in LPDDR4,
+    compresses 2:1 and packetises, writes to two eMMC devices, and an X-band transmitter that plays the
+    storage back during ground contacts; the OBC sends housekeeping over SpaceWire. Imaging takes 1.5 % of the
+    mission, ground contacts 6 % (about 86 min a day). Placeholder power and reliability data."""
+    from .datarate import BLOCK_CHECKED, GBYTE, KBIT, fpga_defaults, link_defaults, memory_defaults
+    lib = by_key(load_library())
+    p = Project()
+    p.settings.update({"mission_h": 5 * 8760.0, "mission_unit": "y", "data_run_s": 600.0,
+                       "state_shares": {"": 92.5, "IMAGING": 1.5, "DOWNLINK": 6.0},
+                       "active_system_state": "IMAGING"})
+    p.add_system_state("IMAGING")
+    p.add_system_state("DOWNLINK")
+    src = instantiate(p, lib["src_12v"], 0, 300)
+    buck = instantiate(p, lib["buck"], 220, 300)
+    pmic = instantiate(p, lib["pmic"], 460, 160)
+    ldo = instantiate(p, lib["ldo"], 460, 440)
+    cam = instantiate(p, lib["sensor"], 740, -40)
+    sdr = instantiate(p, lib["sensor"], 1000, -40)
+    fpga = instantiate(p, lib["fpga"], 860, 150)
+    obc = instantiate(p, lib["mcu"], 740, 470)
+    ddr = instantiate(p, lib["ddr4"], 1180, 120)
+    emmc = instantiate(p, lib["nand"], 1180, 330)
+    tx = instantiate(p, lib["generic_load"], 1180, 520)
+
+    buck.ports[0]["vout"] = 3.6
+    pmic.ports[0].update(vout=0.85, imax=4.0)
+    pmic.ports[1]["vout"] = 1.8
+    pmic.ports[2].update(name="BUCK3", vout=1.1, mode="switching", eta=0.88, imax=1.0)  # LPDDR4 VDD2
+    ldo.ports[0].update(vout=3.3, imax=1.0)
+    ddr.ports = [{**ddr.ports[0], "name": "VDD2", "vnom": 1.1}]
+    tx.ports[0].update(name="VIN", vnom=12.0, typ=15.0, max=18.0, idle=0.0)
+    cam.name, sdr.name, fpga.name, obc.name, ddr.name, emmc.name, tx.name = (
+        "Camera", "SDR", "Payload FPGA", "OBC", "LPDDR4", "eMMC", "X-band TX")
+
+    cam.params.update({"mpn": "CMV12000-class", "state": "idle", "data_channels": [
+        {"name": "Frames", "type": "frame", "pixels": 4096, "rows": 3072, "fps": 2.0, "bits": 12,
+         "overhead": 0.02}]})
+    sdr.params.update({"mpn": "AD9361-class", "state": "idle", "data_channels": [
+        {"name": "IQ", "type": "samples", "adc_ch": 2, "sps": 20e6, "bits": 16, "overhead": 0.03}]})
+    for b in (cam, sdr):
+        b.state_overrides["IMAGING"] = "on"
+    fpga.params.update({
+        "mpn": "XQZU9EG", **fpga_defaults("XQZU9EG"), "compression": 2.0, "proc_overhead": 0.05,
+        "comp_rate": 100e6, "comp_ram": 288 * KBIT, "proc_clock": 200e6, "proc_width": 64, "io_other": 24,
+        "data_buffers": [
+            {"name": "Frame buffer", "size": 2, "unit": "frames", "channel": "Frames", "copies": 1,
+             "place": "external"},
+            {"name": "Line buffers", "size": 16, "unit": "lines", "channel": "Frames", "copies": 1,
+             "place": "internal"},
+            {"name": "SDR FIFO", "size": 5, "unit": "ms", "channel": "IQ", "copies": 1, "place": "internal"},
+            {"name": "Packet buffers", "size": 512, "unit": "kbit", "channel": "", "copies": 2,
+             "place": "internal"}]})
+    ddr.params.update({**memory_defaults("LPDDR4"), "mpn": "LPDDR4 x32"})
+    emmc.params.update({
+        "mpn": "eMMC 128 GB (pSLC)", "quantity": 2, "sto_type": "eMMC", "sto_size": 128 * GBYTE,
+        "sto_write": 150e6, "sto_read": 250e6, "sto_endurance": 3000})
+    obc.params.update({"data_role": "producer",
+                       "data_channels": [{"name": "HK", "type": "fixed", "rate": 0.1e6, "overhead": 0.1}]})
+    tx.params.update({"data_role": "downlink", "mpn": "X-band TX", "dl_rate": 150e6, "dl_eff": 0.95,
+                      "state": "off", "theta_ja": 5.0})
+    tx.state_overrides["DOWNLINK"] = "on"
+
+    p.connect(src.id, 0, buck.id, 0)
+    p.connect(src.id, 0, tx.id, 0)
+    p.connect(buck.id, 0, pmic.id, 0)
+    p.connect(buck.id, 0, ldo.id, 0)
+    p.connect(pmic.id, 0, fpga.id, 0)
+    p.connect(pmic.id, 1, fpga.id, 1)
+    p.connect(ldo.id, 0, fpga.id, 2)
+    p.connect(pmic.id, 1, cam.id, 0)
+    p.connect(pmic.id, 1, sdr.id, 0)
+    p.connect(pmic.id, 2, ddr.id, 0)
+    p.connect(ldo.id, 0, emmc.id, 0)
+    p.connect(pmic.id, 1, emmc.id, 1)
+    p.connect(ldo.id, 0, obc.id, 0)
+
+    def data_link(a, b, label, standard, **kw):
+        link = p.add_signal_link(a.id, b.id, label)
+        link.update({"data": True, **link_defaults(standard), **kw})
+
+    data_link(cam, fpga, "frames", "Camera Link")
+    data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6)
+    data_link(obc, fpga, "HK", "SpaceWire", lane_rate=100e6)
+    data_link(fpga, ddr, "frame buffer", BLOCK_CHECKED, payload="raw")
+    data_link(fpga, emmc, "packets", BLOCK_CHECKED)
+    data_link(emmc, tx, "playback", "LVDS (raw)", lanes=4, lane_rate=200e6)
+    return p

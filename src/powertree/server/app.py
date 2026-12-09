@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from .. import __version__, datacalc, datarate, export
 from ..analysis import analyze as run_analysis
-from ..example import build_data_example, build_example
+from ..example import build_data_example, build_example, build_smallsat_data_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
 from ..model import Project
 from ..reliability import compute
@@ -92,10 +92,12 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
 
     @app.get("/api/example")
     def example(name: str = "power") -> dict:
-        """The example project: ``power`` (the power tree) or ``data`` (an imager's data path)."""
-        if name not in ("power", "data"):
+        """An example project: ``power`` (the power tree), ``data`` (a push-broom imager's data path) or
+        ``smallsat`` (frame camera + SDR, eMMC storage and an X-band downlink)."""
+        builders = {"power": build_example, "data": build_data_example, "smallsat": build_smallsat_data_example}
+        if name not in builders:
             raise HTTPException(404, "no such example")
-        return (build_data_example() if name == "data" else build_example()).to_dict()
+        return builders[name]().to_dict()
 
     @app.post("/api/analyze")
     def analyze(data: dict) -> dict:

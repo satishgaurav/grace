@@ -20,6 +20,10 @@ def _row(label: str, value, unit: str = "", how: str = "", note: str = "", statu
     return {"label": label, "value": value, "unit": unit, "how": how, "note": note, "status": status}
 
 
+def _num(v: float) -> str:
+    return f"{v:,.0f}" if abs(v) >= 1e4 else f"{v:.6g}"
+
+
 def _head(text: str) -> dict:
     return {"head": text}
 
@@ -72,6 +76,9 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         _row("Data into storage now", d.total_stored / 8e6, "MB/s"),
         _row("Data stored over the mission", d.mission_stored / dr.GBYTE / 1024, "TB",
              "storage inputs averaged over the mission profile x mission time"),
+        _row("Data produced per day", d.day_produced / dr.GBYTE, "GB/day", "producers, mission average x 24 h"),
+        _row("Data downlinked per day", d.day_downlinked / dr.GBYTE if d.day_downlinked else "no downlink",
+             "GB/day" if d.day_downlinked else "", "downlinks, mission average x 24 h"),
     ]
     checks = [[i.severity.upper(), i.message] for i in d.issues]
     if checks:
@@ -119,11 +126,15 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         if b.role == "producer":
             add(f"block-{b.block_id}", f"Producer - {b.name}", "producer", _producer(b, p, d), b.block_id)
         elif b.role == "processor":
-            add(f"block-{b.block_id}", f"Processor - {b.name}", "processor", _processor(b, p, margin), b.block_id)
+            add(f"block-{b.block_id}", f"Processor - {b.name}", "processor", _processor(b, p, margin, project.settings),
+                b.block_id)
         elif b.role == "memory":
             add(f"block-{b.block_id}", f"External memory - {b.name}", "memory", _memory(b, p, margin), b.block_id)
         elif b.role == "storage":
             add(f"block-{b.block_id}", f"Storage - {b.name}", "storage", _storage(project, b, p, d, margin),
+                b.block_id)
+        elif b.role == "downlink":
+            add(f"block-{b.block_id}", f"Downlink - {b.name}", "downlink", _downlink(project, b, p, margin),
                 b.block_id)
 
     links = {l["id"]: l for l in project.signal_links}
@@ -135,37 +146,36 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
 
 def _producer(b: dr.DataBlock, p: dict, d: dr.DataResult) -> list[dict]:
     items = []
-    if p.get("line_rate_mode") == "orbit":
-        items.append(_row("Line rate", b.line_rate or 0, "lines/s", "ground speed / GSD (see Orbit & mission)"))
-    elif b.line_rate:
-        items.append(_row("Line rate", b.line_rate, "lines/s", "entered"))
+    if b.line_rate is not None:
+        items.append(_row("Line rate", b.line_rate, "lines/s",
+                          "ground speed / GSD (see Orbit & mission)" if p.get("line_rate_mode") == "orbit"
+                          else "entered"))
+    lr = dr.line_rate_of(p)
     rows, total_px = [], 0.0
     for ch in p.get("data_channels") or []:
-        name = str(ch.get("name", ""))
-        if ch.get("type", "image") == "fixed":
-            r = dr._f(ch, "rate")
-            rows.append([name, "fixed", "–", "–", "–", "–", "–", "–", r / 1e6, r / 8e6])
-            continue
-        px, rows_, bits, div = dr._f(ch, "pixels"), dr._f(ch, "rows"), dr._f(ch, "bits"), dr._f(ch, "line_div")
-        lr = (b.line_rate or dr.line_rate_of(p)) / (div or 1)
-        pix_line = px * rows_
-        pix_rate = pix_line * lr
-        total_px += pix_rate
-        rows.append([name, "image", px, rows_, bits, lr, pix_line, pix_line * bits / 8, pix_rate / 1e6,
-                     pix_line * bits * lr / 8e6])
+        c = dr.channel(ch, lr)
+        total_px += c["pixel_rate"]
+        rows.append([c["name"], {"image": "line scan", "frame": "frame camera", "samples": "samples",
+                                 "fixed": "fixed rate"}.get(c["type"], c["type"]), c["geometry"],
+                     c["unit_bits"] / 8 if c["unit_bits"] is not None else "–",
+                     f"{_num(c['repeat'])} {c['repeat_unit']}" if c["repeat"] is not None else "–",
+                     c["pixel_rate"] / 1e6 if c["pixel_rate"] else "–", c["raw"] / 8e6,
+                     dr._f(ch, "overhead") * 100, c["rate"] / 8e6])
     items += [
         _head("Channels"),
-        _table(["Channel", "Type", "Pixels/row", "Rows (TDI)", "Bits/pixel", "Line rate [lines/s]",
-                "Pixels/line", "Bytes/line", "Pixel rate [Mpixel/s]", "Data rate [MB/s]"], rows),
+        _table(["Channel", "Type", "Each line / frame / sample set", "Bytes each", "Repeats at",
+                "Pixel rate [Mpixel/s]", "Raw [MB/s]", "Overhead [%]", "Data rate [MB/s]"], rows),
+        _row("", "data rate = bytes each x repeat rate x (1 + overhead)"),
         _head("Output"),
     ]
     out = sum(c["rate"] for c in b.produced)
     if total_px:
-        items.append(_row("Pixel rate", total_px / 1e6, "Mpixel/s", "Σ pixels per line x line rate"))
+        items.append(_row("Pixel rate", total_px / 1e6, "Mpixel/s", "Σ pixels x repeat rate"))
     items += [
-        _row("Data rate", out / 8e6, "MB/s", "Σ pixels per line x bits x line rate / 8"),
+        _row("Data rate", out / 8e6, "MB/s", "Σ channels"),
         _row("", out / 1e9, "Gbit/s"),
         _row("Mission average", b.mission_avg_out / 8e6, "MB/s", "over the mission profile"),
+        _row("Per day", b.mission_avg_out / 8 * 86400 / dr.GBYTE, "GB/day", "mission average x 24 h"),
     ]
     if d.run_s:
         items.append(_row("Data in the longest run", out / 8 * d.run_s / dr.GBYTE, "GB",
@@ -175,15 +185,16 @@ def _producer(b: dr.DataBlock, p: dict, d: dr.DataResult) -> list[dict]:
     return items
 
 
-def _processor(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[dict]:
     comp = max(dr._f(p, "compression"), 1.0)
     raw = b.raw_out
     items = [
         _head("Throughput"),
         _row("Data in", b.rate_in / 8e6, "MB/s", "Σ incoming data links"),
         _row("Through the datapath", raw / 8e6, "MB/s", "data in (+ any own channels), uncompressed"),
-        _row("Compression ratio", comp, ":1", note="worst case lossless" if comp > 1 else "no compression"),
-        _row("Data out", b.rate_out / 8e6, "MB/s", "datapath / compression ratio"),
+        _row("Compression / reduction", comp, ":1", note="worst case" if comp > 1 else "none"),
+        _row("Overhead added", dr._f(p, "proc_overhead") * 100, "%", note="packetisation, file system, ECC"),
+        _row("Data out", b.rate_out / 8e6, "MB/s", "datapath / compression ratio x (1 + overhead)"),
     ]
     if b.proc_capacity:
         clk, width = dr._f(p, "proc_clock"), dr._f(p, "proc_width")
@@ -242,6 +253,8 @@ def _processor(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
                  note=f"{b.xcvr_avail} available" if b.xcvr_avail else "set transceivers available to check"),
         ]
     # every catalogue FPGA against this design's needs (FPGA_Option sheet)
+    seu_cfg = dr._f(settings, "seu_config", dr.SEU_CONFIG_PER_BIT_DAY)
+    seu_uram = dr._f(settings, "seu_uram", dr.SEU_URAM_PER_BIT_DAY)
     rows, status = [], []
     for f in dr.FPGA_CATALOG:
         need = b.ram_int_need
@@ -250,8 +263,8 @@ def _processor(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
         ram_u = need / f.ram_bits if f.ram_bits else None
         x_ok = b.xcvr_need <= f.xcvr
         io_ok = not f.io or b.io_need <= f.io
-        cfg = f.config_bits * dr.SEU_CONFIG_PER_BIT_DAY
-        uram = f.uram * dr.URAM_BITS * dr.SEU_URAM_PER_BIT_DAY
+        cfg = f.config_bits * seu_cfg
+        uram = f.uram * dr.URAM_BITS * seu_uram
         rows.append([f.family, f.name, f.ram_bits / dr.MBIT, f.uram or "–", (ram_u or 0) * 100,
                      f"{b.xcvr_need} / {f.xcvr}", f"{b.io_need} / {f.io}" if f.io else "–",
                      1 / cfg if cfg else "–", 1 / uram if uram else "–",
@@ -261,8 +274,9 @@ def _processor(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
     items += [
         _head("FPGA candidates"),
         _row("Fits", "internal RAM, transceivers and (where listed) I/O",
-             note="SEU: GEO solar minimum behind 100 mil Al (Lee et al.); config 9.18e-12, UltraRAM 5.29e-9 "
-                  "upsets/bit/day"),
+             note=f"SEU rates (Data tab settings): configuration {seu_cfg:.3g}, UltraRAM {seu_uram:.3g} "
+                  "upsets/bit/day - workbook default: GEO solar minimum behind 100 mil Al, 16 nm UltraScale+ "
+                  "(Lee et al.); use your orbit's and the family's figures"),
         _table(["Family", "Device", "RAM [Mbit]", "UltraRAM", "RAM used [%]", "Transceivers", "I/O",
                 "Days between config upsets", "Days between URAM upsets", "Fits"], rows,
                [x if x != "error" else None for x in status], info=True),
@@ -370,11 +384,15 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
         _row("Write speed, typical", b.devices * b.sto_write_typ / 1e6, "MB/s", "devices x per device"),
         _row("Devices needed, typical", b.devices_typ, "", "data in / per-device speed",
              status="error" if b.devices_typ > b.devices else "ok"),
-        _row("Busy, typical", (b.util or 0) * 100, "%", status=_busy(b.util, margin)),
+        _row("Busy, typical", (b.util or 0) * 100, "%", "write share + read share", status=_busy(b.util, margin)),
         _row("Devices needed, end of life", b.devices_eol, "", "slowest program time",
              status="warn" if b.devices_eol > b.devices else "ok"),
-        _row("Busy, end of life", (b.util_eol or 0) * 100, "%", note="programming slows as the device wears",
-             status="warn" if (b.util_eol or 0) > 1 else "ok"),
+        _row("Played back now", b.rate_out / 8e6, "MB/s", "pulled by the downlinks"),
+        _row("Read speed per device", b.sto_read / 1e6 if b.sto_read else "not counted", "MB/s" if b.sto_read else "",
+             "entered" if dr._f(p, "sto_read") else "NAND: interface rate x interfaces" if b.sto_read else ""),
+        _row("Read share", (b.read_util or 0) * 100, "%", "played back / (devices x read speed)"),
+        _row("Busy, end of life", (b.util_eol or 0) * 100, "%", "write share at end of life + read share",
+             note="programming slows as the device wears", status="warn" if (b.util_eol or 0) > 1 else "ok"),
         _head("Capacity"),
         _row("Per device", dr._f(p, "sto_size") / dr.GBYTE, "GB", note="in the mode used (SLC = TLC / 3)"),
         _row("Total", b.capacity / dr.GBYTE, "GB"), _row("", b.capacity * 8 / 1024**4, "Tbit"),
@@ -386,7 +404,17 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
             _row("Needed for it", b.run_need / dr.GBYTE, "GB", "data in x longest run",
                  status="error" if b.run_need > b.capacity else "ok"),
         ]
+    gain = b.day_in - b.day_out
     items += [
+        _head("Daily balance"),
+        _row("Written per day", b.day_in / dr.GBYTE, "GB/day", "mission average in x 24 h"),
+        _row("Playback capacity per day", b.day_out / dr.GBYTE, "GB/day", "mission average out x 24 h",
+             note="downlink contact time comes from the mission profile (states where the downlink is On)"),
+        _row("Played back per day", min(b.day_in, b.day_out) / dr.GBYTE, "GB/day", "the smaller of the two"),
+        _row("Backlog growth", gain / dr.GBYTE, "GB/day", "written − played back",
+             status=("warn" if gain > 1e-9 and b.day_out > 0 else "ok" if b.day_out > 0 else None)),
+        _row("Full after", b.days_to_full if b.days_to_full is not None else "never (emptied as fast as filled)",
+             "days" if b.days_to_full is not None else "", "capacity / backlog growth"),
         _head("Mission wear"),
         _row("Mission average in", b.mission_avg_in / 8e6, "MB/s", "data in per state x share of the mission"),
         _row("as a share of the rate now", b.mission_avg_in / b.rate_in * 100 if b.rate_in else "–", "%",
@@ -410,6 +438,27 @@ def _storage(project: Project, b: dr.DataBlock, p: dict, d: dr.DataResult, margi
               _table(["Storage", "Write per device [MB/s]", "Size per device [GB]", "Devices needed",
                       "Rounded up", "Installed [GB]", "Note"], rows, info=True)]
     return items
+
+
+def _downlink(project: Project, b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+    duty = _duty(project, b.block_id)
+    rate, eff = dr._f(p, "dl_rate"), dr._f(p, "dl_eff")
+    return [
+        _head("Link"),
+        _row("Information rate", rate / 1e6, "Mbit/s", note="after channel coding"),
+        _row("Efficiency", eff * 100, "%", note="transfer frame headers, idle frames"),
+        _row("Usable", b.dl_capacity / 1e6, "Mbit/s", "rate x efficiency"),
+        _head("Now"),
+        _row("Live data", b.dl_live / 1e6, "Mbit/s", "from processors / relays, sent first"),
+        _row("Played back from storage", b.dl_playback / 1e6, "Mbit/s", "the capacity left"),
+        _row("Live share", (b.util or 0) * 100, "%", "live / usable", status=_busy(b.util, margin),
+             note="playback takes the rest, until the storage is empty"),
+        _head("Contacts"),
+        _row("Share of the mission transmitting", duty * 100, "%", "mission profile: states where it is On"),
+        _row("Contact time per day", duty * 24 * 60, "min"),
+        _row("Capacity per day", b.dl_capacity * duty / 8 * 86400 / dr.GBYTE, "GB/day",
+             "usable x contact time per day", note="what it can send; the storage's daily balance says what it does"),
+    ]
 
 
 def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project, margin: float) -> list[dict]:

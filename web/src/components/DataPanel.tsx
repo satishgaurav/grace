@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { bitRate, bits, byteRate, bytes, duration, pct } from "../format";
+import { api } from "../api";
 import { useCalcSheet, useStore } from "../store";
 import type { DataBlockResult, DataLinkResult, DataResult } from "../types";
 import { DataTable, type Column } from "./DataTable";
@@ -57,8 +58,11 @@ function detail(b: DataBlockResult): string {
         `${b.devices} × ${byteRate(b.sto_write_typ)}${b.sto_write_eol !== b.sto_write_typ ? ` (EOL ${byteRate(b.sto_write_eol)})` : ""}`,
         `needs ${Number(b.devices_typ.toPrecision(3))}${b.devices_eol !== b.devices_typ ? ` (EOL ${Number(b.devices_eol.toPrecision(3))})` : ""}`,
         `${bytes(b.capacity)} fills in ${duration(b.fill_s)}`,
+        `${bytes(b.day_in)}/day in, ${bytes(Math.min(b.day_in, b.day_out))} out${b.days_to_full !== null ? `, full after ${Number(b.days_to_full.toPrecision(3))} days` : ""}`,
         `${Number(b.mission_writes.toPrecision(3))} mission writes${b.endurance ? ` of ${b.endurance}` : ""}`,
       ].join(" · ");
+    case "downlink":
+      return `${bitRate(b.dl_capacity)} usable · live ${bitRate(b.dl_live)} · playback ${bitRate(b.dl_playback)}`;
     default:
       return "";
   }
@@ -124,11 +128,50 @@ function DataSettings() {
         />
         s
       </label>
+      {(
+        [
+          ["seu_config", "SEU config", 9.18e-12, "Configuration-memory upsets per bit per day"],
+          ["seu_uram", "UltraRAM", 5.29e-9, "UltraRAM upsets per bit per day"],
+        ] as const
+      ).map(([key, label, def, tip]) => (
+        <label
+          key={key}
+          className="flex items-center gap-1"
+          title={`${tip}, for the FPGA candidates in the calculation sheet. Default: GEO solar minimum behind 100 mil Al, 16 nm UltraScale+ (the CIS125 workbook) - use your orbit's and the family's figures.`}
+        >
+          {label}
+          <input
+            type="number"
+            min={0}
+            step="any"
+            className="w-20 rounded border border-slate-300 bg-white px-1 text-right"
+            value={Number(s[key] ?? def)}
+            onChange={(e) => set(key, Math.max(Number(e.target.value) || 0, 0))}
+          />
+          /bit/day
+        </label>
+      ))}
       <span className="text-slate-400">
         Rates for the active system state; mission figures use the mission profile (Reliability
         tab).
       </span>
     </div>
+  );
+}
+
+function ExampleButton({ name, label }: { name: "data" | "smallsat"; label: string }) {
+  const load = useStore((s) => s.load);
+  const dirty = useStore((s) => s.dirty);
+  return (
+    <button
+      className="rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-sky-800 hover:bg-sky-100"
+      onClick={() =>
+        (!dirty || window.confirm("Discard the changes to the open project?")) &&
+        void api.example(name).then((p) => load(p, `${name}-example.json`))
+      }
+    >
+      {label}
+    </button>
   );
 }
 
@@ -141,13 +184,14 @@ export function DataPanel({ data }: { data?: DataResult }) {
       <div className="space-y-1 p-3 text-xs text-slate-600">
         <p>
           No data links yet. To budget data rates: give blocks a <b>Data role</b> (properties panel:
-          producer, processor, memory, storage), draw signal links between them (bottom ◆ to top ◆)
-          and tick <b>Data link</b> on each, with its interface (SpaceWire, CAN, UART, SPI,
-          SERDES…).
+          producer, processor, memory, storage, downlink), switch the canvas to the <b>Data</b> view
+          (top left) and draw links between them (bottom ◆ to top ◆), then pick each link's
+          interface (SpaceWire, CAN, UART, SPI, Camera Link, JESD204, SERDES…).
         </p>
-        <p className="text-slate-500">
-          The <i>Data example</i> (toolbar) shows an imager: sensor → FPGA → DDR4 + NAND. The{" "}
-          <i>Data</i> view (canvas, top left) shows the data path on its own.
+        <p className="flex flex-wrap items-center gap-1 text-slate-500">
+          Or start from an example:
+          <ExampleButton name="data" label="Push-broom imager → FPGA → DDR4 + NAND" />
+          <ExampleButton name="smallsat" label="Frame camera + SDR → eMMC → X-band downlink" />
         </p>
         <DataSettings />
       </div>
@@ -166,7 +210,9 @@ export function DataPanel({ data }: { data?: DataResult }) {
         </button>
         <span>
           <b>{data.state ?? "Base"}</b>: produced {byteRate(data.total_produced / 8)} · into storage{" "}
-          {byteRate(data.total_stored / 8)} · stored over the mission {bytes(data.mission_stored)}
+          {byteRate(data.total_stored / 8)} · per day: produced {bytes(data.day_produced)},
+          downlinked {data.day_downlinked ? bytes(data.day_downlinked) : "–"} · stored over the
+          mission {bytes(data.mission_stored)}
         </span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">

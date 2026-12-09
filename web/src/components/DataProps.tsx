@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { bitRate, bits, byteRate, bytes, duration, pct, text } from "../format";
+import { bitRate, bits, byteRate, bytes, duration, num, pct, text } from "../format";
 import { linksOf, updateBlock, updateLink } from "../project";
 import { useAnalysis } from "../hooks";
 import { useCalcSheet, useStore } from "../store";
@@ -12,21 +12,35 @@ type Item = Record<string, unknown>;
 /** Which of a role's fields apply, given the values already chosen (e.g. NAND timing only for NAND). */
 function shown(specs: FieldSpec[], v: Params): FieldSpec[] {
   const hide = new Set<string>();
-  if (v.line_rate_mode === "orbit") hide.add("line_rate");
+  // the line rate only matters to line-scan channels
+  const lineScan = ((v.data_channels as Item[] | undefined) ?? []).some(
+    (c) => (c.type ?? "image") === "image",
+  );
+  if (!lineScan) ["line_rate_mode", "line_rate", "orbit_alt", "gsd"].forEach((k) => hide.add(k));
+  else if (v.line_rate_mode === "orbit") hide.add("line_rate");
   else ["orbit_alt", "gsd"].forEach((k) => hide.add(k));
   if ((v.sto_type ?? "NAND") === "NAND") hide.add("sto_write");
   else specs.filter((f) => f.key.startsWith("nand_")).forEach((f) => hide.add(f.key));
   return specs.filter((f) => !hide.has(f.key));
 }
 
+/** The fields each channel type uses (the rest stay hidden). */
+const CHANNEL_KEYS: Record<string, string[]> = {
+  image: ["pixels", "rows", "bits", "line_div"],
+  frame: ["pixels", "rows", "fps", "bits"],
+  samples: ["adc_ch", "sps", "bits"],
+  fixed: ["rate"],
+};
+const CHANNEL_ONLY = new Set(Object.values(CHANNEL_KEYS).flat());
+
 function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
   if (specs.some((f) => f.key === "pixels")) {
-    const image = (it.type ?? "image") === "image";
-    return specs.filter((f) =>
-      image ? f.key !== "rate" : !["pixels", "rows", "bits", "line_div"].includes(f.key),
-    );
+    const keys = CHANNEL_KEYS[text(it.type, "image")] ?? CHANNEL_KEYS.image;
+    return specs.filter((f) => !CHANNEL_ONLY.has(f.key) || keys.includes(f.key));
   }
-  return specs.filter((f) => f.key !== "channel" || (it.unit ?? "lines") === "lines");
+  return specs.filter(
+    (f) => f.key !== "channel" || !["kbit", "Mbit"].includes(text(it.unit, "lines")),
+  );
 }
 
 /** An editable list of small records (a producer's channels, a processor's buffers). */
@@ -114,6 +128,12 @@ function DataSummary({ id }: { id: string }) {
       ["Pixel packing", pct(r.mem_packing)],
       ["Buffers", `${bits(r.mem_need)} of ${bits(r.mem_size)}`, r.mem_need > r.mem_size],
     );
+  if (r.role === "downlink")
+    rows.push(
+      ["Usable", bitRate(r.dl_capacity)],
+      ["Live", bitRate(r.dl_live), over(r.util)],
+      ["Playback", bitRate(r.dl_playback)],
+    );
   if (r.role === "storage")
     rows.push(
       [
@@ -130,8 +150,30 @@ function DataSummary({ id }: { id: string }) {
         `${Number(r.devices_typ.toPrecision(3))}${r.devices_eol !== r.devices_typ ? ` (EOL ${Number(r.devices_eol.toPrecision(3))})` : ""}`,
         r.devices_eol > r.devices,
       ],
+      ...(r.rate_out > 0
+        ? [
+            ["Played back", `${byteRate(r.rate_out / 8)} (${pct(r.read_util)} of read)`] as [
+              string,
+              string,
+            ],
+          ]
+        : []),
       ["Capacity", bytes(r.capacity)],
       ["Time to fill", duration(r.fill_s)],
+      [
+        "Per day in / out",
+        `${bytes(r.day_in)} / ${bytes(Math.min(r.day_in, r.day_out))}`,
+        r.days_to_full !== null && r.day_out > 0,
+      ],
+      ...(r.days_to_full !== null
+        ? [
+            ["Full after", `${num(r.days_to_full)} days`, r.day_out > 0] as [
+              string,
+              string,
+              boolean,
+            ],
+          ]
+        : []),
       ...(d!.run_s > 0
         ? [
             [`Longest run (${duration(d!.run_s)})`, bytes(r.run_need), r.run_need > r.capacity] as [
@@ -189,6 +231,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
     processor: schema.processor_fields,
     memory: schema.memory_fields,
     storage: schema.storage_fields,
+    downlink: schema.downlink_fields,
   }[role];
   return (
     <Section title="Data">

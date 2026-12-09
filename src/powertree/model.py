@@ -233,6 +233,10 @@ DEFAULT_SETTINGS = {
     # the longest continuous run the storage must hold (s, 0 = no check)
     "data_max_util": 0.8,
     "data_run_s": 0.0,
+    # single-event upset rates for the FPGA candidates, upsets per bit per day (configuration, UltraRAM);
+    # defaults: GEO solar minimum behind 100 mil Al, 16 nm UltraScale+ (the CIS125 workbook)
+    "seu_config": 9.18e-12,
+    "seu_uram": 5.29e-9,
 }
 
 

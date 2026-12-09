@@ -176,6 +176,19 @@ function DataBody({
           )}
         </>
       )}
+      {d.role === "storage" && d.day_in > 0 && (
+        <Line
+          k="Per day in / out"
+          v={`${bytes(d.day_in)} / ${bytes(Math.min(d.day_in, d.day_out))}${d.days_to_full !== null && d.day_out > 0 ? ` · full in ${num(d.days_to_full)} d` : ""}`}
+        />
+      )}
+      {d.role === "downlink" && (
+        <>
+          <Line k="Usable" v={bitRate(d.dl_capacity)} />
+          <Use label="Live" value={bitRate(d.dl_live)} u={d.util} margin={margin} />
+          <Line k="Playback" v={bitRate(d.dl_playback)} />
+        </>
+      )}
       {d.role === "none" && (
         <Line k="In → out" v={`${byteRate(d.rate_in / 8)} → ${byteRate(d.rate_out / 8)}`} />
       )}
@@ -189,6 +202,7 @@ const ROLE_STYLE: Record<string, string> = {
   processor: "bg-violet-200",
   memory: "bg-amber-200",
   storage: "bg-emerald-200",
+  downlink: "bg-blue-200",
   none: "bg-slate-200",
 };
 

@@ -205,3 +205,103 @@ def test_unknown_api_call_says_so():
     from powertree.server.app import create_app
     r = TestClient(create_app(web_dist=None)).post("/api/no/such/thing", json={})
     assert r.status_code == 404 and "restart" in r.json()["detail"]
+
+
+# -- general cases, not tied to one instrument -------------------------------------------------------------
+def _project(*blocks, links=()):
+    """blocks: (name, params); links: (provider, dependent, link overrides)."""
+    p = Project()
+    ids = {name: p.add_block("load", name, params).id for name, params in blocks}
+    for a, b, kw in links:
+        l = p.add_signal_link(ids[a], ids[b])
+        l.update({"data": True, **link_defaults(kw.pop("standard", "Custom")), **kw})
+    return p
+
+
+def test_frame_camera_and_adc_channels_with_overhead():
+    from powertree.datarate import channel
+    cam = channel({"type": "frame", "pixels": 2048, "rows": 1536, "bits": 10, "fps": 5, "overhead": 0.1}, 0)
+    assert cam["raw"] == 2048 * 1536 * 10 * 5 and cam["rate"] == pytest.approx(cam["raw"] * 1.1)
+    assert cam["stream"].frame_lines == 1536 and cam["line_rate"] == 1536 * 5
+    adc = channel({"type": "samples", "adc_ch": 2, "sps": 50e6, "bits": 16}, 0)
+    assert adc["rate"] == 2 * 50e6 * 16 and adc["pixel_rate"] == 0
+
+
+def test_buffers_in_frames_and_milliseconds():
+    p = _project(
+        ("CAM", {"data_role": "producer", "data_channels": [
+            {"name": "F", "type": "frame", "pixels": 100, "rows": 50, "bits": 8, "fps": 10}]}),
+        ("ADC", {"data_role": "producer", "data_channels": [
+            {"name": "S", "type": "samples", "adc_ch": 1, "sps": 1e6, "bits": 16}]}),
+        ("P", {"data_role": "processor", "data_buffers": [
+            {"name": "two frames", "size": 2, "unit": "frames", "channel": "F"},
+            {"name": "10 ms of samples", "size": 10, "unit": "ms", "channel": "S"}]}),
+        links=[("CAM", "P", {}), ("ADC", "P", {})])
+    buf = {x.name: x.bits for x in rows(compute(p))["P"].buffers}
+    assert buf["two frames"] == 2 * 100 * 50 * 8
+    assert buf["10 ms of samples"] == pytest.approx(0.010 * 16e6)
+
+
+def test_processor_overhead_after_compression():
+    p = _project(("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 100e6}]}),
+                 ("P", {"data_role": "processor", "compression": 4, "proc_overhead": 0.05}),
+                 links=[("S", "P", {})])
+    assert rows(compute(p))["P"].rate_out == pytest.approx(100e6 / 4 * 1.05)
+
+
+def _downlink_project(dl_rate, share_imaging=10, share_contact=10, live=False):
+    p = _project(
+        ("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 80e6}], "state": "off"}),
+        ("M", {"data_role": "storage", "sto_type": "SSD", "sto_write": 100e6, "sto_read": 50e6,
+               "sto_size": 100 * GBYTE, "quantity": 1}),
+        ("TX", {"data_role": "downlink", "dl_rate": dl_rate, "dl_eff": 1.0, "state": "off"}),
+        links=[("S", "M", {}), ("M", "TX", {})] + ([("S", "TX", {"share": 0.25})] if live else []))
+    p.add_system_state("IMAGING")
+    p.add_system_state("CONTACT")
+    b = {x.name: x for x in p.blocks.values()}
+    b["S"].state_overrides["IMAGING"] = "on"
+    b["TX"].state_overrides["CONTACT"] = "on"
+    if live:
+        b["TX"].state_overrides["IMAGING"] = "on"
+    p.settings["state_shares"] = {"": 100 - share_imaging - share_contact, "IMAGING": share_imaging,
+                                  "CONTACT": share_contact}
+    return p
+
+
+def test_downlink_plays_back_storage_and_balances_the_day():
+    p = _downlink_project(dl_rate=100e6)  # 10 % imaging at 80, 10 % contact at 100 Mbit/s: it keeps up
+    p.settings["active_system_state"] = "CONTACT"
+    d = compute(p)
+    st, tx = rows(d)["M"], rows(d)["TX"]
+    assert tx.dl_playback == pytest.approx(100e6) and tx.dl_live == 0 and tx.severity == "ok"
+    assert st.rate_out == pytest.approx(100e6)
+    assert st.read_util == pytest.approx(12.5e6 / 50e6)  # 12.5 MB/s of 50 MB/s read
+    assert st.day_in == pytest.approx(0.1 * 80e6 / 8 * 86400)
+    assert st.day_out == pytest.approx(0.1 * 100e6 / 8 * 86400)
+    assert st.days_to_full is None
+    assert d.day_downlinked == pytest.approx(st.day_in)  # no more than was written
+
+
+def test_too_slow_downlink_fills_the_storage():
+    d = compute(_downlink_project(dl_rate=40e6))
+    st = rows(d)["M"]
+    gain = 0.1 * (80e6 - 40e6) / 8 * 86400
+    assert st.days_to_full == pytest.approx(100 * GBYTE / gain)
+    assert any("downlink can't keep up" in i.message and i.severity == "error" for i in d.issues)
+
+
+def test_live_data_goes_first_and_storage_takes_the_rest():
+    p = _downlink_project(dl_rate=100e6, live=True)
+    p.settings["active_system_state"] = "IMAGING"
+    tx = rows(compute(p))["TX"]
+    assert tx.dl_live == pytest.approx(20e6) and tx.dl_playback == pytest.approx(80e6)
+
+
+def test_smallsat_example_is_a_clean_design():
+    from powertree.example import build_smallsat_data_example
+    d = compute(build_smallsat_data_example())
+    assert not [i for i in d.issues if i.severity in ("warn", "error")]
+    r = rows(d)
+    assert r["Camera"].rate_out == pytest.approx(4096 * 3072 * 12 * 2 * 1.02)
+    assert r["SDR"].rate_out == pytest.approx(2 * 20e6 * 16 * 1.03)
+    assert r["eMMC"].days_to_full is None and r["eMMC"].day_out > r["eMMC"].day_in

@@ -110,7 +110,7 @@ export interface Schema {
   data: DataSchema;
 }
 
-export type DataRole = "none" | "producer" | "processor" | "memory" | "storage";
+export type DataRole = "none" | "producer" | "processor" | "memory" | "storage" | "downlink";
 
 export interface DataSchema {
   roles: DataRole[];
@@ -122,6 +122,7 @@ export interface DataSchema {
   memory_fields: FieldSpec[];
   storage_fields: FieldSpec[];
   link_fields: FieldSpec[];
+  downlink_fields: FieldSpec[];
   link_standards: Record<string, Params & { note: string }>;
   memory_standards: Record<string, Params>;
   nand_interfaces: Record<string, number>;
@@ -150,7 +151,7 @@ export type SheetItem =
 export interface SheetSection {
   id: string;
   title: string;
-  kind: "summary" | "orbit" | "producer" | "processor" | "memory" | "storage" | "link";
+  kind: "summary" | "orbit" | "producer" | "processor" | "memory" | "storage" | "downlink" | "link";
   block_id: string | null;
   link_id: string | null;
   status: "ok" | "warn" | "error";
@@ -358,6 +359,14 @@ export interface DataBlockResult {
   mission_bytes: number;
   mission_writes: number;
   endurance: number;
+  sto_read: number; // B/s per device, 0 = reads not counted
+  read_util: number | null;
+  day_in: number; // bytes per day, mission average
+  day_out: number;
+  days_to_full: number | null;
+  dl_capacity: number; // bit/s
+  dl_live: number;
+  dl_playback: number;
   util: number | null;
   util_eol: number | null;
   severity: "ok" | "warn" | "error";
@@ -390,6 +399,8 @@ export interface DataResult {
   total_produced: number;
   total_stored: number;
   mission_stored: number;
+  day_produced: number; // bytes per day
+  day_downlinked: number;
 }
 
 export interface AnalyzeResponse {

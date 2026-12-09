@@ -40,6 +40,7 @@ def schema() -> dict:
             "memory_fields": [field_spec(f) for f in datarate.MEMORY_FIELDS],
             "storage_fields": [field_spec(f) for f in datarate.STORAGE_FIELDS],
             "link_fields": [field_spec(f) for f in datarate.LINK_FIELDS],
+            "downlink_fields": [field_spec(f) for f in datarate.DOWNLINK_FIELDS],
             "link_standards": {k: {**datarate.link_defaults(k), "note": v[3]}
                                for k, v in datarate.LINK_STANDARDS.items()},
             "memory_standards": {k: datarate.memory_defaults(k) for k in datarate.MEMORY_STANDARDS},
@@ -69,7 +70,7 @@ def data(d: datarate.DataResult) -> dict:
     return {"blocks": [asdict(b) for b in d.blocks], "links": [asdict(l) for l in d.links],
             "issues": [asdict(i) for i in d.issues], "state": d.state, "max_util": d.max_util, "run_s": d.run_s,
             "mission_h": d.mission_h, "total_produced": d.total_produced, "total_stored": d.total_stored,
-            "mission_stored": d.mission_stored}
+            "mission_stored": d.mission_stored, "day_produced": d.day_produced, "day_downlinked": d.day_downlinked}
 
 
 def _level(r: ReliabilityResult | None, curve: bool = False) -> dict | None:

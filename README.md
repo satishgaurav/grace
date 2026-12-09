@@ -313,19 +313,26 @@ about (same way the existing Typical/Maximum load scenario already works) to che
 min/max` and headroom across the whole unregulated range.
 
 ## Data-rate budget
-Inspired by an imager's sizing workbook: how fast data is made, how it is buffered, compressed and stored, and
-whether every link, RAM and storage device keeps up. Toolbar *Data example* loads a worked case (a TDI sensor
-at 450 km / 0.5 m GSD over 20 x 2 Gbit/s 8b/10b lanes into an FPGA, raw pixels through a x16 DDR4-2400,
-1.5:1 compression into three NV-DDR3 SLC NAND devices, MCU housekeeping over CAN). Its numbers match the
-workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
+How fast data is made, how it is buffered, compressed, stored and downlinked, and whether every link, RAM,
+memory, storage device and downlink keeps up - for any instrument: line scanners, frame cameras, ADC/SDR/radar
+streams and fixed-rate telemetry, in any combination. Two worked examples (Data tab, or toolbar *Data
+example*): a push-broom imager (a TDI sensor at 450 km / 0.5 m GSD over 20 x 2 Gbit/s 8b/10b lanes into an
+FPGA, raw pixels through a x16 DDR4-2400, 1.5:1 compression into three NV-DDR3 SLC NAND devices - its numbers
+match the CIS125 sizing workbook: 1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device), and
+a small satellite (a frame camera over Camera Link and a two-channel SDR over JESD204B into a Zynq UltraScale+
+with LPDDR4, 2:1 compression and packetisation into two eMMC devices, played back over an X-band downlink
+during ground contacts).
 
 * **Data role** (properties panel, *Data*, on a load):
-  * *producer* - a sensor or instrument. Image channels: pixels per row x rows read out (TDI sections, bands)
-    x bits per pixel at the line rate (÷ a factor per channel, e.g. 2 for a multispectral band). The line rate
-    is fixed, or from the orbit: ground speed sqrt(g Re⁴ / (Re + h)³) / GSD. Fixed-rate channels for telemetry
-    and housekeeping.
-  * *processor* - an FPGA or MCU: passes on what it receives, compressed by the *Compression ratio* (use the
-    worst case). Its *Buffers* (in lines of an incoming channel, or kbit/Mbit, x copies) are each rounded up to
+  * *producer* - a sensor or instrument, with channels of four kinds: *line scan* (pixels x rows read out -
+    TDI sections, bands - x bits at the line rate, ÷ a factor per channel; the line rate fixed or from the orbit:
+    ground speed sqrt(g Re⁴ / (Re + h)³) / GSD), *frame* (width x height x bits at a frame rate), *samples*
+    (ADC / SDR / radar: channels x bits at a sample rate) and *fixed* rate (telemetry, housekeeping). Each
+    channel can add a packet overhead (headers, framing, timestamps).
+  * *processor* - an FPGA or MCU: passes on what it receives, reduced by the *Compression / reduction ratio*
+    (compression, binning, decimation, on-board products; use the worst case) and grown by an *Overhead added*
+    (packetisation, file system, ECC). Its *Buffers* (in lines, frames or milliseconds of an incoming channel,
+    or kbit/Mbit, x copies) are each rounded up to
     whole RAM blocks (UltraRAM 288 kbit, BRAM 36, LSRAM 20) and checked against its *Internal RAM*; *external*
     buffers go to the memory it sends raw data to. A compressor throughput per core gives the cores needed
     (and their RAM).
@@ -336,10 +343,16 @@ workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
   * *storage* - NAND, eMMC, SSD: write speed per device (NAND: from the NV-DDR/NV-DDR2/NV-DDR3/Toggle interface
     rate, page + spare + command bytes and the page program time, with LUNs interleaved per interface -
     typical and at end of life), devices = the block's Quantity, devices needed, time to fill, the longest
-    run, and full-capacity writes over the mission vs. its P/E endurance.
+    run, full-capacity writes over the mission vs. its P/E endurance, and the **daily balance**: data written
+    per day vs. played back per day (mission profile), so whether the backlog grows and when it is full.
+    Playback shares the devices with writing (*Read speed per device*; NAND: its interface rate).
+  * *downlink* - a transmitter: information rate x efficiency. While it is On (its system states - the ground
+    contacts) it takes live data first and plays back the storage feeding it with the capacity left; contact
+    time per day comes from the mission profile.
 * **Data links**: draw a signal link (bottom ◆ to top ◆) and tick *Data link*. Pick the interface -
-  SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet, LVDS, SERDES
-  8b/10b or 64b/66b, PCIe, a parallel bus, *Memory / NAND bus* (checked on the memory/storage block) or Custom -
+  SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet 100M / 1G / 10G,
+  LVDS, Camera Link, CoaXPress, JESD204B / C, MIPI CSI-2, WizardLink / TLK2711, USB 2.0 / 3.x, SERDES 8b/10b
+  or 64b/66b, PCIe, a parallel bus, *Memory / NAND bus* (checked on the memory/storage block) or Custom -
   and its lane rate, lanes and efficiency (line code, framing, protocol) are filled in; edit them to suit.
   Usable capacity = lane rate x lanes x efficiency. A link carries the provider's output (after compression)
   or, with *Carries: raw*, what it receives (*auto*: raw into a memory), times its *Share of the stream*.
@@ -355,8 +368,9 @@ workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
   section: summary and findings; orbit and mission (ground speed, orbital period, swath, imaging time); each
   producer's channels; each processor's throughput, processing clock, compressor cores, buffer table rounded
   to RAM blocks, I/O and transceiver budget and the **FPGA candidates** (PolarFire, PolarFire SoC, Kintex
-  UltraScale/UltraScale+, Virtex UltraScale+, Zynq UltraScale+: RAM, UltraRAM, transceivers, I/O, days between
-  configuration and UltraRAM upsets in GEO) checked against the design; each memory's interface, pixel packing,
+  UltraScale/UltraScale+ incl. XQRKU060, Virtex UltraScale+, Zynq UltraScale+, RT PolarFire: RAM, UltraRAM,
+  transceivers, I/O, days between configuration and UltraRAM upsets at the SEU rates set in the Data tab -
+  default the workbook's GEO figures; enter your orbit's) checked against the design; each memory's interface, pixel packing,
   bandwidth, capacity and the other memory standards for the same load; each storage's NAND page timing
   (typical and end of life), devices needed, capacity, longest run, mission wear and eMMC / M.2 SSD
   alternatives; each link's capacity, pixel capacity and load. The Excel/CSV export includes it.
@@ -375,8 +389,10 @@ workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
-* Data rates are average throughput: no burst/latency or FIFO depth analysis, no read-back or playback traffic
-  from storage, and memory efficiency is one figure rather than a DRAM controller model.
+* Data rates are average throughput: no burst/latency or FIFO depth analysis, and memory efficiency is one
+  figure rather than a DRAM controller model. Playback reaches a downlink directly or through relays (role
+  *none*), not through a processor. The daily balance assumes the storage holds data from one contact to the
+  next (it compares daily averages, not the order of passes).
 * Reliability is a parts-count prediction with constant failure rates (time-weighted over the mission profile)
   and no repair; failure propagation
   follows the failure modes and wiring described above, not a circuit simulation.

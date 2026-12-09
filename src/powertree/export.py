@@ -70,8 +70,12 @@ def data_tables(d: datarate.DataResult) -> list[tuple[str, list[str], list[list]
         elif b.role == "storage":
             detail = (f"{b.devices} devices, {b.sto_write_typ / 1e6:.0f} (EOL {b.sto_write_eol / 1e6:.0f}) MB/s each; "
                       f"needed {b.devices_typ:.2f} (EOL {b.devices_eol:.2f}); fill "
-                      f"{'-' if b.fill_s is None else f'{b.fill_s:.0f} s'}; mission writes {b.mission_writes:.0f}"
+                      f"{'-' if b.fill_s is None else f'{b.fill_s:.0f} s'}; {b.day_in / datarate.GBYTE:.3g} GB/day in, "
+                      f"{b.day_out / datarate.GBYTE:.3g} out; mission writes {b.mission_writes:.0f}"
                       f"{f' of {b.endurance:.0f}' if b.endurance else ''}")
+        elif b.role == "downlink":
+            detail = (f"{b.dl_capacity / 1e6:.4g} Mbit/s usable; live {b.dl_live / 1e6:.4g}, playback "
+                      f"{b.dl_playback / 1e6:.4g} Mbit/s")
         elif b.role == "producer":
             detail = "; ".join(f"{c['name']} {c['rate'] / 1e6:.4g} Mbit/s" for c in b.produced)
         else:

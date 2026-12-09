@@ -1,0 +1,865 @@
+{
+  "version": 1,
+  "settings": {
+    "ambient_c": 25.0,
+    "scenario": "typ",
+    "source_corner": "typ",
+    "mission_h": 43800.0,
+    "mission_unit": "y",
+    "thermal_derating": true,
+    "show_mpn": true,
+    "active_system_state": "IMAGING",
+    "target_r": 0.0,
+    "switch_p": 1.0,
+    "derate_tj_c": 110.0,
+    "derate_i": 0.75,
+    "state_shares": {
+      "": 92.5,
+      "IMAGING": 1.5,
+      "DOWNLINK": 6.0
+    },
+    "dormant_ratio": 0.1,
+    "data_max_util": 0.8,
+    "data_run_s": 600.0,
+    "seu_config": 9.18e-12,
+    "seu_uram": 5.29e-09
+  },
+  "system_states": [
+    "IMAGING",
+    "DOWNLINK"
+  ],
+  "blocks": [
+    {
+      "id": "4ff49f24",
+      "kind": "source",
+      "name": "12V_IN",
+      "x": 0,
+      "y": 300,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "in_rel": false,
+        "rel_unit": "MTBF (h)",
+        "rel_value": null,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "12V",
+          "group": "",
+          "regulation": "controlled",
+          "v": 12.0,
+          "v_min": 12.0,
+          "v_typ": 12.0,
+          "v_max": 12.0,
+          "imax": 5.0
+        }
+      ]
+    },
+    {
+      "id": "eb19bc81",
+      "kind": "regulator",
+      "name": "BUCK",
+      "x": 220,
+      "y": 300,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 0.0001,
+        "iq_idle": 0.0,
+        "vin_min": 4.5,
+        "vin_max": 24.0,
+        "imax": 3.0,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 40.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 40.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.6,
+          "mode": "switching",
+          "eta": 0.92,
+          "dropout": 0.0,
+          "imax": 3.0,
+          "isink_max": 0.0,
+          "eta_curve": "0.01:0.70, 0.1:0.88, 0.5:0.93, 3:0.91"
+        }
+      ]
+    },
+    {
+      "id": "0022cd7d",
+      "kind": "regulator",
+      "name": "PMIC",
+      "x": 460,
+      "y": 160,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 0.00015,
+        "iq_idle": 0.0,
+        "vin_min": 2.7,
+        "vin_max": 5.5,
+        "imax": 5.0,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 35.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 80.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "BUCK1",
+          "group": "",
+          "vout": 0.85,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0.0,
+          "imax": 4.0,
+          "isink_max": 0.0,
+          "eta_curve": ""
+        },
+        {
+          "name": "BUCK2",
+          "group": "",
+          "vout": 1.8,
+          "mode": "switching",
+          "eta": 0.9,
+          "dropout": 0.0,
+          "imax": 2.0,
+          "isink_max": 0.0,
+          "eta_curve": ""
+        },
+        {
+          "name": "BUCK3",
+          "group": "",
+          "vout": 1.1,
+          "mode": "switching",
+          "eta": 0.88,
+          "dropout": 0.25,
+          "imax": 1.0,
+          "isink_max": 0.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "11667ee3",
+      "kind": "regulator",
+      "name": "LDO",
+      "x": 460,
+      "y": 440,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "iq": 5e-05,
+        "iq_idle": 0.0,
+        "vin_min": 2.2,
+        "vin_max": 6.0,
+        "imax": 1.0,
+        "vin_redundancy": "single",
+        "contains_faults": true,
+        "theta_ja": 60.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1
+      },
+      "ports": [
+        {
+          "name": "VOUT",
+          "group": "",
+          "vout": 3.3,
+          "mode": "linear",
+          "eta": 0.9,
+          "dropout": 0.2,
+          "imax": 1.0,
+          "isink_max": 0.0,
+          "eta_curve": ""
+        }
+      ]
+    },
+    {
+      "id": "2fe91456",
+      "kind": "load",
+      "name": "Camera",
+      "x": 740,
+      "y": -40,
+      "scale": 1.0,
+      "state_overrides": {
+        "IMAGING": "on"
+      },
+      "params": {
+        "state": "idle",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "CMV12000-class",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 100.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "producer",
+        "data_channels": [
+          {
+            "name": "Frames",
+            "type": "frame",
+            "pixels": 4096,
+            "rows": 3072,
+            "fps": 2.0,
+            "bits": 12,
+            "overhead": 0.02
+          }
+        ]
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.004,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "4f9d0a86",
+      "kind": "load",
+      "name": "SDR",
+      "x": 1000,
+      "y": -40,
+      "scale": 1.0,
+      "state_overrides": {
+        "IMAGING": "on"
+      },
+      "params": {
+        "state": "idle",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "AD9361-class",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 100.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "producer",
+        "data_channels": [
+          {
+            "name": "IQ",
+            "type": "samples",
+            "adc_ch": 2,
+            "sps": 20000000.0,
+            "bits": 16,
+            "overhead": 0.03
+          }
+        ]
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.004,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "22235c74",
+      "kind": "load",
+      "name": "Payload FPGA",
+      "x": 860,
+      "y": 150,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "XQZU9EG",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 12.0,
+        "tj_max": 100.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 150.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "processor",
+        "fpga_part": "XQZU9EG",
+        "ram_int": 33659289.6,
+        "ram_block": 36864.0,
+        "xcvr_avail": 24,
+        "io_avail": 0,
+        "compression": 2.0,
+        "proc_overhead": 0.05,
+        "comp_rate": 100000000.0,
+        "comp_ram": 294912.0,
+        "proc_clock": 200000000.0,
+        "proc_width": 64,
+        "io_other": 24,
+        "data_buffers": [
+          {
+            "name": "Frame buffer",
+            "size": 2,
+            "unit": "frames",
+            "channel": "Frames",
+            "copies": 1,
+            "place": "external"
+          },
+          {
+            "name": "Line buffers",
+            "size": 16,
+            "unit": "lines",
+            "channel": "Frames",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "SDR FIFO",
+            "size": 5,
+            "unit": "ms",
+            "channel": "IQ",
+            "copies": 1,
+            "place": "internal"
+          },
+          {
+            "name": "Packet buffers",
+            "size": 512,
+            "unit": "kbit",
+            "channel": "",
+            "copies": 2,
+            "place": "internal"
+          }
+        ]
+      },
+      "ports": [
+        {
+          "name": "VCCINT",
+          "group": "",
+          "vnom": 0.85,
+          "tol": 3,
+          "model": "current",
+          "typ": 2.0,
+          "max": 3.0,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCAUX",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.3,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCO",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.2,
+          "max": 0.4,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "64f1cc1b",
+      "kind": "load",
+      "name": "OBC",
+      "x": 740,
+      "y": 470,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 30.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "producer",
+        "data_channels": [
+          {
+            "name": "HK",
+            "type": "fixed",
+            "rate": 100000.0,
+            "overhead": 0.1
+          }
+        ]
+      },
+      "ports": [
+        {
+          "name": "VDD",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 10,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "a9bb247b",
+      "kind": "load",
+      "name": "LPDDR4",
+      "x": 1180,
+      "y": 120,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "LPDDR4 x32",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 95.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 25.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "memory",
+        "mem_standard": "LPDDR4",
+        "mem_mts": 3200.0,
+        "mem_width": 32,
+        "mem_burst": 16,
+        "mem_eff": 0.85,
+        "mem_access": 2.0,
+        "mem_size": 8589934592.0
+      },
+      "ports": [
+        {
+          "name": "VDD2",
+          "group": "",
+          "vnom": 1.1,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.25,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "8d181d50",
+      "kind": "load",
+      "name": "eMMC",
+      "x": 1180,
+      "y": 330,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "eMMC 128 GB (pSLC)",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 2,
+        "theta_ja": 45.0,
+        "tj_max": 85.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "storage",
+        "sto_type": "eMMC",
+        "sto_size": 137438953472.0,
+        "sto_write": 150000000.0,
+        "sto_read": 250000000.0,
+        "sto_endurance": 3000
+      },
+      "ports": [
+        {
+          "name": "VCC",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.05,
+          "max": 0.15,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "VCCQ",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.03,
+          "max": 0.08,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "e18b55a1",
+      "kind": "load",
+      "name": "X-band TX",
+      "x": 1180,
+      "y": 520,
+      "scale": 1.0,
+      "state_overrides": {
+        "DOWNLINK": "on"
+      },
+      "params": {
+        "state": "off",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "X-band TX",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 5.0,
+        "tj_max": 125.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 50.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "downlink",
+        "dl_rate": 150000000.0,
+        "dl_eff": 0.95
+      },
+      "ports": [
+        {
+          "name": "VIN",
+          "group": "",
+          "vnom": 12.0,
+          "tol": 10,
+          "model": "power",
+          "typ": 15.0,
+          "max": 18.0,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "src": "4ff49f24",
+      "src_port": 0,
+      "dst": "eb19bc81",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "4ff49f24",
+      "src_port": 0,
+      "dst": "e18b55a1",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "eb19bc81",
+      "src_port": 0,
+      "dst": "0022cd7d",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "eb19bc81",
+      "src_port": 0,
+      "dst": "11667ee3",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 0,
+      "dst": "22235c74",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 1,
+      "dst": "22235c74",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "11667ee3",
+      "src_port": 0,
+      "dst": "22235c74",
+      "dst_port": 2,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 1,
+      "dst": "2fe91456",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 1,
+      "dst": "4f9d0a86",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 2,
+      "dst": "a9bb247b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "11667ee3",
+      "src_port": 0,
+      "dst": "8d181d50",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "0022cd7d",
+      "src_port": 1,
+      "dst": "8d181d50",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "11667ee3",
+      "src_port": 0,
+      "dst": "64f1cc1b",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    }
+  ],
+  "id": "bb0ad06b1f7f4b80bd36a654672cff76",
+  "redundancy_groups": [],
+  "signal_links": [
+    {
+      "id": "9feeecdd",
+      "provider": "2fe91456",
+      "dependent": "22235c74",
+      "label": "frames",
+      "data": true,
+      "standard": "Camera Link",
+      "lane_rate": 2380000000.0,
+      "lanes": 1,
+      "efficiency": 0.857,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "c9ea8243",
+      "provider": "4f9d0a86",
+      "dependent": "22235c74",
+      "label": "IQ",
+      "data": true,
+      "standard": "JESD204B",
+      "lane_rate": 6250000000.0,
+      "lanes": 1,
+      "efficiency": 0.8,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "5586ac02",
+      "provider": "64f1cc1b",
+      "dependent": "22235c74",
+      "label": "HK",
+      "data": true,
+      "standard": "SpaceWire",
+      "lane_rate": 100000000.0,
+      "lanes": 1,
+      "efficiency": 0.75,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "04e05f20",
+      "provider": "22235c74",
+      "dependent": "a9bb247b",
+      "label": "frame buffer",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0.0,
+      "lanes": 1,
+      "efficiency": 1.0,
+      "payload": "raw",
+      "share": 1.0
+    },
+    {
+      "id": "cb14d668",
+      "provider": "22235c74",
+      "dependent": "8d181d50",
+      "label": "packets",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0.0,
+      "lanes": 1,
+      "efficiency": 1.0,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "51714ee7",
+      "provider": "8d181d50",
+      "dependent": "e18b55a1",
+      "label": "playback",
+      "data": true,
+      "standard": "LVDS (raw)",
+      "lane_rate": 200000000.0,
+      "lanes": 4,
+      "efficiency": 1.0,
+      "payload": "auto",
+      "share": 1.0
+    }
+  ]
+}

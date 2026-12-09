@@ -343,7 +343,7 @@ export function Toolbar({
       icon: <Sparkles size={14} />,
       label: "Data example",
       title:
-        "Load the data-rate example: an imager's sensor → FPGA → DDR4 + NAND data path, sized as in a real study",
+        "Load a data-rate example: a push-broom imager's sensor → FPGA → DDR4 + NAND path. The Data tab offers a second one: frame camera + SDR → eMMC → X-band downlink",
       run: () =>
         confirmDiscard() && void api.example("data").then((p) => load(p, "data-example.json")),
     },

@@ -61,8 +61,8 @@ export const api = {
     }>("/api/about"),
   dataSheet: (project: Project, signal?: AbortSignal) =>
     request<SheetSection[]>("/api/data/sheet", { ...json(project), signal }),
-  example: (name: "power" | "data" = "power") =>
-    request<Project>(name === "data" ? "/api/example?name=data" : "/api/example"),
+  example: (name: "power" | "data" | "smallsat" = "power") =>
+    request<Project>(name === "power" ? "/api/example" : `/api/example?name=${name}`),
   health: () => request<{ ok: boolean; version: string; lookup: boolean }>("/api/health"),
   exportResults: async (project: Project, format: "csv" | "xlsx") => {
     const res = await fetch(at(`/api/export?format=${format}`), json(project));
