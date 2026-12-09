@@ -2,26 +2,18 @@ import { describe, expect, it } from "vite-plus/test";
 import { FN_TOP, layoutFunctions } from "./fnLayout";
 
 describe("functions laid out inside a processor", () => {
-  it("puts each function right of the one feeding it, parallel ones under each other", () => {
-    const l = layoutFunctions(
-      [{ id: "ram" }, { id: "pre" }, { id: "cmp" }, { id: "nc" }, { id: "ddc" }],
-      [
-        { from: "pre", to: "cmp" },
-        { from: "cmp", to: "nc" },
-        { from: "ddc", to: "nc" },
-      ],
-    );
+  it("puts the functions in one row, in list order, whatever their routes", () => {
+    const l = layoutFunctions([{ id: "ram" }, { id: "pre" }, { id: "cmp" }, { id: "nc" }]);
     const x = (id: string) => l.at.get(id)!.x;
+    expect(x("ram")).toBeLessThan(x("pre"));
     expect(x("pre")).toBeLessThan(x("cmp"));
     expect(x("cmp")).toBeLessThan(x("nc"));
-    expect(x("ddc")).toBe(x("cmp")); // starts a path, so it sits just before what it feeds
-    expect(l.at.get("ddc")!.y).toBeGreaterThan(l.at.get("cmp")!.y);
-    expect(l.at.get("ram")!.y).toBe(FN_TOP);
+    for (const id of ["ram", "pre", "cmp", "nc"]) expect(l.at.get(id)!.y).toBe(FN_TOP);
     expect(l.width).toBeGreaterThan(x("nc"));
   });
 
   it("keeps a function where the user put it", () => {
-    const l = layoutFunctions([{ id: "a", x: 300, y: 200 }], []);
+    const l = layoutFunctions([{ id: "a", x: 300, y: 200 }]);
     expect(l.at.get("a")).toEqual({ x: 300, y: 200 });
     expect(l.height).toBeGreaterThan(200);
   });

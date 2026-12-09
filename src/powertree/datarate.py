@@ -460,11 +460,12 @@ LINK_FIELDS = [
     FieldSpec("eth_mtu", "MTU", "int", 1500, "B", 1.0, 64, 65535, 0,
               tip="Ethernet only: bytes per frame payload (1500 standard, 9000 jumbo frames)."),
     FieldSpec("read_back", "Two-way: read back", "bool", False,
-              tip="Into a memory: the data written is fetched back over the same link (one bus, an arrow each way). "
-                  "What the function / block at this end passes on is then what it reads back - the data goes "
-                  "through the memory."),
+              tip="Into a memory or a storage: what is written is read back over the same link (one bus, one "
+                  "controller, an arrow each way). What the function / block at this end passes on is then what it "
+                  "reads back - from a memory as it is written, from a storage (NAND, eMMC, SSD) as fast as what "
+                  "follows can take it (playback to the downlinks)."),
     FieldSpec("back_share", "Read back", "float", 1.0, "%", 0.01, 0, 1, 1,
-              tip="Two-way only: the share of what is written that is read back."),
+              tip="Two-way into a memory: the share of what is written that is read back."),
     FieldSpec("own_fwd", "Own traffic →", "float", 0.0, "kbit/s", 1e3, 0, 1e15, 4,
               tip="Traffic of the link's own, not from the data path: telemetry, housekeeping, status, configuration "
                   "sent from the provider to the dependent (a control line: SPI, UART, CAN, SpaceWire...). Counted "
@@ -902,6 +903,12 @@ def _flow(project: Project, state: str | None):
     return out
 
 
+def _pull_key(e: dict) -> str | None:
+    """The key a storage's playback along a graph edge goes by: its link, or "<link>~back" read back over a
+    two-way link."""
+    return e.get("link") or (f"{e['back']}~back" if "back" in e else None)
+
+
 def _scale(d: dict[str, float], k: float) -> dict[str, float]:
     return {x: v * k for x, v in d.items()}
 
@@ -958,12 +965,14 @@ def playback_pulls(project: Project, state: str | None, graph: tuple[dict, list]
                 sub = _scale(sub, link_spare(e["link"]) / tot)
             for k, v in sub.items():
                 got[k] = got.get(k, 0.0) + v
-        st = node.get("stage") if not node.get("readback") else None
+        st = node.get("stage")
         if st:
-            f = stage_factor(st)
+            f = 1.0 if node.get("readback") else stage_factor(st)  # reading back changes nothing
             got = _scale(got, 1 / f) if f > 0 else got
             if int(_f(st, "count")) and _f(st, "core_rate") > 0:  # the instances fitted, less what they do now
-                live = 0.0 if contact else res[bid]["stages"].get(node["fn"], {}).get("in", 0.0)
+                fn = nodes[node["readback"]]["fn"] if node.get("readback") else node["fn"]
+                sr = {} if contact else res[bid]["stages"].get(fn, {})
+                live = sr.get("in", 0.0) + sr.get("read", 0.0)
                 lim = max(int(_f(st, "count")) * _f(st, "core_rate") * 8 - live, 0.0)
                 tot = sum(got.values())
                 if tot > lim:
@@ -976,13 +985,15 @@ def playback_pulls(project: Project, state: str | None, graph: tuple[dict, list]
             continue
         per: dict[str, dict[str, float]] = {}
         for e in outs.get(bid, []):
-            if "link" not in e:
+            key = _pull_key(e)
+            if not key:
                 continue
             sub = pull(e["dst"], frozenset({bid}))
             tot = sum(sub.values())
-            if tot > link_spare(e["link"]):
-                sub = _scale(sub, link_spare(e["link"]) / tot)
-            per[e["link"]] = _scale(sub, e["share"])
+            spare = link_spare(e["link"]) if "link" in e else (_link_capacity(links[e["back"]]) or math.inf)
+            if tot > spare:
+                sub = _scale(sub, spare / tot)
+            per[key] = _scale(sub, e["share"])
         # no faster than the devices read
         read = storage_read_speed(b.params) * max(int(_f(b.params, "quantity", 1)), 1) * 8
         tot = sum(sum(v.values()) for v in per.values())
@@ -1030,9 +1041,10 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
         for x in r:
             edges.append({"src": node_id(bid, x["from"]), "dst": node_id(bid, x["to"]),
                           "route": f"{bid}:{x['from']}>{x['to']}", "share": _share(x)})
-        # the input point feeds the functions nothing else feeds (or the first one)
+        # data arriving without a function named goes to the first function nothing else feeds (or the first
+        # one); the other unconnected functions get nothing until they are wired up
         fed = {x["to"] for x in r} | {fn for (blk, fn) in targeted if blk == bid}
-        entries = [i for i in ids if i not in fed] or ids[:1]
+        entries = [i for i in ids if i not in fed][:1] or ids[:1]
         for i in entries:
             edges.append({"src": node_id(bid, "in"), "dst": node_id(bid, i), "route": f"{bid}:in>{i}", "share": 1.0})
 
@@ -1060,22 +1072,25 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
 
     for l in links:
         edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l)})
-    # a two-way link into a memory: the end that writes is split in two - it writes the memory, and what it
-    # passes on is what it reads back, so the data goes through the memory
+    # a two-way link into a memory or a storage: the end that writes is split in two - it writes, and what it
+    # passes on is what it reads back (from a memory as it is written; from a storage as it is played back), so
+    # the data goes through the memory / storage. One controller writes and reads.
     for l in links:
-        if not l.get("read_back") or project.blocks[l["dependent"]].get("data_role", "none") != "memory":
+        drole = project.blocks[l["dependent"]].get("data_role", "none")
+        if not l.get("read_back") or drole not in ("memory", "storage"):
             continue
         w = src_of(l)
         rb = f"{w}~rb"
         if rb not in nodes:
             nodes[rb] = {**nodes[w], "fn": f"{nodes[w]['fn'] or ''}~rb", "name": f"{nodes[w]['name']} (read back)",
-                         "readback": w}
+                         "readback": w, "from_storage": drole == "storage"}
             for e in edges:
-                to_mem = "link" in e and project.blocks[nodes[e["dst"]]["block"]].get("data_role", "none") == "memory"
-                if e["src"] == w and not to_mem:
+                to_buf = "link" in e and project.blocks[nodes[e["dst"]]["block"]].get("data_role", "none") in (
+                    "memory", "storage")
+                if e["src"] == w and not to_buf:
                     e["src"] = rb  # its routes and links onward leave from the read-back side
-        edges.append({"src": dst_of(l), "dst": rb, "back": l["id"], "share": min(max(_f(l, "back_share"), 0.0),
-                                                                                  1.0)})
+        share = 1.0 if drole == "storage" else min(max(_f(l, "back_share"), 0.0), 1.0)
+        edges.append({"src": dst_of(l), "dst": rb, "back": l["id"], "share": share})
     return nodes, edges
 
 
@@ -1193,6 +1208,8 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
             base = nodes[node["readback"]]
             if base["fn"] and base["fn"] in r["stages"]:
                 r["stages"][base["fn"]]["out"] = rin  # it passes on what it reads back
+                if node.get("from_storage"):  # playback: reading is work for its instances too
+                    r["stages"][base["fn"]]["read"] = r["stages"][base["fn"]].get("read", 0.0) + rin
         elif node["fn"] == "in":  # a processor's input point: everything arriving from outside
             r["in"] += rin
             r["streams_in"] = r["streams_in"] + s_in
@@ -1215,7 +1232,7 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                     own += rr
             raw = rin + own
             if role == "storage":
-                out = raw = sum(pulls.get(e["link"], 0.0) for e in outs.get(n, []) if "link" in e)
+                out = raw = sum(pulls.get(_pull_key(e), 0.0) for e in outs.get(n, []) if _pull_key(e))
             elif role == "memory":
                 # read back along its outgoing links, if it has any - no faster than what follows can take
                 out = min(rin, drain.get(bid, math.inf)) if outs.get(n) else 0.0
@@ -1239,8 +1256,8 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                                min(_limit_in(project, nodes, outs, e["dst"], False, frozenset({n})), cap))
         fill_total = sum(fill.values())
         for e in outs.get(n, []):
-            if role == "storage" and "link" in e and not node["fn"]:
-                er = pulls.get(e["link"], 0.0)
+            if role == "storage" and _pull_key(e) and not node["fn"]:
+                er = pulls.get(_pull_key(e), 0.0)
             elif id(e) in fill:
                 er = out * (fill[id(e)] / fill_total if fill_total > 0 and not math.isinf(fill_total)
                             else 1 / len(fill))
@@ -1431,7 +1448,8 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
         for e in nxt:
             d = e["dst"]
             # a processor's input point is only a junction: step through it
-            step = [] if nodes[d]["fn"] == "in" or nodes[d].get("readback") else [hop(d, e.get("rate", 0.0), e)]
+            junction = nodes[d]["fn"] == "in" or (nodes[d].get("readback") and not nodes[d].get("from_storage"))
+            step = [] if junction else [hop(d, e.get("rate", 0.0), e)]
             walk(path + step, d, seen | {d})
 
     for n, node in nodes.items():
@@ -1502,6 +1520,8 @@ def compute(project: Project) -> DataResult:
             for k, st in enumerate(stages(p)):
                 sr = r["stages"].get(st["id"], {"in": 0.0, "out": 0.0})
                 rin_s, rout_s = sr["in"], sr["out"]
+                read_s = sr.get("read", 0.0)  # played back from a storage through it
+                rin_s += read_s
                 core = _f(st, "core_rate")
                 need = math.ceil(rin_s / 8 / core - 1e-9) if core > 0 and rin_s > 0 else 0
                 fitted = int(_f(st, "count"))
@@ -1510,7 +1530,8 @@ def compute(project: Project) -> DataResult:
                 util = rin_s / 8 / (fitted * core) if fitted and core > 0 else None
                 row.stages.append({"id": st["id"], "name": name, "kind": st.get("kind", "reduce"),
                                    "factor": stage_factor(st), "pct": _f(st, "pct"), "ratio": _f(st, "ratio"),
-                                   "rate_in": rin_s, "rate_out": rout_s, "core_rate": core, "cores": cores,
+                                   "rate_in": rin_s, "rate_out": rout_s, "rate_read": read_s, "core_rate": core,
+                                   "cores": cores,
                                    "needed": need, "fitted": fitted, "util": util, "core_ram": _f(st, "core_ram"),
                                    "x": st.get("x"), "y": st.get("y")})
                 if util is not None:
@@ -1732,12 +1753,16 @@ def compute(project: Project) -> DataResult:
             # played back a day: along each link, its mission average - or for a downlink counting ground
             # passes, its capacity over the passes' contact time
             row.day_out = 0.0
-            for l in links_out.get(row.block_id, []):
+            # read back over two-way links (by the controller that writes it), and along its links out
+            back_links = [l for l in _data_links(project) if l["dependent"] == row.block_id and l.get("read_back")
+                          and carries_data(l, project)]
+            for l in back_links + links_out.get(row.block_id, []):
+                back = l in back_links
                 dst = project.blocks[l["dependent"]]
-                if dst.get("data_role", "none") != "downlink":
+                if back or dst.get("data_role", "none") != "downlink":
                     # played back through processors / relays (NAND -> FPGA -> Ethernet -> OBC -> transmitters):
                     # what reaches each downlink during its contacts
-                    via = contact.get(l["id"], {})
+                    via = contact.get(f"{l['id']}~back" if back else l["id"], {})
                     row.day_out += sum(v * contact_seconds_per_day(project, dl) / 8 for dl, v in via.items())
                     row.playback_via.extend({"downlink": dl, "name": project.blocks[dl].name, "rate": v,
                                              "contact_s": contact_seconds_per_day(project, dl)}

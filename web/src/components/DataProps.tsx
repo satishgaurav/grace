@@ -4,7 +4,10 @@ import { useState } from "react";
 import { bitRate, bits, byteRate, bytes, duration, num, pct, text } from "../format";
 import {
   addRoute,
+  copyFunctions,
+  fnNodeId,
   linksOf,
+  pasteFunctions,
   removeRoute,
   removeStage,
   routesOf,
@@ -531,9 +534,11 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 if (std.startsWith("Ethernet")) return f.key !== "efficiency";
                 // leaving from a named function, it carries that function's output
                 if (f.key === "payload" && l.src_fn) return false;
-                // two-way only into a memory
-                if (f.key === "read_back") return dependent?.params.data_role === "memory";
-                if (f.key === "back_share") return !!l.read_back;
+                // two-way only into a memory or a storage (read back / played back by the same controller)
+                if (f.key === "read_back")
+                  return ["memory", "storage"].includes(String(dependent?.params.data_role));
+                if (f.key === "back_share")
+                  return !!l.read_back && dependent?.params.data_role === "memory";
                 // a control line carries only its own traffic
                 if (f.key === "share") return l.payload !== "none" && !l.fill;
                 if (f.key === "own_join") return !!l.own_fwd;
@@ -759,6 +764,23 @@ export function FunctionProps({
           onClick={() => select([b.id])}
         >
           Select {b.name}
+        </button>
+        <button
+          className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50"
+          title="Another one of these, unconnected - e.g. a second RAM controller for a second RAM (Ctrl/Cmd+C, V copies and pastes too, also into another processor)"
+          onClick={() => {
+            let ids: string[] = [];
+            edit((p) => {
+              const c = copyFunctions(p, b.id, [fn]);
+              if (!c) return p;
+              const r = pasteFunctions(p, b.id, c);
+              ids = r.ids;
+              return r.project;
+            });
+            if (ids.length) select([fnNodeId(b.id, ids[0])]);
+          }}
+        >
+          Duplicate
         </button>
         <button
           className="rounded border border-slate-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"

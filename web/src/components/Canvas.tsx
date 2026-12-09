@@ -315,17 +315,7 @@ export function Canvas({
       if (b.params.data_role !== "processor") continue;
       const st = stagesOf(b.params);
       if (!st.length) continue;
-      // a round trip through a memory (written by one function, read back into another) counts as a step in
-      // the flow, so the reading function sits after the writing one
-      const links = linksOf(project).filter((l) => l.data);
-      const viaMemory = links
-        .filter((w) => w.provider === b.id && w.src_fn)
-        .flatMap((w) =>
-          links
-            .filter((r) => r.provider === w.dependent && r.dependent === b.id && r.dst_fn)
-            .map((r) => ({ from: w.src_fn!, to: r.dst_fn! })),
-        );
-      m.set(b.id, layoutFunctions(st, [...routesOf(b.params).routes, ...viaMemory]));
+      m.set(b.id, layoutFunctions(st));
     }
     return m;
   }, [project, dataMode]);

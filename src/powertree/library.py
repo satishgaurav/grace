@@ -121,6 +121,30 @@ BUILTIN: list[Template] = [
     Template("generic_load", "Loads", "Generic load (constant power)", "load", "LOAD",
              {**_rel(fit=50.0)},
              [{"name": "VIN", "vnom": 5.0, "tol": 10, "model": "power", "typ": 2.0, "max": 3.0}]),
+
+    # data converters and interface parts: on the data path they pass data on (PHY, level shifter), make it
+    # (ADC) or take it (DAC); their links say over what (RGMII / SGMII to the PHY, 1000BASE-T beyond it, ...)
+    Template("eth_phy", "Data & interfaces", "Ethernet PHY", "load", "ETH_PHY",
+             {"theta_ja": 40.0, "tj_max": 105.0, **_rel(fit=20.0), "data_role": "none",
+              "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable"},
+             [{"name": "DVDD", "vnom": 1.0, "tol": 5, "model": "current", "typ": 0.15, "max": 0.25},
+              {"name": "AVDD", "vnom": 2.5, "tol": 5, "model": "current", "typ": 0.06, "max": 0.1},
+              {"name": "VDDIO", "vnom": 3.3, "tol": 5, "model": "current", "typ": 0.02, "max": 0.04}]),
+    Template("adc", "Data & interfaces", "ADC", "load", "ADC",
+             {"theta_ja": 30.0, "tj_max": 105.0, **_rel(fit=15.0), "data_role": "producer",
+              "data_channels": [{"name": "Samples", "type": "samples", "adc_ch": 2, "sps": 125e6, "bits": 14}]},
+             [{"name": "AVDD", "vnom": 1.8, "tol": 5, "model": "current", "typ": 0.35, "max": 0.45},
+              {"name": "DVDD", "vnom": 1.2, "tol": 5, "model": "current", "typ": 0.15, "max": 0.2}]),
+    Template("dac", "Data & interfaces", "DAC", "load", "DAC",
+             {"theta_ja": 30.0, "tj_max": 105.0, **_rel(fit=15.0), "data_role": "none",
+              "function": "DAC: takes samples (the data ends here)"},
+             [{"name": "AVDD", "vnom": 3.3, "tol": 5, "model": "current", "typ": 0.1, "max": 0.15},
+              {"name": "DVDD", "vnom": 1.8, "tol": 5, "model": "current", "typ": 0.05, "max": 0.08}]),
+    Template("level_shifter", "Data & interfaces", "Level shifter", "load", "LVL_SHIFT",
+             {"theta_ja": 120.0, **_rel(fit=5.0), "data_role": "none",
+              "function": "Level shifter: passes the signals on between two I/O voltages"},
+             [{"name": "VCCA", "vnom": 1.8, "tol": 5, "model": "current", "typ": 0.001, "max": 0.005},
+              {"name": "VCCB", "vnom": 3.3, "tol": 5, "model": "current", "typ": 0.001, "max": 0.005}]),
 ]
 
 

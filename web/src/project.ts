@@ -698,6 +698,62 @@ export function addStage(
   };
 }
 
+/** Copies of some functions (as stagesOf gives them), and the routes between them. */
+export interface FnClip {
+  stages: Stage[];
+  routes: Route[];
+}
+
+export function copyFunctions(p: Project, block: string, fns: string[]): FnClip | null {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return null;
+  const stages = stagesOf(b.params).filter((x) => fns.includes(x.id));
+  if (!stages.length) return null;
+  const ids = new Set(stages.map((x) => x.id));
+  return {
+    stages,
+    routes: routesOf(b.params).routes.filter((r) => ids.has(r.from) && ids.has(r.to)),
+  };
+}
+
+/** Paste copied functions into a processor: new ids, "(copy)" names, the routes between them kept, nothing
+ * else wired - connect each copy to its own RAM, NAND, ... as you like. A function placed by hand lands a
+ * step down and right of the original; the others join the end of the row. */
+export function pasteFunctions(
+  p: Project,
+  block: string,
+  clip: FnClip,
+  offset = 24,
+): { project: Project; ids: string[] } {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return { project: p, ids: [] };
+  const { data_stages, data_routes } = pinned(b);
+  const names = new Set(data_stages.map((x) => text(x.name, x.id)));
+  const fresh = new Map(clip.stages.map((x) => [x.id, randomId(3)]));
+  const copies = clip.stages.map((x) => {
+    const base = text(x.name, x.id).replace(/ \(copy( \d+)?\)$/, "");
+    let name = `${base} (copy)`;
+    for (let k = 2; names.has(name); k++) name = `${base} (copy ${k})`;
+    names.add(name);
+    const placed = typeof x.x === "number" && typeof x.y === "number";
+    return {
+      ...x,
+      id: fresh.get(x.id)!,
+      name,
+      x: placed ? (x.x as number) + offset : undefined,
+      y: placed ? (x.y as number) + offset : undefined,
+    };
+  });
+  const routes = clip.routes.map((r) => ({ ...r, from: fresh.get(r.from)!, to: fresh.get(r.to)! }));
+  return {
+    ids: copies.map((x) => x.id),
+    project: setParams(p, block, {
+      data_stages: [...data_stages, ...copies],
+      data_routes: [...data_routes, ...routes],
+    }),
+  };
+}
+
 /** Remove a function: its routes go, and data links that started or ended on it attach to the processor. */
 export function removeStage(p: Project, block: string, fn: string): Project {
   const b = p.blocks.find((x) => x.id === block);

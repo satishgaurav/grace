@@ -791,3 +791,47 @@ describe("functions inside a processor", () => {
     expect(parseFnNode("F")).toBeNull();
   });
 });
+
+describe("copying functions inside a processor", () => {
+  const fpga = (): Project => ({
+    ...newProject(),
+    blocks: [
+      block("F", "load", [{ name: "P" }], {
+        data_role: "processor",
+        data_stages: [
+          { id: "ram", name: "RAM controller", kind: "pass", count: 1 },
+          { id: "cmp", name: "Compression", kind: "reduce", ratio: 2, x: 300, y: 140 },
+        ],
+        data_routes: [{ from: "ram", to: "cmp" }],
+      }),
+    ],
+  });
+
+  it("pastes unconnected copies with their own ids and names, keeping routes between copies", () => {
+    useStore.getState().load(fpga(), "f.json");
+    useStore.getState().select([fnNodeId("F", "ram"), fnNodeId("F", "cmp")]);
+    expect(copy()).toBe(true);
+    expect(paste()).toBe(true);
+    const b = useStore.getState().project.blocks[0];
+    const st = stagesOf(b.params);
+    expect(st.map((x) => x.name)).toEqual([
+      "RAM controller",
+      "Compression",
+      "RAM controller (copy)",
+      "Compression (copy)",
+    ]);
+    expect(new Set(st.map((x) => x.id)).size).toBe(4);
+    expect(st[3]).toMatchObject({ x: 324, y: 164, ratio: 2 }); // placed by hand: a step away
+    const routes = routesOf(b.params).routes;
+    expect(routes).toContainEqual({ from: st[2].id, to: st[3].id });
+    expect(routes.filter((r) => r.to === st[2].id)).toEqual([]); // the copy starts unwired
+    expect(useStore.getState().selected).toEqual([
+      fnNodeId("F", st[2].id),
+      fnNodeId("F", st[3].id),
+    ]);
+    paste();
+    expect(stagesOf(useStore.getState().project.blocks[0].params)[4].name).toBe(
+      "RAM controller (copy 2)",
+    );
+  });
+});

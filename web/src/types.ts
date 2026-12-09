@@ -366,8 +366,9 @@ export interface DataBlockResult {
     factor: number;
     pct: number;
     ratio: number;
-    rate_in: number;
+    rate_in: number; // includes rate_read
     rate_out: number;
+    rate_read?: number; // bit/s played back from a storage through it (a two-way link)
     core_rate: number;
     cores: number;
     core_ram: number;

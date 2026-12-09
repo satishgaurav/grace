@@ -403,7 +403,12 @@ during ground contacts).
   another's left square, or a link between a function and a block outside (a sensor into a function, a function
   into a NAND, a RAM written by one function and read back into another). Several routes or links out of one
   function copy its data, or split it with a share each (50 % to NAND1, 50 % to NAND2); parallel paths join where
-  routes meet. Without routes, the functions run in a chain in list order (older projects keep working). A
+  routes meet. Without routes, the functions run in a chain in list order (older projects keep working); with
+  routes, data arriving without a function named goes to the first function nothing feeds, and a function left
+  unwired gets nothing. Functions start in one row, in list order - drag them where you like and wire them as
+  you like. Copy / paste them like blocks (Cmd/Ctrl+C, V, D, or *Duplicate* on a selected function, also into
+  another processor): each copy is a separate IP block with its own id, unwired, so two RAMs can each have their
+  own RAM controller (instead of *Instances* of one). A
   memory read back along a link counts its bandwidth as writes + reads. The Data view lays the data path out left
   to right (producers, processors, memory / storage, downlinks) apart from the power diagram; dragging a block
   there keeps its place for that view only, and the layout button puts them all back. Blocks off the data path
@@ -418,17 +423,22 @@ during ground contacts).
   longest run against the free capacity, the seconds until it overflows and the time to read it empty - typical
   and with the storage at end of life. The imager example keeps up typically but, at end of life, its DDR4 would
   need 395 GB for a 6-minute run.
-* **Playback through the FPGA and the OBC**: a storage is read back along its links out, as fast as what is
-  downstream can take - which need not be a transmitter straight away. Link the NAND back into a function of the
-  FPGA (a *NAND read-out* feeding an *Ethernet MAC*), the FPGA over Ethernet to the OBC (a relay, data role
-  none), and the OBC to one transmitter per band: the playback is pulled through all of it, limited by each link's
-  free capacity (a 1G Ethernet caps a Ka-band link), fitted function instances, the NAND's read speed and each
-  band's capacity. Tick *Share by capacity* on the OBC's links to the transmitters and the data is split between
+* **Playback through the FPGA and the OBC**: a storage is read back as fast as what is downstream can take -
+  which need not be a transmitter straight away, and works for any storage (NAND, eMMC, SSD), any number of
+  them and any path. Tick *Two-way: read back* on the link from the controller function into the storage: the
+  same controller writes it and plays it back (its instances carry both), and whatever it routes on to - an
+  Ethernet MAC, a packetiser - gets the playback. (A separate link from the storage into another function works
+  too.) Then the MAC to an Ethernet PHY, the PHY to the OBC (relays, data role none), and the OBC to one
+  transmitter per band: the playback is pulled through all of it, limited by each link's free capacity (a 1G
+  Ethernet caps a Ka-band link), the controller instances, the storage's read speed and each band's capacity. Tick *Share by capacity* on the OBC's links to the transmitters and the data is split between
   the bands in proportion to what each can send (a band that is Off takes none). The daily balance counts what
   reaches each band during its own passes (the sheet and the storage panel list them: rate x contact time per
-  day). On the Data view a relay sits just before the blocks it feeds. The imager example works this way: NAND
-  -> FPGA -> 10G Ethernet -> OBC -> Ka-band + X-band, with the OBC's commands and the payload's housekeeping on
-  the same Ethernet link.
+  day). On the Data view a relay sits just before the blocks it feeds. The imager example works this way: the
+  NAND controllers write the NAND and play it back to the 10G Ethernet MAC -> Ethernet PHY -> OBC -> Ka-band +
+  X-band, with the OBC's commands and the payload's housekeeping on the Ethernet links.
+* **Data parts** (palette, *Data & interfaces*): Ethernet PHY and level shifter (relays: they pass data on),
+  ADC (a producer: channels x sample rate x bits), DAC (takes data: it ends there) - with their rails, so the
+  power tree has them too.
 * **Control and housekeeping lines** (SPI, UART, CAN, SpaceWire, I2C, 1553...): any link can carry traffic of
   its own beside (or instead of) the data path - *Own traffic →* (telemetry, status, configuration from the
   provider) and *Own traffic ←* (telecommands, replies), counted while both ends are On. Set *Carries* to *none*

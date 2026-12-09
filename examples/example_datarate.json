@@ -28,7 +28,7 @@
   ],
   "blocks": [
     {
-      "id": "8334369d",
+      "id": "85ede44e",
       "kind": "source",
       "name": "12V_IN",
       "x": 0,
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "id": "191a5fcb",
+      "id": "fcec592b",
       "kind": "regulator",
       "name": "BUCK",
       "x": 220,
@@ -116,7 +116,7 @@
       ]
     },
     {
-      "id": "3b5df676",
+      "id": "3c4c8fc9",
       "kind": "regulator",
       "name": "PMIC",
       "x": 460,
@@ -187,7 +187,7 @@
       ]
     },
     {
-      "id": "685c283b",
+      "id": "caee4625",
       "kind": "regulator",
       "name": "LDO",
       "x": 460,
@@ -236,7 +236,7 @@
       ]
     },
     {
-      "id": "91a5b944",
+      "id": "4950d8e2",
       "kind": "load",
       "name": "CIS125",
       "x": 740,
@@ -303,7 +303,7 @@
       ]
     },
     {
-      "id": "20206ded",
+      "id": "2cedf21c",
       "kind": "load",
       "name": "FPGA",
       "x": 740,
@@ -364,11 +364,6 @@
             "core_rate": 258000000.0
           },
           {
-            "id": "play",
-            "name": "NAND read-out",
-            "kind": "pass"
-          },
-          {
             "id": "eth",
             "name": "10G Ethernet MAC",
             "kind": "pass"
@@ -388,7 +383,7 @@
             "to": "nandc"
           },
           {
-            "from": "play",
+            "from": "nandc",
             "to": "eth"
           }
         ],
@@ -481,7 +476,7 @@
       ]
     },
     {
-      "id": "84ab6fa1",
+      "id": "f197d020",
       "kind": "load",
       "name": "OBC",
       "x": 740,
@@ -524,7 +519,7 @@
       ]
     },
     {
-      "id": "8e471272",
+      "id": "c19b2186",
       "kind": "load",
       "name": "DDR4",
       "x": 1040,
@@ -575,7 +570,7 @@
       ]
     },
     {
-      "id": "09cbafc0",
+      "id": "94639da3",
       "kind": "load",
       "name": "NAND",
       "x": 1040,
@@ -637,7 +632,56 @@
       ]
     },
     {
-      "id": "8c6a694a",
+      "id": "413f58ab",
+      "kind": "load",
+      "name": "Ethernet PHY",
+      "x": 1040,
+      "y": 520,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none"
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "94c90b7e",
       "kind": "load",
       "name": "Ka-band TX",
       "x": 1520,
@@ -691,7 +735,7 @@
       ]
     },
     {
-      "id": "e8fd3621",
+      "id": "47ba0de1",
       "kind": "load",
       "name": "X-band TX",
       "x": 1520,
@@ -747,117 +791,133 @@
   ],
   "connections": [
     {
-      "src": "8334369d",
+      "src": "85ede44e",
       "src_port": 0,
-      "dst": "191a5fcb",
+      "dst": "fcec592b",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "191a5fcb",
+      "src": "fcec592b",
       "src_port": 0,
-      "dst": "3b5df676",
+      "dst": "3c4c8fc9",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "191a5fcb",
+      "src": "fcec592b",
       "src_port": 0,
-      "dst": "685c283b",
+      "dst": "caee4625",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3b5df676",
+      "src": "3c4c8fc9",
       "src_port": 0,
-      "dst": "20206ded",
+      "dst": "2cedf21c",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3b5df676",
+      "src": "3c4c8fc9",
       "src_port": 1,
-      "dst": "20206ded",
+      "dst": "2cedf21c",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "685c283b",
+      "src": "caee4625",
       "src_port": 0,
-      "dst": "20206ded",
+      "dst": "2cedf21c",
       "dst_port": 2,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3b5df676",
+      "src": "3c4c8fc9",
       "src_port": 1,
-      "dst": "91a5b944",
+      "dst": "4950d8e2",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3b5df676",
+      "src": "3c4c8fc9",
       "src_port": 2,
-      "dst": "8e471272",
+      "dst": "c19b2186",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "685c283b",
+      "src": "caee4625",
       "src_port": 0,
-      "dst": "09cbafc0",
+      "dst": "94639da3",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3b5df676",
+      "src": "3c4c8fc9",
       "src_port": 1,
-      "dst": "09cbafc0",
+      "dst": "94639da3",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "685c283b",
+      "src": "caee4625",
       "src_port": 0,
-      "dst": "84ab6fa1",
+      "dst": "f197d020",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "8334369d",
+      "src": "85ede44e",
       "src_port": 0,
-      "dst": "8c6a694a",
+      "dst": "94c90b7e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "8334369d",
+      "src": "85ede44e",
       "src_port": 0,
-      "dst": "e8fd3621",
+      "dst": "47ba0de1",
       "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3c4c8fc9",
+      "src_port": 1,
+      "dst": "413f58ab",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "caee4625",
+      "src_port": 0,
+      "dst": "413f58ab",
+      "dst_port": 1,
       "priority": 0,
       "share": 1.0
     }
   ],
-  "id": "e4d238d9beda4a7cb492d881ad5b5977",
+  "id": "974db87f9bed4ce79639d6a5c5c3f818",
   "redundancy_groups": [],
   "signal_links": [
     {
-      "id": "8cc7a4e5",
-      "provider": "91a5b944",
-      "dependent": "20206ded",
+      "id": "04eeeb81",
+      "provider": "4950d8e2",
+      "dependent": "2cedf21c",
       "label": "pixels",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -869,9 +929,9 @@
       "dst_fn": "drop"
     },
     {
-      "id": "64734a92",
-      "provider": "20206ded",
-      "dependent": "8e471272",
+      "id": "9c85de46",
+      "provider": "2cedf21c",
+      "dependent": "c19b2186",
       "label": "frame store",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -884,10 +944,10 @@
       "read_back": true
     },
     {
-      "id": "f2a1454f",
-      "provider": "20206ded",
-      "dependent": "09cbafc0",
-      "label": "compressed",
+      "id": "3b7b7d6d",
+      "provider": "2cedf21c",
+      "dependent": "94639da3",
+      "label": "compressed \u21c4 playback",
       "data": true,
       "standard": "Memory / NAND bus",
       "lane_rate": 0.0,
@@ -895,27 +955,14 @@
       "efficiency": 1.0,
       "payload": "auto",
       "share": 1.0,
-      "src_fn": "nandc"
+      "src_fn": "nandc",
+      "read_back": true
     },
     {
-      "id": "75bd42a9",
-      "provider": "09cbafc0",
-      "dependent": "20206ded",
-      "label": "playback",
-      "data": true,
-      "standard": "Memory / NAND bus",
-      "lane_rate": 0.0,
-      "lanes": 1,
-      "efficiency": 1.0,
-      "payload": "auto",
-      "share": 1.0,
-      "dst_fn": "play"
-    },
-    {
-      "id": "11fa9e73",
-      "provider": "20206ded",
-      "dependent": "84ab6fa1",
-      "label": "playback \u00b7 TC/HK",
+      "id": "f481ed14",
+      "provider": "2cedf21c",
+      "dependent": "413f58ab",
+      "label": "XFI",
       "data": true,
       "standard": "Ethernet 10G",
       "lane_rate": 10000000000.0,
@@ -928,9 +975,24 @@
       "own_back": 50000.0
     },
     {
-      "id": "ba555a1d",
-      "provider": "84ab6fa1",
-      "dependent": "8c6a694a",
+      "id": "aa8a6639",
+      "provider": "413f58ab",
+      "dependent": "f197d020",
+      "label": "playback \u00b7 TC/HK",
+      "data": true,
+      "standard": "Ethernet 10G",
+      "lane_rate": 10000000000.0,
+      "lanes": 1,
+      "efficiency": 0.957,
+      "payload": "auto",
+      "share": 1.0,
+      "own_fwd": 50000.0,
+      "own_back": 50000.0
+    },
+    {
+      "id": "67a0ebb5",
+      "provider": "f197d020",
+      "dependent": "94c90b7e",
       "label": "Ka playback",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -942,9 +1004,9 @@
       "fill": true
     },
     {
-      "id": "87789367",
-      "provider": "84ab6fa1",
-      "dependent": "e8fd3621",
+      "id": "fcf576d5",
+      "provider": "f197d020",
+      "dependent": "47ba0de1",
       "label": "X playback",
       "data": true,
       "standard": "LVDS (raw)",
@@ -956,9 +1018,9 @@
       "fill": true
     },
     {
-      "id": "915fa253",
-      "provider": "20206ded",
-      "dependent": "91a5b944",
+      "id": "2fdbe98d",
+      "provider": "2cedf21c",
+      "dependent": "4950d8e2",
       "label": "sensor config",
       "data": true,
       "standard": "SPI",

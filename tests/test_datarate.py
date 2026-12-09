@@ -45,7 +45,7 @@ def test_cis125_example():
     assert sensor.rate_out / 8e6 == pytest.approx(1937.105 * 416 / 411, abs=1e-3)
     assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428 * 416 / 411, abs=1e-4)
     # after the FPGA drops the dummies: the workbook's figures (C157/D157: PAN 1408.8, MS 528.3 MB/s)
-    drop, ramc, comp, nandc, play, eth = fpga.stages
+    drop, ramc, comp, nandc, eth = fpga.stages
     assert drop["rate_out"] / 8e6 == pytest.approx(1937.105, abs=1e-3) and drop["cores"] == 0
     # 1.5:1 compression into the NAND (E59); while imaging nothing is played back
     assert fpga.rate_out / 8e6 == pytest.approx(1291.403, abs=1e-3)
@@ -53,7 +53,7 @@ def test_cis125_example():
     assert nandc["fitted"] == 6 and nandc["util"] == pytest.approx(1291.403 / (6 * 258), abs=1e-4)
     assert [(c["what"], c["count"]) for c in fpga.controllers if "controller" in c["what"]] == [
         ("DDR4 controller", 1), ("NAND controller", 6)]  # NAND: 2 interfaces x 3 devices, written and read
-    assert play["rate_in"] == 0
+    assert eth["rate_in"] == 0 and nandc["rate_read"] == 0  # nothing played back while imaging
     # PAN delay buffer 54.18 Mbit (FPGA_RAM D25), output buffers 1.505 / 1.129 Mbit
     buf = {b.name: b for b in fpga.buffers}
     assert buf["PAN A-B delay"].bits / MBIT == pytest.approx(54.1846, abs=1e-4)
@@ -71,7 +71,7 @@ def test_cis125_example():
     # imaging 2 % of a 5-year mission
     assert sensor.mission_avg_out == pytest.approx(0.02 * sensor.rate_out)
     assert nand.mission_bytes == pytest.approx(0.02 * fpga.rate_out / 8 * 5 * 8760 * 3600, rel=1e-3)
-    # played back through the FPGA, 10G Ethernet and the OBC to a Ka-band (600 Msym/s x 4 bit (16APSK) x 3/4 x
+    # played back by the NAND controllers (a two-way link), through the Ethernet MAC, the PHY and the OBC to a Ka-band (600 Msym/s x 4 bit (16APSK) x 3/4 x
     # 0.95 framing, 16 passes x 12 min a day) and an X-band transmitter (100 Msym/s x 3 bit x 3/4 x 0.95, 10 x 10)
     tx = r["Ka-band TX"]
     assert tx.dl_info_rate == pytest.approx(1.8e9) and tx.contact_s == pytest.approx(16 * 12 * 60)
@@ -81,8 +81,9 @@ def test_cis125_example():
     assert d.day_downlinked == pytest.approx(nand.day_in)  # all of it goes down, no more
     names = [[h["name"] for h in path] for path in d.paths]
     assert names[0] == ["CIS125", "FPGA · Drop dummy pixels", "FPGA · RAM controller", "DDR4",
-                        "FPGA · Lossless compression", "FPGA · NAND controller", "NAND", "FPGA · NAND read-out",
-                        "FPGA · 10G Ethernet MAC", "OBC", "Ka-band TX"]
+                        "FPGA · Lossless compression", "FPGA · NAND controller", "NAND",
+                        "FPGA · NAND controller (read back)", "FPGA · 10G Ethernet MAC", "Ethernet PHY", "OBC",
+                        "Ka-band TX"]
     assert names[1][-1] == "X-band TX"
     assert nand.mission_writes == pytest.approx(nand.mission_bytes / (3 * 189 * GBYTE))
     msgs = " ".join(i.message for i in d.issues)
@@ -588,3 +589,51 @@ def test_ethernet_limits_the_playback_and_an_off_band_takes_none():
     assert r["KA"].rate_in / r["X"].rate_in == pytest.approx(4)  # shared by capacity
     r = rows(compute(_playback(ka_state="off")))
     assert r["KA"].rate_in == 0 and r["X"].rate_in == pytest.approx(250e6)
+
+
+def test_two_way_storage_link_plays_back_through_the_controller_that_writes_it():
+    p = _project(
+        ("S", {"data_role": "producer", "state": "off", "data_channels": [{"type": "fixed", "rate": 800e6}]}),
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "nc", "name": "NAND controller", "kind": "pass", "count": 2, "core_rate": 100e6},
+            {"id": "eth", "name": "Ethernet MAC", "kind": "pass"}], "data_routes": [{"from": "nc", "to": "eth"}]}),
+        ("N", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_read": 1e9, "sto_size": GBYTE}),
+        ("TX", {"data_role": "downlink", "dl_rate": 2000e6, "dl_eff": 1.0}),
+        links=[("S", "F", {"dst_fn": "nc"}),
+               ("F", "N", {"standard": "Memory / NAND bus", "src_fn": "nc", "read_back": True}),
+               ("F", "TX", {"standard": "Custom", "lane_rate": 10e9, "src_fn": "eth"})])
+    d = compute(p)
+    r = rows(d)
+    # the controllers (2 x 100 MB/s) set the playback pace, below the transmitter's 2 Gbit/s
+    assert r["N"].rate_out == pytest.approx(1600e6) and r["TX"].dl_playback == pytest.approx(1600e6)
+    assert links(d)[("F", "N")].back_rate == pytest.approx(1600e6)
+    nc = next(x for x in r["F"].stages if x["id"] == "nc")
+    assert nc["rate_read"] == pytest.approx(1600e6) and nc["util"] == pytest.approx(1.0)
+    assert [h["name"] for h in d.paths[0]][-3:] == ["F · NAND controller (read back)", "F · Ethernet MAC", "TX"]
+
+
+def test_two_rams_each_with_its_own_controller_and_an_unwired_copy_gets_nothing():
+    p = _project(
+        ("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 8000e6}]}),
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "split", "name": "Splitter", "kind": "pass"},
+            {"id": "r1", "name": "RAM controller", "kind": "pass"},
+            {"id": "r2", "name": "RAM controller (copy)", "kind": "pass"},
+            {"id": "spare", "name": "RAM controller (copy 2)", "kind": "pass"},
+            {"id": "out", "name": "Merge", "kind": "pass"}],
+            "data_routes": [{"from": "split", "to": "r1", "share": 0.5}, {"from": "split", "to": "r2", "share": 0.5},
+                            {"from": "r1", "to": "out"}, {"from": "r2", "to": "out"}]}),
+        ("D1", {"data_role": "memory", "mem_mts": 3200, "mem_width": 64, "mem_burst": 8, "mem_eff": 1.0}),
+        ("D2", {"data_role": "memory", "mem_mts": 3200, "mem_width": 64, "mem_burst": 8, "mem_eff": 1.0}),
+        ("N", {"data_role": "storage", "sto_type": "SSD", "sto_write": 2e9, "sto_size": GBYTE}),
+        links=[("S", "F", {}),
+               ("F", "D1", {"standard": "Memory / NAND bus", "src_fn": "r1", "read_back": True}),
+               ("F", "D2", {"standard": "Memory / NAND bus", "src_fn": "r2", "read_back": True}),
+               ("F", "N", {"standard": "Memory / NAND bus", "src_fn": "out"})])
+    d = compute(p)
+    r = rows(d)
+    assert r["D1"].rate_in == pytest.approx(4000e6) and r["D2"].rate_in == pytest.approx(4000e6)
+    assert r["N"].rate_in == pytest.approx(8000e6)
+    st = {x["id"]: x for x in r["F"].stages}
+    assert st["spare"]["rate_in"] == 0  # unwired: no data until it is connected
+    assert [c["to"] for c in r["F"].controllers if c["what"].endswith("controller")][:2] == ["D1", "D2"]
