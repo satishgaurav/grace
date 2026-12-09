@@ -77,6 +77,8 @@ export interface DataBlockBox {
   height: number;
   to?: string[]; // the blocks it sends data to (data-carrying links)
   ctl?: string[]; // the blocks it shares a control line with (either way)
+  // where the function it is linked to sits inside its processor (its centre, relative to the processor)
+  fnAt?: { hub: string; x: number; y: number };
 }
 
 type Side = "left" | "right" | "top" | "bottom";
@@ -175,6 +177,7 @@ export function layoutDataView(boxes: DataBlockBox[]): Map<string, Place> {
         let edge = sd === "right" ? hub.width + GAP_X : -GAP_X;
         for (const col of groups[sd].filter(Boolean)) {
           const near = (b: DataBlockBox) => {
+            if (b.fnAt?.hub === hub.id) return b.fnAt.y; // level with its function
             const n = [...adj.get(b.id)!].map(index).filter((p): p is Place => p !== null);
             return n.length ? n.reduce((t, p) => t + p.y, 0) / n.length : b.y;
           };
@@ -199,6 +202,7 @@ export function layoutDataView(boxes: DataBlockBox[]): Map<string, Place> {
             : Math.max(hub.height, ...sides.map(({ p, b }) => p.y + b.height)) + GAP_Y * 2;
         for (const row of groups[sd].filter(Boolean)) {
           const want = (b: DataBlockBox) => {
+            if (b.fnAt?.hub === hub.id) return b.fnAt.x; // over / under its function
             const n = [...adj.get(b.id)!].map(index).filter((p): p is Place => p !== null);
             const xs = [...adj.get(b.id)!]
               .filter((id) => at.has(id))

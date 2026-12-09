@@ -36,6 +36,9 @@ import {
   parseFnNode,
   fnNodeId,
   uniqueName,
+  namedStandard,
+  suggestStandard,
+  reverseLink,
 } from "./project";
 import { useStore, useView } from "./store";
 import type { Block, Kind, Project, Schema, SignalLink } from "./types";
@@ -893,5 +896,82 @@ describe("pasting on the Data view", () => {
     const copyOf = useStore.getState().project.blocks[1];
     expect(copyOf.params.data_pos).toEqual({ x: 540, y: 340 });
     useView.getState().setWires("both");
+  });
+});
+
+describe("a new data link's interface and turning a link round", () => {
+  const fpga = block("F", "load", [{ name: "P" }], {
+    data_role: "processor",
+    data_stages: [
+      { id: "eth", name: "10G Ethernet MAC", kind: "pass" },
+      { id: "hk", name: "HK SPI master", kind: "control" },
+      { id: "nc", name: "NAND controller", kind: "pass" },
+    ],
+  });
+  const p = (): Project => ({
+    ...newProject(),
+    blocks: [
+      fpga,
+      block("PHY", "load", [{ name: "P" }], { data_role: "none" }),
+      block("OBC", "load", [{ name: "P" }], { data_role: "none" }),
+      block("OBC2", "load", [{ name: "P" }], { data_role: "none" }),
+      block("TX", "load", [{ name: "P" }], { data_role: "downlink" }),
+      block("NAND", "load", [{ name: "P" }], { data_role: "storage" }),
+      block("CFG", "load", [{ name: "P" }], { data_role: "config" }),
+      block("ADC", "load", [{ name: "P" }], { data_role: "producer" }),
+    ],
+    signal_links: [
+      {
+        id: "l1",
+        provider: "F",
+        dependent: "PHY",
+        label: "",
+        data: true,
+        standard: "Ethernet 10G",
+      },
+      {
+        id: "l2",
+        provider: "OBC",
+        dependent: "TX",
+        label: "",
+        data: true,
+        standard: "SERDES 8b/10b",
+      },
+    ],
+  });
+
+  it("follows the function's name, the chain, the far block's other links and the roles", () => {
+    expect(namedStandard("10G Ethernet MAC")).toBe("Ethernet 10G");
+    expect(namedStandard("SpaceWire codec (TC/HK)")).toBe("SpaceWire");
+    expect(namedStandard("Sensor SPI master")).toBe("SPI");
+    expect(suggestStandard(p(), { block: "F", fn: "eth" }, { block: "OBC" })).toBe("Ethernet 10G");
+    expect(suggestStandard(p(), { block: "F", fn: "hk" }, { block: "ADC" })).toBe("SPI");
+    expect(suggestStandard(p(), { block: "PHY" }, { block: "OBC" })).toBe("Ethernet 10G"); // the chain
+    expect(suggestStandard(p(), { block: "OBC2" }, { block: "TX" })).toBe("SERDES 8b/10b"); // as into TX
+    expect(suggestStandard(p(), { block: "F", fn: "nc" }, { block: "NAND" })).toBe(
+      "Memory / NAND bus",
+    );
+    expect(suggestStandard(p(), { block: "CFG" }, { block: "F" })).toBe("Quad SPI");
+    expect(suggestStandard(p(), { block: "F" }, { block: "ADC" })).toBe("SPI");
+  });
+
+  it("reverses a link with its functions", () => {
+    const q: Project = {
+      ...p(),
+      signal_links: [
+        {
+          id: "r",
+          provider: "NAND",
+          dependent: "F",
+          label: "",
+          data: true,
+          dst_fn: "nc",
+          read_back: true,
+        },
+      ],
+    };
+    const l = linksOf(reverseLink(q, "r"))[0];
+    expect(l).toMatchObject({ provider: "F", dependent: "NAND", src_fn: "nc", read_back: true });
+    expect(l.dst_fn).toBeUndefined();
   });
 });

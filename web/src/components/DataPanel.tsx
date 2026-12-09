@@ -1,3 +1,4 @@
+import { useState } from "react";
 import clsx from "clsx";
 import { bitRate, bits, byteRate, bytes, duration, pct } from "../format";
 import { api } from "../api";
@@ -208,36 +209,73 @@ const STEP_STYLE: Record<string, string> = {
 };
 
 /** The data's life, path by path: where it is made, what processes it, where it is buffered and stored, and
- * where it is downlinked - with the rate reaching each step. */
+ * where it is downlinked - with the rate reaching each step. A path's beginning that is the same as the one above
+ * shows as "⋯", so branches (two NAND controllers, two PHYs, two bands) read as branches; a few paths show at
+ * first. */
 function Lifecycle({ data }: { data: DataResult }) {
   const select = useStore((s) => s.select);
+  const [all, setAll] = useState(false);
   if (!data.paths.length) return null;
+  const FIRST = 4;
+  const paths = all ? data.paths : data.paths.slice(0, FIRST);
+  const same = (i: number) => {
+    // how many steps path i shares with the one before it
+    if (i === 0) return 0;
+    const [p, q] = [data.paths[i - 1], data.paths[i]];
+    let k = 0;
+    while (
+      k < Math.min(p.length, q.length) - 1 &&
+      p[k].block_id === q[k].block_id &&
+      p[k].name === q[k].name
+    )
+      k++;
+    return k;
+  };
   return (
-    <div className="max-h-28 shrink-0 space-y-0.5 overflow-auto text-[11px]">
-      {data.paths.map((path, i) => (
-        <div key={i} className="flex flex-wrap items-center gap-0.5">
-          {path.map((h, j) => (
-            <span key={j} className="flex items-center gap-0.5">
-              {j > 0 && (
-                <span
-                  className="px-0.5 text-slate-400"
-                  title={[h.label, h.via].filter(Boolean).join(" · ")}
-                >
-                  → <span className="text-slate-500">{bitRate(h.rate)}</span> →
-                </span>
-              )}
-              <button
-                className={clsx("rounded border px-1.5 hover:brightness-95", STEP_STYLE[h.role])}
-                onClick={() => select([h.block_id])}
-                title={h.note || h.role}
+    <div className="max-h-32 shrink-0 space-y-0.5 overflow-auto text-[11px]">
+      {paths.map((path, i) => {
+        const k = same(i);
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-0.5">
+            {k > 0 && (
+              <span
+                className="px-1 text-slate-400"
+                title={path
+                  .slice(0, k)
+                  .map((h) => h.name)
+                  .join(" → ")}
               >
-                <b>{h.name}</b>
-                {h.note && <span className="text-slate-500"> {h.note}</span>}
-              </button>
-            </span>
-          ))}
-        </div>
-      ))}
+                ⋯
+              </span>
+            )}
+            {path.slice(k).map((h, j) => (
+              <span key={j} className="flex items-center gap-0.5">
+                {(j > 0 || k > 0) && (
+                  <span
+                    className="px-0.5 text-slate-400"
+                    title={[h.label, h.via].filter(Boolean).join(" · ")}
+                  >
+                    → <span className="text-slate-500">{bitRate(h.rate)}</span> →
+                  </span>
+                )}
+                <button
+                  className={clsx("rounded border px-1.5 hover:brightness-95", STEP_STYLE[h.role])}
+                  onClick={() => select([h.block_id])}
+                  title={h.note || h.role}
+                >
+                  <b>{h.name}</b>
+                  {h.note && <span className="text-slate-500"> {h.note}</span>}
+                </button>
+              </span>
+            ))}
+          </div>
+        );
+      })}
+      {data.paths.length > FIRST && (
+        <button className="text-sky-700 hover:underline" onClick={() => setAll(!all)}>
+          {all ? "show fewer" : `show all ${data.paths.length} paths`}
+        </button>
+      )}
     </div>
   );
 }

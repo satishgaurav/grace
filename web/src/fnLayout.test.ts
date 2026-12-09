@@ -98,3 +98,26 @@ describe("the Data view's own layout", () => {
     expect(x("M")).toBeLessThan(x("TX"));
   });
 });
+
+describe("lining blocks up with the function they are linked to", () => {
+  it("puts a memory over its controller and a storage over its own", async () => {
+    const { layoutDataView } = await import("./fnLayout");
+    const b = (id: string, role: string, extra = {}) => ({
+      id,
+      role,
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      ...extra,
+    });
+    const at = layoutDataView([
+      b("F", "processor", { width: 1000, height: 300, to: ["DDR", "NAND"] }),
+      b("NAND", "storage", { fnAt: { hub: "F", x: 150, y: 200 } }), // its controller on the left
+      b("DDR", "memory", { fnAt: { hub: "F", x: 850, y: 200 } }), // the RAM controller on the right
+    ]);
+    const mid = (id: string) => at.get(id)!.x + 100 - at.get("F")!.x;
+    expect(mid("NAND")).toBeCloseTo(150);
+    expect(mid("DDR")).toBeCloseTo(850);
+  });
+});

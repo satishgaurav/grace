@@ -175,6 +175,7 @@ export type SheetItem =
       rows: (number | string)[][];
       status: ("ok" | "warn" | "error" | null)[];
       info: boolean;
+      wrap?: boolean; // long cells wrap (the lifecycle's paths)
     };
 
 export interface SheetSection {

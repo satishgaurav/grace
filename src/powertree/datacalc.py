@@ -84,9 +84,19 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         def step(h: dict) -> str:
             note = f" [{h['note']}]" if h["note"] else ""
             return f"{h['name']}{note} {h['rate'] / 8e6:,.4g} MB/s"
+        # a path's beginning that is the same as the one above shows as "⋯": branches read as branches
+        rows = []
+        for i, path in enumerate(d.paths):
+            k = 0
+            if i:
+                prev = d.paths[i - 1]
+                while (k < min(len(prev), len(path)) - 1 and prev[k]["block_id"] == path[k]["block_id"]
+                       and prev[k]["name"] == path[k]["name"]):
+                    k += 1
+            rows.append([path[0]["name"] if not k else "", ("⋯  →  " if k else "")
+                         + "  →  ".join(step(h) for h in path[k:])])
         items += [_head("Data lifecycle (rate arriving at each step, now)"),
-                  _table(["From", "Path"], [[path[0]["name"], "  →  ".join(step(h) for h in path)]
-                                            for path in d.paths])]
+                  {**_table(["From", "Path"], rows), "wrap": True}]
     # the control side: links with traffic of their own (commands, telemetry, configuration), not from the data
     # path, and the buses they share
     ctl = [l for l in d.links if l.own_fwd or l.own_back or l.bus]

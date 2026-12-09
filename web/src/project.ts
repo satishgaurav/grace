@@ -634,6 +634,120 @@ export function routesOf(params: Record<string, unknown>): { routes: Route[]; ex
   return { explicit: false, routes: ids.slice(1).map((to, i) => ({ from: ids[i], to })) };
 }
 
+// interface named in a function's or block's name -> link standard (first match wins)
+const NAMED_STANDARDS: [RegExp, string][] = [
+  [/100 ?g(be|bit)?\b.*(eth|mac)|(eth|mac).*100 ?g\b/i, "Ethernet 100G"],
+  [/25 ?g(be|bit)?\b.*(eth|mac)|(eth|mac).*25 ?g\b/i, "Ethernet 25G"],
+  [/\b10 ?g(be|bit|base)?|xfi|sfi\b/i, "Ethernet 10G"],
+  [/2\.5 ?g(be|bit|base)?/i, "Ethernet 2.5G"],
+  [/\b100 ?m(bit)?\b.*eth|eth.*\b100 ?m\b|100base/i, "Ethernet 100M"],
+  [/10base-?t1s|\bt1s\b/i, "Ethernet 10M (T1S)"],
+  [/ethernet|\b1 ?g(be|bit)?\b|sgmii|rgmii|\bphy\b|\bmac\b/i, "Ethernet 1G"],
+  [/spacefibre/i, "SpaceFibre"],
+  [/spacewire|\bspw\b/i, "SpaceWire"],
+  [/quad ?spi|\bqspi\b/i, "Quad SPI"],
+  [/octal ?spi|\bospi\b|\bxspi\b/i, "Octal SPI"],
+  [/selectmap/i, "SelectMAP"],
+  [/\bbpi\b/i, "Parallel NOR (BPI)"],
+  [/\bspi\b/i, "SPI"],
+  [/\bi2c\b|\biic\b/i, "I2C"],
+  [/rs-?4(22|85)/i, "RS-422/485"],
+  [/\buart\b|rs-?232/i, "UART"],
+  [/can ?fd/i, "CAN FD"],
+  [/\bcan\b/i, "CAN 2.0"],
+  [/1553/i, "MIL-STD-1553B"],
+  [/jesd ?204 ?c/i, "JESD204C"],
+  [/jesd/i, "JESD204B"],
+  [/camera ?link/i, "Camera Link"],
+  [/coaxpress|\bcxp\b/i, "CoaXPress"],
+  [/mipi|csi-?2/i, "MIPI CSI-2 (D-PHY)"],
+  [/pcie/i, "PCIe Gen3"],
+  [/usb ?3/i, "USB 3.x"],
+  [/\busb\b/i, "USB 2.0"],
+  [/aurora|64b\/66b/i, "SERDES 64b/66b"],
+  [/tlk ?2711|wizardlink/i, "WizardLink / TLK2711"],
+  [/serdes/i, "SERDES 8b/10b"],
+  [/lvds/i, "LVDS (raw)"],
+];
+
+/** The standard a name points to ("10G Ethernet MAC" -> Ethernet 10G, "HK SPI master" -> SPI), or null. */
+export function namedStandard(name: string): string | null {
+  return NAMED_STANDARDS.find(([re]) => re.test(name))?.[1] ?? null;
+}
+
+/** The interface a new data link most likely uses, from what it joins: a memory / NAND bus to a memory or
+ * storage; else what the function at either end is called (10G Ethernet MAC, SpaceWire codec, SPI master);
+ * else what the other links into the same block use (a second OBC to the same transmitter); else what the rest
+ * of a relay's chain uses (a PHY between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory,
+ * SPI into an ADC or a sensor; else what the blocks are called; else SpaceWire. */
+export function suggestStandard(
+  p: Project,
+  a: { block: string; fn?: string },
+  b: { block: string; fn?: string },
+): string {
+  const block = (id: string) => p.blocks.find((x) => x.id === id);
+  const src = block(a.block);
+  const dst = block(b.block);
+  const role = (x: Block | undefined) => text(x?.params.data_role, "none");
+  if ([role(src), role(dst)].some((r) => r === "memory" || r === "storage"))
+    return "Memory / NAND bus";
+  const fnName = (x: Block | undefined, fn?: string) =>
+    x && fn ? text(stagesOf(x.params).find((s) => s.id === fn)?.name) : "";
+  for (const n of [fnName(src, a.fn), fnName(dst, b.fn)]) {
+    const std = n && namedStandard(n);
+    if (std) return std;
+  }
+  const data = linksOf(p).filter((l) => l.data && l.standard);
+  const common = (ls: SignalLink[]) => {
+    const count = new Map<string, number>();
+    for (const l of ls) count.set(l.standard!, (count.get(l.standard!) ?? 0) + 1);
+    return [...count].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+  };
+  if (role(dst) !== "processor") {
+    const into = common(data.filter((l) => l.dependent === b.block));
+    if (into) return into;
+  }
+  for (const [x, id] of [
+    [src, a.block],
+    [dst, b.block],
+  ] as const) {
+    if (role(x) !== "none") continue;
+    const chain = common(data.filter((l) => l.provider === id || l.dependent === id));
+    if (chain) return chain;
+  }
+  if (role(src) === "config" || role(dst) === "config") return "Quad SPI";
+  if (role(dst) === "producer") return "SPI";
+  for (const x of [src, dst]) {
+    const std = x && namedStandard(`${x.name} ${text(x.params.mpn)}`);
+    if (std) return std;
+  }
+  return "SpaceWire";
+}
+
+/** A data link the other way round: its ends and the functions on them swap (two-way stays only into a memory
+ * or storage). */
+export function reverseLink(p: Project, id: string): Project {
+  const l = linksOf(p).find((x) => x.id === id);
+  if (!l) return p;
+  const to = p.blocks.find((b) => b.id === l.provider);
+  const buffer = ["memory", "storage"].includes(String(to?.params.data_role));
+  return {
+    ...p,
+    signal_links: linksOf(p).map((x) =>
+      x.id !== id
+        ? x
+        : {
+            ...x,
+            provider: l.dependent,
+            dependent: l.provider,
+            src_fn: l.dst_fn,
+            dst_fn: l.src_fn,
+            read_back: buffer ? l.read_back : undefined,
+          },
+    ),
+  };
+}
+
 /** Whether a data link is a control line - its own traffic only, not the data (as datarate._payload): set so,
  * or "auto" into an ADC / a sensor, to or from a configuration memory, or on a control function. */
 export function isControlLine(p: Project, l: SignalLink): boolean {

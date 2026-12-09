@@ -743,3 +743,53 @@ def test_one_spi_master_drives_a_bus_and_two_ports_dont_double_the_playback():
         213.75e6)
     eth = [l for l in d.links if l.label == "XFI"]
     assert [l.rate for l in eth] == [pytest.approx((1.71e9 + 213.75e6) / 2)] * 2  # shared by the two ports
+
+
+# -- splitting a function's output, control lines through relays, wiring checks ------------------------------
+def _two_controllers(split):
+    return _project(
+        ("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 800e6}]}),
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "cmp", "name": "Compression", "kind": "reduce", "ratio": 2, "split": split},
+            {"id": "n1", "name": "NAND controller", "kind": "pass", "count": 2, "core_rate": 100e6},
+            {"id": "n2", "name": "NAND controller (copy)", "kind": "pass", "count": 1, "core_rate": 100e6}],
+            "data_routes": [{"from": "cmp", "to": "n1"}, {"from": "cmp", "to": "n2"}]}),
+        ("N1", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_size": GBYTE}),
+        ("N2", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_size": GBYTE}),
+        links=[("S", "F", {"dst_fn": "cmp"}),
+               ("F", "N1", {"standard": "Memory / NAND bus", "src_fn": "n1"}),
+               ("F", "N2", {"standard": "Memory / NAND bus", "src_fn": "n2"})])
+
+
+def test_a_function_copies_or_splits_its_output():
+    r = rows(compute(_two_controllers("copy to each")))
+    assert r["N1"].rate_in == pytest.approx(400e6) and r["N2"].rate_in == pytest.approx(400e6)  # a copy each
+    r = rows(compute(_two_controllers("split evenly")))
+    assert r["N1"].rate_in == pytest.approx(200e6) and r["N2"].rate_in == pytest.approx(200e6)
+    r = rows(compute(_two_controllers("split by capacity")))  # 2 x 100 MB/s vs 1 x 100 MB/s
+    assert r["N1"].rate_in == pytest.approx(400e6 * 2 / 3) and r["N2"].rate_in == pytest.approx(400e6 / 3)
+
+
+def test_a_relay_fed_by_control_lines_passes_a_control_line_on():
+    p = _project(
+        ("F", {"data_role": "processor", "data_stages": [{"id": "spi", "name": "SPI master", "kind": "control"}]}),
+        ("LS", {"data_role": "none"}), ("ADC", {"data_role": "none"}),
+        links=[("F", "LS", {"standard": "SPI", "src_fn": "spi"}), ("LS", "ADC", {"standard": "SPI"})])
+    assert links(compute(p))[("LS", "ADC")].payload == "none"
+
+
+def test_wiring_checks():
+    p = _two_controllers("copy to each")
+    ids = {b.name: b.id for b in p.blocks.values()}
+    # NAND 2 linked the wrong way round: read, never written
+    l = next(x for x in p.signal_links if x["dependent"] == ids["N2"])
+    l.update({"provider": ids["N2"], "dependent": ids["F"], "dst_fn": "n2", "src_fn": None})
+    f = p.blocks[ids["F"]]
+    f.params["data_stages"].append({"id": "spare", "name": "Spare MAC", "kind": "pass"})
+    f.params["data_stages"].append({"id": "spi", "name": "SPI master", "kind": "control"})
+    f.params["data_routes"].append({"from": "spi", "to": "spare"})
+    msgs = [i.message for i in compute(p).issues]
+    assert any(m.startswith("Nothing is written to N2") for m in msgs)
+    assert any("the route from SPI master to Spare MAC carries nothing" in m for m in msgs)
+    f.params["data_routes"].pop()
+    assert any("Spare MAC gets no data" in m for m in [i.message for i in compute(p).issues])

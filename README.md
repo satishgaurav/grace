@@ -413,7 +413,7 @@ during ground contacts).
   processor, apart from the power diagram: what feeds it on the left (sensors, ADCs), its RAM and storage above,
   where its data goes on the right in the order it goes (PHYs, then the OBC, then the transmitters), and the
   peripherals on its control lines below (a level shifter, the housekeeping ADCs behind it, the config flash),
-  each over / under what it hangs on; several processors stand side by side, unlinked blocks go at the bottom,
+  each over / under the function it is linked to (DDR4 above the RAM controller, NAND above its controller); several processors stand side by side, unlinked blocks go at the bottom,
   and without a processor the data path runs left to right. Dragging a block
   there keeps its place for that view only; *Lay out* in the arrange toolbar puts the selected blocks (or all)
   back, and align / distribute work on the Data view's places there. Blocks off the data path are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
@@ -461,6 +461,24 @@ during ground contacts).
   bitstream - images (golden + update) x bitstream size (filled in from the catalogue; 0 for flash-based
   PolarFire) against its size, and the time to configure over its link (Quad / Octal SPI, BPI x16, SelectMAP)
   against the time allowed. Its pins are the FPGA's dedicated configuration pins, not user I/O.
+* **Wiring help on the Data view**:
+  - **A new link's interface** is the one it most likely uses: the memory / NAND bus to a memory or storage;
+    else what the function at either end is called (*10G Ethernet MAC* → Ethernet 10G, *HK SPI master* → SPI);
+    else what the other links into the same block use; else what the rest of a relay's chain uses (a PHY
+    between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory, SPI into an ADC or sensor.
+  - **⇄ Reverse** on a link turns it round, with the functions on its ends - for one drawn from a NAND into its
+    controller instead of the other way.
+  - **A function's Out**: *copy to each* (every route / link out gets all of it), *split evenly* (two NAND
+    controllers, two ports share it) or *split by capacity* (in proportion to instances x throughput, write
+    speed, link capacity).
+  - A relay that only control lines reach (a level shifter in front of housekeeping ADCs) passes a control line
+    on.
+  - **Checks** for wiring that is probably not meant: a memory or storage nothing writes (its only link goes
+    out of it), a function nothing feeds, a route out of a control IP (it carries no data).
+  - **Blocks never overlap**: a block dragged, dropped or pasted onto another (an FPGA box included - only its
+    functions live inside it) moves to the nearest place just outside.
+  - The **lifecycle** shows a path's shared beginning as "⋯", so branches read as branches; a few paths show at
+    first, *show all* for the rest.
 * **Magnetic links**: on the Data and Signal views a link dropped near a diamond or square snaps to it, and one
   dropped anywhere on a block or a function joins it there.
 * **Data parts** (palette, *Data & interfaces*): Ethernet PHY and level shifter (relays: they pass data on),

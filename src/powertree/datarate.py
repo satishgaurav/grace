@@ -380,6 +380,11 @@ STAGE_FIELDS = [
                   "headers, ECC, encryption, time tags). control: an interface or housekeeping IP off the data path "
                   "(SPI / I2C master to ADCs and sensors, UART, CAN, a SpaceWire codec for telecommands, the "
                   "configuration interface) - its links carry their own traffic, not the data."),
+    FieldSpec("split", "Out", "choice", "copy to each", choices=("copy to each", "split evenly", "split by capacity"),
+              tip="Where it sends its data to several places (routes and links out): copy to each - every one gets "
+                  "all of it (a tap for monitoring); split evenly - they share it equally (two NAND controllers, two "
+                  "Ethernet ports); split by capacity - in proportion to what each can take (instances x throughput, "
+                  "storage write speed, link capacity). A share set on a route or link counts only with copy."),
     FieldSpec("area", "Area", "str", "",
               tip="What part of the design it belongs to - data path, housekeeping, OBC communication, "
                   "configuration... Functions in one area are drawn in one row and their resources and traffic "
@@ -888,9 +893,9 @@ def stage_factor(st: dict) -> float:
     return 1 / max(_f(st, "ratio"), 1.0)
 
 
-def _payload(link: dict, project: Project) -> str:
+def _payload(link: dict, project: Project, seen: frozenset = frozenset()) -> str:
     """What a link carries from its provider: "raw" (its input), "processed" (its output) or "stage:N" (after
-    pipeline stage N); "auto" = raw into a memory, processed otherwise."""
+    pipeline stage N); "auto" = raw into a memory, processed otherwise - or "none", a control line (see below)."""
     p = str(link.get("payload", "auto"))
     if p in ("raw", "processed", "none") or p.startswith("stage:"):
         return p
@@ -902,6 +907,11 @@ def _payload(link: dict, project: Project) -> str:
             src is not None and src.get("data_role", "none") == "config") or (
             _fn_kind(src, link.get("src_fn")) == "control" or _fn_kind(dst, link.get("dst_fn")) == "control"):
         return "none"
+    # on from a relay (a level shifter, a buffer) that only control lines reach: the control line goes on
+    if src is not None and src.get("data_role", "none") == "none" and src.id not in seen:
+        into = [l for l in project.signal_links if l.get("data") and l["dependent"] == src.id]
+        if into and all(_payload(l, project, seen | {src.id}) == "none" for l in into):
+            return "none"
     return "raw" if dst is not None and dst.get("data_role", "none") == "memory" else "processed"
 
 
@@ -1378,6 +1388,22 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
             if "link" in e and not e.get("standby") and id(e) not in fill:
                 para.setdefault(nodes[e["dst"]]["block"], []).append(e)
         split: dict[int, float] = {}
+        # a function told to split its output between where it goes (two NAND controllers, two ports)
+        mode = str((node.get("stage") or {}).get("split", "copy to each"))
+        if mode != "copy to each":
+            ways = [e for e in outs.get(n, []) if "back" not in e and not e.get("standby")]
+            if len(ways) > 1:
+                def room(e: dict) -> float:
+                    lim = _limit_in(project, nodes, outs, e["dst"], False, frozenset({n}))
+                    cap = _link_capacity(links_by_id[e["link"]]) if "link" in e else 0.0
+                    return min(lim, cap) if cap > 0 else lim
+                w = [1.0] * len(ways) if mode == "split evenly" else [room(e) for e in ways]
+                if any(math.isinf(x) for x in w) or not sum(w):
+                    w = [1.0] * len(ways)
+                for e, x in zip(ways, w):
+                    split[id(e)] = x / sum(w)
+                    fill.pop(id(e), None)
+                para = {}
         for grp in para.values():
             if len(grp) < 2:
                 continue
@@ -1603,6 +1629,46 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
         if key not in seen_paths:
             seen_paths.add(key)
             out.append(path)
+    return out
+
+
+def _wiring(project: Project, graph: tuple[dict, list]) -> list[DataIssue]:
+    """Wiring that is probably not what was meant: a memory / storage nothing writes, a function nothing feeds,
+    a route out of a control IP (it carries no data)."""
+    nodes, edges = graph
+    out: list[DataIssue] = []
+    links = [l for l in _data_links(project) if carries_data(l, project)]
+    for bid, b in project.blocks.items():
+        role = b.get("data_role", "none")
+        if role not in ("memory", "storage") or not in_budget(project, bid):
+            continue
+        writes = [l for l in links if l["dependent"] == bid]
+        reads = [l for l in links if l["provider"] == bid]
+        if reads and not writes:
+            to = project.blocks[reads[0]["dependent"]]
+            fn = next((str(x.get("name", "")) for x in stages(to.params) if x["id"] == reads[0].get("dst_fn")), "")
+            out.append(DataIssue("warn", bid, f"Nothing is written to {b.name}: its only data link goes out of it "
+                                 f"(to {to.name}{' · ' + fn if fn else ''}). To write it and play it back, draw the "
+                                 "link from the controller to it and tick Two-way - or Reverse this one."))
+    # fed: something routes or links into it - the input point counts only when something reaches it
+    reached = {e["dst"] for e in edges}
+    fed = {e["dst"] for e in edges if nodes[e["src"]]["fn"] != "in" or e["src"] in reached}
+    for n, node in nodes.items():
+        st = node.get("stage")
+        if not st or node.get("readback") or st.get("kind") == "control" or n in fed:
+            continue
+        b = project.blocks[node["block"]]
+        out.append(DataIssue("info", b.id, f"{b.name} · {node['name']} gets no data: nothing routes or links into "
+                                           "it yet."))
+    for bid, b in project.blocks.items():
+        if b.get("data_role", "none") != "processor":
+            continue
+        st = {x["id"]: x for x in stages(b.params)}
+        for r in routes(b.params) or []:
+            if st[r["from"]].get("kind") == "control" and st[r["to"]].get("kind") != "control":
+                out.append(DataIssue("info", bid, f"{b.name}: the route from {st[r['from']].get('name')} to "
+                                                  f"{st[r['to']].get('name')} carries nothing - a control IP passes "
+                                                  "no data, only its links' own traffic."))
     return out
 
 
@@ -2119,6 +2185,7 @@ def compute(project: Project) -> DataResult:
         for x in rows[1:]:
             x.severity = rows[0].severity
 
+    issues += _wiring(project, graph)
     out = DataResult(blocks, links, issues, active, max_util, run_s, mission_h)
     out.paths = _paths(project, res, graph)
     out.total_produced = sum(sum(c["rate"] for c in r.produced) for r in blocks if r.role == "producer")

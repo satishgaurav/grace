@@ -37,6 +37,7 @@ import {
   fnNodeId,
   isControlLine,
   parseFnNode,
+  suggestStandard,
   removeRoute,
   removeStage,
   routesOf,
@@ -339,6 +340,24 @@ export function Canvas({
         .map((b) => b.id),
     );
   }, [project]);
+  /** Where the function a block is linked to sits inside its processor (for the layout to line them up). */
+  const fnAnchor = useCallback(
+    (bid: string) => {
+      for (const l of linksOf(project)) {
+        if (!l.data) continue;
+        const [hub, fn] =
+          l.provider === bid
+            ? [l.dependent, l.dst_fn]
+            : l.dependent === bid
+              ? [l.provider, l.src_fn]
+              : [];
+        const at = hub && fn ? fnLayouts.get(hub)?.at.get(fn) : undefined;
+        if (hub && at) return { hub, x: at.x + FN_W / 2, y: at.y + FN_H / 2 };
+      }
+      return undefined;
+    },
+    [project, fnLayouts],
+  );
   const dataPlace = useMemo(() => {
     if (!dataMode) return new Map<string, { x: number; y: number }>();
     const inData = project.blocks.filter((b) => dataBlocks.has(b.id));
@@ -364,6 +383,7 @@ export function Canvas({
                 isControlLine(project, l),
             )
             .map((l) => (l.provider === b.id ? l.dependent : l.provider)),
+          fnAt: fnAnchor(b.id),
         };
       }),
     );
@@ -373,7 +393,7 @@ export function Canvas({
         return [b.id, own && typeof own.x === "number" ? own : auto.get(b.id)!];
       }),
     );
-  }, [project, dataMode, dataBlocks, fnLayouts, measured]);
+  }, [project, dataMode, dataBlocks, fnLayouts, measured, fnAnchor]);
   useEffect(() => setDataPlaces(dataPlace), [dataPlace]);
   // where each block is drawn in this view, and how big - for keeping blocks out of each other
   const drawnRects = useCallback((): Map<string, Rect2> => {
@@ -968,8 +988,8 @@ export function Canvas({
         edit((p) => addRoute(p, a.block, a.fn!, b.fn!)); // a route between two functions
         return;
       }
-      // drawn in the Data view: a data link - to or from a memory / storage over the FPGA's own bus, otherwise
-      // SpaceWire until its interface is set
+      // drawn in the Data view: a data link, over the interface it most likely uses (suggestStandard) - the
+      // memory / NAND bus, what the function is called, what the chain it continues uses ...
       edit((p) => {
         // a second data link between the same two blocks: the redundant one (main + redundant SpaceWire, ...)
         const again = linksOf(p).some(
@@ -978,15 +998,9 @@ export function Canvas({
         const next = addLink(p, a.block, b.block, again ? "redundant" : "", dataMode);
         if (!dataMode) return next;
         const id = linksOf(next).at(-1)!.id;
-        const role = (bid: string) => p.blocks.find((x) => x.id === bid)?.params.data_role;
-        const roles = [role(a.block), role(b.block)];
-        const std = roles.some((r) => r === "memory" || r === "storage")
-          ? { ...SPACEWIRE, standard: "Memory / NAND bus", lane_rate: 0 }
-          : roles.includes("config")
-            ? { ...SPACEWIRE, standard: "Quad SPI", lane_rate: 100e6, lanes: 4, efficiency: 0.98 }
-            : role(b.block) === "producer" // into an ADC / a sensor: its control (SPI) line
-              ? { ...SPACEWIRE, standard: "SPI", lane_rate: 50e6, efficiency: 0.95 }
-              : SPACEWIRE;
+        const name = suggestStandard(p, a, b);
+        const { note: _note, ...typical } = schema?.data.link_standards[name] ?? {};
+        const std = { ...SPACEWIRE, ...typical, standard: name };
         return updateLink(next, id, {
           ...std,
           ...(again ? { standby: true } : {}),

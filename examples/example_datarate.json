@@ -28,7 +28,7 @@
   ],
   "blocks": [
     {
-      "id": "3a38f3b3",
+      "id": "36512ba3",
       "kind": "source",
       "name": "12V_IN",
       "x": 0,
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "id": "509717b9",
+      "id": "d9c87231",
       "kind": "regulator",
       "name": "BUCK",
       "x": 220,
@@ -116,7 +116,7 @@
       ]
     },
     {
-      "id": "fd34206d",
+      "id": "a55b4144",
       "kind": "regulator",
       "name": "PMIC",
       "x": 460,
@@ -187,7 +187,7 @@
       ]
     },
     {
-      "id": "5839ba11",
+      "id": "7dfe1517",
       "kind": "regulator",
       "name": "LDO",
       "x": 460,
@@ -236,7 +236,7 @@
       ]
     },
     {
-      "id": "07fa5bfa",
+      "id": "151fa031",
       "kind": "load",
       "name": "CIS125",
       "x": 740,
@@ -303,7 +303,7 @@
       ]
     },
     {
-      "id": "02a99603",
+      "id": "4bb157bd",
       "kind": "load",
       "name": "FPGA",
       "x": 740,
@@ -517,7 +517,7 @@
       ]
     },
     {
-      "id": "fb000577",
+      "id": "8612646c",
       "kind": "load",
       "name": "OBC",
       "x": 740,
@@ -560,7 +560,7 @@
       ]
     },
     {
-      "id": "4b0a8194",
+      "id": "771cf2aa",
       "kind": "load",
       "name": "DDR4",
       "x": 1040,
@@ -611,7 +611,7 @@
       ]
     },
     {
-      "id": "0ee1c86d",
+      "id": "5b7f0cbb",
       "kind": "load",
       "name": "NAND",
       "x": 1040,
@@ -673,7 +673,7 @@
       ]
     },
     {
-      "id": "064b71ee",
+      "id": "5997accc",
       "kind": "load",
       "name": "Ethernet PHY A",
       "x": 1040,
@@ -722,7 +722,7 @@
       ]
     },
     {
-      "id": "8d8238ca",
+      "id": "0471fae3",
       "kind": "load",
       "name": "Ethernet PHY B",
       "x": 1040,
@@ -771,7 +771,7 @@
       ]
     },
     {
-      "id": "05cfa965",
+      "id": "ec26c617",
       "kind": "load",
       "name": "HK ADC 1",
       "x": 460,
@@ -827,7 +827,7 @@
       ]
     },
     {
-      "id": "66ba1eaa",
+      "id": "6f16cd82",
       "kind": "load",
       "name": "HK ADC 2",
       "x": 460,
@@ -883,7 +883,7 @@
       ]
     },
     {
-      "id": "a7ff47b5",
+      "id": "448d93bc",
       "kind": "load",
       "name": "Level shifter",
       "x": 460,
@@ -938,7 +938,7 @@
       ]
     },
     {
-      "id": "6f6fd77a",
+      "id": "dba67a59",
       "kind": "load",
       "name": "Config flash",
       "x": 460,
@@ -985,7 +985,7 @@
       ]
     },
     {
-      "id": "a8a7c468",
+      "id": "d27ab52d",
       "kind": "load",
       "name": "Ka-band TX",
       "x": 1520,
@@ -1039,7 +1039,7 @@
       ]
     },
     {
-      "id": "714390c5",
+      "id": "a05afe37",
       "kind": "load",
       "name": "X-band TX",
       "x": 1520,
@@ -1095,205 +1095,205 @@
   ],
   "connections": [
     {
-      "src": "3a38f3b3",
+      "src": "36512ba3",
       "src_port": 0,
-      "dst": "509717b9",
+      "dst": "d9c87231",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "509717b9",
+      "src": "d9c87231",
       "src_port": 0,
-      "dst": "fd34206d",
+      "dst": "a55b4144",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "509717b9",
+      "src": "d9c87231",
       "src_port": 0,
-      "dst": "5839ba11",
+      "dst": "7dfe1517",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 0,
-      "dst": "02a99603",
+      "dst": "4bb157bd",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "02a99603",
+      "dst": "4bb157bd",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "02a99603",
+      "dst": "4bb157bd",
       "dst_port": 2,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "07fa5bfa",
+      "dst": "151fa031",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 2,
-      "dst": "4b0a8194",
+      "dst": "771cf2aa",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "0ee1c86d",
+      "dst": "5b7f0cbb",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "0ee1c86d",
+      "dst": "5b7f0cbb",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "fb000577",
+      "dst": "8612646c",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3a38f3b3",
+      "src": "36512ba3",
       "src_port": 0,
-      "dst": "a8a7c468",
+      "dst": "d27ab52d",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3a38f3b3",
+      "src": "36512ba3",
       "src_port": 0,
-      "dst": "714390c5",
+      "dst": "a05afe37",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "064b71ee",
+      "dst": "5997accc",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "064b71ee",
+      "dst": "5997accc",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "8d8238ca",
+      "dst": "0471fae3",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "8d8238ca",
+      "dst": "0471fae3",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "05cfa965",
+      "dst": "ec26c617",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 2,
-      "dst": "05cfa965",
+      "dst": "ec26c617",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "66ba1eaa",
+      "dst": "6f16cd82",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 2,
-      "dst": "66ba1eaa",
+      "dst": "6f16cd82",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "6f6fd77a",
+      "dst": "dba67a59",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fd34206d",
+      "src": "a55b4144",
       "src_port": 1,
-      "dst": "a7ff47b5",
+      "dst": "448d93bc",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "5839ba11",
+      "src": "7dfe1517",
       "src_port": 0,
-      "dst": "a7ff47b5",
+      "dst": "448d93bc",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     }
   ],
-  "id": "c288349d070541aab6f72935f3ff4bc4",
+  "id": "251e388a29f44b38a509fd6000bf3d9e",
   "redundancy_groups": [],
   "signal_links": [
     {
-      "id": "371ef5f8",
-      "provider": "07fa5bfa",
-      "dependent": "02a99603",
+      "id": "fbf05e05",
+      "provider": "151fa031",
+      "dependent": "4bb157bd",
       "label": "pixels",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -1305,9 +1305,9 @@
       "dst_fn": "drop"
     },
     {
-      "id": "d0c7ddf8",
-      "provider": "02a99603",
-      "dependent": "4b0a8194",
+      "id": "da7e932d",
+      "provider": "4bb157bd",
+      "dependent": "771cf2aa",
       "label": "frame store",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -1320,9 +1320,9 @@
       "read_back": true
     },
     {
-      "id": "85a1202d",
-      "provider": "02a99603",
-      "dependent": "0ee1c86d",
+      "id": "df8a386c",
+      "provider": "4bb157bd",
+      "dependent": "5b7f0cbb",
       "label": "compressed \u21c4 playback",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -1335,9 +1335,9 @@
       "read_back": true
     },
     {
-      "id": "c6c16826",
-      "provider": "02a99603",
-      "dependent": "064b71ee",
+      "id": "078d79c2",
+      "provider": "4bb157bd",
+      "dependent": "5997accc",
       "label": "XFI",
       "data": true,
       "standard": "Ethernet 10G",
@@ -1350,9 +1350,9 @@
       "fill": true
     },
     {
-      "id": "00224695",
-      "provider": "064b71ee",
-      "dependent": "fb000577",
+      "id": "baca2438",
+      "provider": "5997accc",
+      "dependent": "8612646c",
       "label": "playback",
       "data": true,
       "standard": "Ethernet 10G",
@@ -1363,9 +1363,9 @@
       "share": 1.0
     },
     {
-      "id": "dcd98779",
-      "provider": "02a99603",
-      "dependent": "8d8238ca",
+      "id": "26c219db",
+      "provider": "4bb157bd",
+      "dependent": "0471fae3",
       "label": "XFI",
       "data": true,
       "standard": "Ethernet 10G",
@@ -1378,9 +1378,9 @@
       "fill": true
     },
     {
-      "id": "e832d05c",
-      "provider": "8d8238ca",
-      "dependent": "fb000577",
+      "id": "62036c44",
+      "provider": "0471fae3",
+      "dependent": "8612646c",
       "label": "playback",
       "data": true,
       "standard": "Ethernet 10G",
@@ -1391,9 +1391,9 @@
       "share": 1.0
     },
     {
-      "id": "07906cc9",
-      "provider": "02a99603",
-      "dependent": "fb000577",
+      "id": "1d50aba2",
+      "provider": "4bb157bd",
+      "dependent": "8612646c",
       "label": "TC/HK main",
       "data": true,
       "standard": "SpaceWire",
@@ -1407,9 +1407,9 @@
       "own_back": 50000.0
     },
     {
-      "id": "14a76c19",
-      "provider": "02a99603",
-      "dependent": "fb000577",
+      "id": "79734802",
+      "provider": "4bb157bd",
+      "dependent": "8612646c",
       "label": "TC/HK redundant",
       "data": true,
       "standard": "SpaceWire",
@@ -1422,9 +1422,9 @@
       "standby": true
     },
     {
-      "id": "0d82d29a",
-      "provider": "02a99603",
-      "dependent": "a7ff47b5",
+      "id": "2fe10714",
+      "provider": "4bb157bd",
+      "dependent": "448d93bc",
       "label": "HK SPI",
       "data": true,
       "standard": "SPI",
@@ -1438,9 +1438,9 @@
       "own_back": 192000.0
     },
     {
-      "id": "82063936",
-      "provider": "a7ff47b5",
-      "dependent": "05cfa965",
+      "id": "55aa3837",
+      "provider": "448d93bc",
+      "dependent": "ec26c617",
       "label": "HK",
       "data": true,
       "standard": "SPI",
@@ -1454,9 +1454,9 @@
       "own_back": 96000.0
     },
     {
-      "id": "6b38055e",
-      "provider": "a7ff47b5",
-      "dependent": "66ba1eaa",
+      "id": "4e2cd372",
+      "provider": "448d93bc",
+      "dependent": "6f16cd82",
       "label": "HK",
       "data": true,
       "standard": "SPI",
@@ -1470,9 +1470,9 @@
       "own_back": 96000.0
     },
     {
-      "id": "41a0f19f",
-      "provider": "6f6fd77a",
-      "dependent": "02a99603",
+      "id": "9024ffd3",
+      "provider": "dba67a59",
+      "dependent": "4bb157bd",
       "label": "bitstream",
       "data": true,
       "standard": "Quad SPI",
@@ -1483,9 +1483,9 @@
       "share": 1.0
     },
     {
-      "id": "8c08f606",
-      "provider": "fb000577",
-      "dependent": "a8a7c468",
+      "id": "f720e6f7",
+      "provider": "8612646c",
+      "dependent": "d27ab52d",
       "label": "Ka playback",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -1497,9 +1497,9 @@
       "fill": true
     },
     {
-      "id": "45386b70",
-      "provider": "fb000577",
-      "dependent": "714390c5",
+      "id": "a43f1ecb",
+      "provider": "8612646c",
+      "dependent": "a05afe37",
       "label": "X playback",
       "data": true,
       "standard": "LVDS (raw)",
@@ -1511,9 +1511,9 @@
       "fill": true
     },
     {
-      "id": "9dfb3bb4",
-      "provider": "02a99603",
-      "dependent": "07fa5bfa",
+      "id": "af95d78e",
+      "provider": "4bb157bd",
+      "dependent": "151fa031",
       "label": "sensor config",
       "data": true,
       "standard": "SPI",

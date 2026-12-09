@@ -8,6 +8,7 @@ import {
   fnNodeId,
   linksOf,
   pasteFunctions,
+  reverseLink,
   removeRoute,
   removeStage,
   routesOf,
@@ -651,12 +652,21 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               <Line k="Mission average" v={bitRate(r.mission_avg)} />
             </div>
           )}
-          <button
-            className="mt-1 w-full rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 hover:bg-sky-100"
-            onClick={() => useCalcSheet.getState().show(`link-${l.id}`)}
-          >
-            Show the calculation step by step
-          </button>
+          <div className="mt-1 flex gap-1">
+            <button
+              className="flex-1 rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 hover:bg-sky-100"
+              onClick={() => useCalcSheet.getState().show(`link-${l.id}`)}
+            >
+              Show the calculation step by step
+            </button>
+            <button
+              className="rounded border border-slate-300 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50"
+              title={`Turn it round: ${dependent?.name ?? "?"} → ${provider?.name ?? "?"} (drawn the wrong way, e.g. from a NAND into its controller)`}
+              onClick={() => edit((p) => reverseLink(p, l.id))}
+            >
+              ⇄ Reverse
+            </button>
+          </div>
         </>
       )}
     </div>

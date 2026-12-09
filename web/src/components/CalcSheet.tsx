@@ -59,7 +59,8 @@ function Item({ it }: { it: SheetItem }) {
                       <td
                         key={j}
                         className={clsx(
-                          "px-2 py-0.5 whitespace-nowrap",
+                          "px-2 py-0.5",
+                          it.wrap ? "align-top" : "whitespace-nowrap",
                           typeof v === "number" && "text-right tabular-nums",
                         )}
                       >
