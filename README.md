@@ -466,6 +466,10 @@ during ground contacts).
     else what the function at either end is called (*10G Ethernet MAC* → Ethernet 10G, *HK SPI master* → SPI);
     else what the other links into the same block use; else what the rest of a relay's chain uses (a PHY
     between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory, SPI into an ADC or sensor.
+  - A link **over capacity** says how many lanes it would need, and - when what it joins points to another
+    interface (an Ethernet MAC at one end, an Ethernet chain around it) - offers it with **Use**.
+  - **Findings** at the top of the Data tab: errors, warnings and notes in one line that opens into the list;
+    a finding selects its block. The calculation sheet lists them worst first.
   - **⇄ Reverse** on a link turns it round, with the functions on its ends - for one drawn from a NAND into its
     controller instead of the other way.
   - **A function's Out**: *copy to each* (every route / link out gets all of it), *split evenly* (two NAND
