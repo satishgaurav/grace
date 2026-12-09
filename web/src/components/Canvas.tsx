@@ -36,6 +36,7 @@ import {
   addRoute,
   fnNodeId,
   isControlLine,
+  lanesFor,
   parseFnNode,
   suggestStandard,
   removeRoute,
@@ -1000,7 +1001,16 @@ export function Canvas({
         const id = linksOf(next).at(-1)!.id;
         const name = suggestStandard(p, a, b);
         const { note: _note, ...typical } = schema?.data.link_standards[name] ?? {};
-        const std = { ...SPACEWIRE, ...typical, standard: name };
+        const std: Record<string, unknown> = { ...SPACEWIRE, ...typical, standard: name };
+        // enough lanes for what the provider sends now (a sensor's or an ADC's output), with margin
+        const lanes = lanesFor(
+          name,
+          Number(std.lane_rate),
+          Number(std.efficiency),
+          a.fn ? 0 : (dataResult?.blocks.find((x) => x.block_id === a.block)?.rate_out ?? 0),
+          dataResult?.max_util || 0.8,
+        );
+        if (lanes) std.lanes = lanes;
         return updateLink(next, id, {
           ...std,
           ...(again ? { standby: true } : {}),

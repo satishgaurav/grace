@@ -39,6 +39,7 @@ import {
   namedStandard,
   suggestStandard,
   reverseLink,
+  lanesFor,
 } from "./project";
 import { useStore, useView } from "./store";
 import type { Block, Kind, Project, Schema, SignalLink } from "./types";
@@ -973,5 +974,25 @@ describe("a new data link's interface and turning a link round", () => {
     const l = linksOf(reverseLink(q, "r"))[0];
     expect(l).toMatchObject({ provider: "F", dependent: "NAND", src_fn: "nc", read_back: true });
     expect(l.dst_fn).toBeUndefined();
+  });
+});
+
+describe("a new link from something that makes data", () => {
+  it("uses its usual interface and enough lanes", () => {
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("ADC", "load", [{ name: "P" }], {
+          data_role: "producer",
+          data_channels: [{ type: "samples", adc_ch: 2, sps: 125e6, bits: 14 }],
+        }),
+        block("F", "load", [{ name: "P" }], { data_role: "processor" }),
+      ],
+    };
+    expect(suggestStandard(p, { block: "ADC" }, { block: "F" })).toBe("LVDS (raw)");
+    // 3.5 Gbit/s over 1 Gbit/s LVDS lanes, 80 % busy at most: 5 lanes
+    expect(lanesFor("LVDS (raw)", 1e9, 1, 3.5e9)).toBe(5);
+    expect(lanesFor("SpaceWire", 200e6, 0.75, 1e9)).toBeNull(); // no lanes to add
+    expect(lanesFor("LVDS (raw)", 1e9, 1, 0.5e9)).toBeNull(); // one is enough
   });
 });

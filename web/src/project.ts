@@ -718,11 +718,49 @@ export function suggestStandard(
   }
   if (role(src) === "config" || role(dst) === "config") return "Quad SPI";
   if (role(dst) === "producer") return "SPI";
+  // out of something that makes data: what its channels usually come over
+  if (role(src) === "producer") {
+    const kinds = ((src!.params.data_channels as { type?: string }[] | undefined) ?? []).map(
+      (c) => c.type ?? "image",
+    );
+    if (kinds.includes("samples")) return "LVDS (raw)";
+    if (kinds.includes("frame")) return "Camera Link";
+    if (kinds.includes("image")) return "SERDES 8b/10b";
+  }
   for (const x of [src, dst]) {
     const std = x && namedStandard(`${x.name} ${text(x.params.mpn)}`);
     if (std) return std;
   }
   return "SpaceWire";
+}
+
+// standards whose capacity grows with lanes (a new link gets enough of them for what flows on it)
+const LANED = new Set([
+  "LVDS (raw)",
+  "SERDES 8b/10b",
+  "SERDES 64b/66b",
+  "JESD204B",
+  "JESD204C",
+  "WizardLink / TLK2711",
+  "MIPI CSI-2 (D-PHY)",
+  "SpaceFibre",
+  "CoaXPress",
+  "PCIe Gen3",
+  "Parallel bus",
+]);
+
+/** Lanes a new link needs to carry ``rate`` bit/s with ``margin`` to spare (null: the standard has no lanes to
+ * add, or one is enough). */
+export function lanesFor(
+  standard: string,
+  laneRate: number,
+  efficiency: number,
+  rate: number,
+  margin = 0.8,
+): number | null {
+  if (!LANED.has(standard) || !(laneRate > 0) || !(efficiency > 0) || !(rate > 0)) return null;
+  const n = Math.ceil(rate / (laneRate * efficiency * margin) - 1e-9);
+  return n > 1 ? n : null;
 }
 
 /** A data link the other way round: its ends and the functions on them swap (two-way stays only into a memory

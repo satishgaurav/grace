@@ -465,7 +465,9 @@ during ground contacts).
   - **A new link's interface** is the one it most likely uses: the memory / NAND bus to a memory or storage;
     else what the function at either end is called (*10G Ethernet MAC* → Ethernet 10G, *HK SPI master* → SPI);
     else what the other links into the same block use; else what the rest of a relay's chain uses (a PHY
-    between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory, SPI into an ADC or sensor.
+    between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory, SPI into an ADC or sensor;
+    out of a producer, what its channels usually come over (samples: LVDS, a frame camera: Camera Link, a line
+    sensor: 8b/10b SERDES) - with enough lanes for what it sends now, inside the margin.
   - A link **over capacity** says how many lanes it would need, and - when what it joins points to another
     interface (an Ethernet MAC at one end, an Ethernet chain around it) - offers it with **Use**.
   - **Findings** at the top of the Data tab: errors, warnings and notes in one line that opens into the list;
