@@ -45,11 +45,12 @@ def test_cis125_example():
     assert sensor.rate_out / 8e6 == pytest.approx(1937.105 * 416 / 411, abs=1e-3)
     assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428 * 416 / 411, abs=1e-4)
     # after the FPGA drops the dummies: the workbook's figures (C157/D157: PAN 1408.8, MS 528.3 MB/s)
-    drop, comp = fpga.stages
+    drop, ramc, comp, nandc = fpga.stages
     assert drop["rate_out"] / 8e6 == pytest.approx(1937.105, abs=1e-3) and drop["cores"] == 0
     # 1.5:1 compression into the NAND (E59); the OBC is outside the budget, so nothing else joins in
     assert fpga.rate_out / 8e6 == pytest.approx(1291.403, abs=1e-3)
-    assert comp["cores"] == 4 and fpga.comp_cores == 4  # FPGA_RAM D56
+    assert comp["cores"] == 4 and comp["needed"] == 4  # FPGA_RAM D56
+    assert nandc["fitted"] == 6 and nandc["util"] == pytest.approx(1291.403 / (6 * 258), abs=1e-4)
     assert [(c["what"], c["count"]) for c in fpga.controllers if "controller" in c["what"]] == [
         ("DDR4 controller", 1), ("NAND controller", 6)]  # NAND: 2 interfaces x 3 devices
     # PAN delay buffer 54.18 Mbit (FPGA_RAM D25), output buffers 1.505 / 1.129 Mbit
@@ -75,7 +76,9 @@ def test_cis125_example():
     assert nand.day_out == pytest.approx(1.8e9 * 0.95 / 8 * 16 * 12 * 60)
     assert nand.days_to_full is None  # played back faster than written
     assert d.day_downlinked == pytest.approx(nand.day_in)  # all of it goes down, no more
-    assert [h["name"] for h in d.paths[-1]] == ["CIS125", "FPGA", "NAND", "Ka-band TX"]
+    names = [[h["name"] for h in path] for path in d.paths]
+    assert names == [["CIS125", "FPGA · Drop dummy pixels", "FPGA · RAM controller", "DDR4",
+                      "FPGA · Lossless compression", "FPGA · NAND controller", "NAND", "Ka-band TX"]]
     assert "OBC" not in r  # drawn, but outside the budget
     assert nand.mission_writes == pytest.approx(nand.mission_bytes / (3 * 189 * GBYTE))
     msgs = " ".join(i.message for i in d.issues)
@@ -381,3 +384,51 @@ def test_downlink_from_modulation_and_passes():
     tx.params.update({"dl_contacts": "passes", "dl_passes": 6, "dl_pass_min": 10})
     st = rows(compute(p))["M"]
     assert st.day_out == pytest.approx(100e6 / 8 * 6 * 600)
+
+
+def _fpga_flow(routes=None, extra_links=()):
+    """sensor -> FPGA[ram ctrl, preproc, compress, nand ctrl] with a DDR round trip and two NANDs."""
+    p = _project(
+        ("S", {"data_role": "producer", "data_channels": [{"name": "D", "type": "fixed", "rate": 8000e6}]}),
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "ram", "name": "RAM controller", "kind": "pass"},
+            {"id": "pre", "name": "Preprocessing", "kind": "discard", "pct": 0.25},
+            {"id": "cmp", "name": "Compression", "kind": "reduce", "ratio": 2},
+            {"id": "nc", "name": "NAND controller", "kind": "pass", "core_rate": 200e6, "count": 4}],
+            "data_routes": routes if routes is not None else [
+                {"from": "pre", "to": "cmp"}, {"from": "cmp", "to": "nc"}]}),
+        ("DDR", {"data_role": "memory", "mem_mts": 3200, "mem_width": 64, "mem_burst": 8, "mem_eff": 1.0}),
+        ("N1", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_size": GBYTE}),
+        ("N2", {"data_role": "storage", "sto_type": "SSD", "sto_write": 1e9, "sto_size": GBYTE}),
+        links=[("S", "F", {"dst_fn": "ram"}),
+               ("F", "DDR", {"standard": "Memory / NAND bus", "src_fn": "ram"}),
+               ("DDR", "F", {"standard": "Memory / NAND bus", "dst_fn": "pre"}),
+               ("F", "N1", {"standard": "Memory / NAND bus", "src_fn": "nc", "share": 0.5}),
+               ("F", "N2", {"standard": "Memory / NAND bus", "src_fn": "nc", "share": 0.5}),
+               *extra_links])
+    return p
+
+
+def test_flow_through_fpga_functions_with_a_ram_round_trip_and_split_storage():
+    d = compute(_fpga_flow())
+    r = rows(d)
+    assert not [i for i in d.issues if "loop" in i.message]  # FPGA -> DDR -> FPGA is not a loop: different functions
+    ddr = r["DDR"]
+    assert ddr.rate_in == pytest.approx(8000e6) and ddr.mem_read == pytest.approx(8000e6)
+    assert ddr.mem_demand == pytest.approx(16000e6 / 8)  # written once, read once
+    st = {x["id"]: x for x in r["F"].stages}
+    assert st["pre"]["rate_out"] == pytest.approx(6000e6) and st["cmp"]["rate_out"] == pytest.approx(3000e6)
+    assert r["N1"].rate_in == pytest.approx(1500e6) and r["N2"].rate_in == pytest.approx(1500e6)
+    assert st["nc"]["util"] == pytest.approx(375e6 / 800e6)  # 4 controllers x 200 MB/s for 375 MB/s
+    names = [[h["name"] for h in path] for path in d.paths]
+    assert ["S", "F · RAM controller", "DDR", "F · Preprocessing", "F · Compression", "F · NAND controller",
+            "N1"] in names
+    assert r["F"].routes[0] == {"from": "pre", "to": "cmp", "share": 1.0, "rate": pytest.approx(6000e6)}
+
+
+def test_parallel_paths_inside_the_fpga():
+    # preprocessing feeds both compression (to the NANDs) and, raw, a second NAND controller path
+    p = _fpga_flow(routes=[{"from": "pre", "to": "cmp"}, {"from": "cmp", "to": "nc"},
+                           {"from": "pre", "to": "nc", "share": 0.1}])
+    st = {x["id"]: x for x in rows(compute(p))["F"].stages}
+    assert st["nc"]["rate_in"] == pytest.approx(3000e6 + 600e6)

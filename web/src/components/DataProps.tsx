@@ -2,7 +2,19 @@ import clsx from "clsx";
 import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { bitRate, bits, byteRate, bytes, duration, num, pct, text } from "../format";
-import { linksOf, setStages, updateBlock, updateLink } from "../project";
+import {
+  addRoute,
+  linksOf,
+  removeRoute,
+  removeStage,
+  routesOf,
+  setRouteShare,
+  setStages,
+  stagesOf,
+  updateBlock,
+  updateLink,
+  updateStage,
+} from "../project";
 import { useAnalysis } from "../hooks";
 import { useCalcSheet, useStore } from "../store";
 import type { Block, DataSchema, FieldSpec, Params, SignalLink } from "../types";
@@ -29,24 +41,6 @@ function shown(specs: FieldSpec[], v: Params): FieldSpec[] {
   return specs.filter((f) => !hide.has(f.key));
 }
 
-/** A processor's pipeline stages (as datarate.stages: older files have compression / overhead fields). */
-function stagesOf(p: Params): Item[] {
-  if (Array.isArray(p.data_stages)) return p.data_stages as Item[];
-  const out: Item[] = [];
-  const comp = Number(p.compression ?? 1);
-  if (comp > 1 || Number(p.comp_rate ?? 0) > 0)
-    out.push({
-      name: "Compression",
-      kind: "reduce",
-      ratio: Math.max(comp, 1),
-      core_rate: Number(p.comp_rate ?? 0),
-      core_ram: Number(p.comp_ram ?? 0),
-    });
-  if (Number(p.proc_overhead ?? 0) > 0)
-    out.push({ name: "Packetisation", kind: "add", pct: Number(p.proc_overhead) });
-  return out;
-}
-
 /** The fields each channel type uses (the rest stay hidden). */
 const CHANNEL_KEYS: Record<string, string[]> = {
   image: ["pixels", "rows", "bits", "line_div"],
@@ -59,8 +53,14 @@ const CHANNEL_ONLY = new Set(Object.values(CHANNEL_KEYS).flat());
 function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
   if (specs.some((f) => f.key === "ratio")) {
     // a pipeline stage: a share dropped / added, or a ratio
-    const reduce = text(it.kind, "reduce") === "reduce";
-    return specs.filter((f) => (f.key === "ratio" ? reduce : f.key === "pct" ? !reduce : true));
+    const kind = text(it.kind, "reduce");
+    return specs.filter((f) =>
+      f.key === "ratio"
+        ? kind === "reduce"
+        : f.key === "pct"
+          ? kind === "discard" || kind === "add"
+          : true,
+    );
   }
   if (specs.some((f) => f.key === "pixels")) {
     const keys = CHANNEL_KEYS[text(it.type, "image")] ?? CHANNEL_KEYS.image;
@@ -376,7 +376,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
       )}
       {role === "processor" && (
         <ItemList
-          title="Pipeline stages (in order)"
+          title="Functions inside (in the Data view: draw routes between them, square to square)"
           specs={schema.stage_fields}
           items={stagesOf(v)}
           // links taking the data after a stage follow it when stages move or go
@@ -422,6 +422,9 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
 export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: SignalLink }) {
   const edit = useStore((s) => s.edit);
   const provider = useStore((s) => s.project.blocks.find((x) => x.id === l.provider));
+  const dependent = useStore((s) => s.project.blocks.find((x) => x.id === l.dependent));
+  const fnsOf = (b: Block | undefined) =>
+    b?.params.data_role === "processor" ? stagesOf(b.params) : [];
   // what it can carry: the provider's input, its output, or the data after any of its stages
   const pipeline = provider?.params.data_role === "processor" ? stagesOf(provider.params) : [];
   const carries = (f: FieldSpec): FieldSpec =>
@@ -479,6 +482,8 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                   );
                 // Ethernet works its efficiency out from the protocol and MTU
                 if (std.startsWith("Ethernet")) return f.key !== "efficiency";
+                // leaving from a named function, it carries that function's output
+                if (f.key === "payload" && l.src_fn) return false;
                 return !f.key.startsWith("eth_");
               })
               .map(carries)}
@@ -487,6 +492,36 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               set(k === "standard" ? { standard: String(val), ...std(String(val)) } : { [k]: val })
             }
           />
+          {(
+            [
+              ["src_fn", "From function", provider, "its output (last function)"],
+              ["dst_fn", "To function", dependent, "its input (first function)"],
+            ] as const
+          ).map(([key, label, blk, none]) =>
+            fnsOf(blk).length ? (
+              <label
+                key={key}
+                className="mt-1 grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] items-center gap-x-2"
+                title={`Which function inside ${blk!.name} the data ${key === "src_fn" ? "leaves from" : "goes to"}`}
+              >
+                <span className="truncate text-slate-600">
+                  {label} ({blk!.name})
+                </span>
+                <select
+                  className="rounded border border-slate-300 bg-white px-1 py-0.5 text-xs"
+                  value={l[key] ?? ""}
+                  onChange={(e) => set({ [key]: e.target.value || undefined })}
+                >
+                  <option value="">{none}</option>
+                  {fnsOf(blk).map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {text(x.name, x.id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null,
+          )}
           {note && <p className="mt-1 text-[11px] text-slate-500">{note}</p>}
           {r && (
             <div
@@ -516,5 +551,157 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
         </>
       )}
     </div>
+  );
+}
+
+/** A function inside a processor, selected on the Data view: what it does, its routes and links, its load. */
+export function FunctionProps({
+  schema,
+  block: b,
+  fn,
+}: {
+  schema: DataSchema;
+  block: Block;
+  fn: string;
+}) {
+  const edit = useStore((s) => s.edit);
+  const select = useStore((s) => s.select);
+  const project = useStore((s) => s.project);
+  const row = useAnalysis()
+    .data?.data?.blocks.find((x) => x.block_id === b.id)
+    ?.stages.find((x) => x.id === fn);
+  const stages = stagesOf(b.params);
+  const st = stages.find((x) => x.id === fn);
+  if (!st) return null;
+  const name = (id: string) => text(stages.find((x) => x.id === id)?.name, id);
+  const { routes } = routesOf(b.params);
+  const out = routes.filter((r) => r.from === fn);
+  const into = routes.filter((r) => r.to === fn);
+  const blockName = (id: string) => project.blocks.find((x) => x.id === id)?.name ?? id;
+  const links = linksOf(project).filter(
+    (l) => (l.provider === b.id && l.src_fn === fn) || (l.dependent === b.id && l.dst_fn === fn),
+  );
+  const others = stages.filter((x) => x.id !== fn && !out.some((r) => r.to === x.id));
+  return (
+    <Section title={`Function in ${b.name}`}>
+      <FieldRows
+        specs={itemFields(schema.stage_fields, st)}
+        values={st}
+        onChange={(k, v) => edit((p) => updateStage(p, b.id, fn, { [k]: v }))}
+      />
+      {row && (
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 rounded border border-violet-200 bg-violet-50 px-1.5 py-1 text-[11px]">
+          <Line k="In → out" v={`${byteRate(row.rate_in / 8)} → ${byteRate(row.rate_out / 8)}`} />
+          {row.core_rate > 0 && (
+            <Line
+              k="Instances"
+              v={`${row.fitted ? `${row.fitted} fitted, ` : ""}${row.needed} needed`}
+              bad={row.fitted > 0 && row.needed > row.fitted}
+            />
+          )}
+          {row.util !== null && <Line k="Busy" v={pct(row.util)} bad={row.util > 1} />}
+        </div>
+      )}
+      <div className="mt-2 text-[11px] font-medium text-slate-600">Data goes on to</div>
+      <ul className="text-[11px]">
+        {out.map((r) => (
+          <li key={r.to} className="flex items-center gap-1">
+            <span className="truncate">→ {name(r.to)}</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              className="ml-auto w-14 rounded border border-slate-300 px-1 text-right"
+              title="Share of this function's output sent along this route"
+              value={Number(((r.share ?? 1) * 100).toPrecision(6))}
+              onChange={(e) =>
+                edit((p) =>
+                  setRouteShare(
+                    p,
+                    b.id,
+                    fn,
+                    r.to,
+                    Math.min(Math.max(Number(e.target.value) || 0, 0), 100) / 100,
+                  ),
+                )
+              }
+            />
+            %
+            <button
+              className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+              title="Remove this route"
+              aria-label={`Remove the route to ${name(r.to)}`}
+              onClick={() => edit((p) => removeRoute(p, b.id, fn, r.to))}
+            >
+              <Trash2 size={12} />
+            </button>
+          </li>
+        ))}
+        {links
+          .filter((l) => l.provider === b.id)
+          .map((l) => (
+            <li key={l.id} className="text-sky-800">
+              → {blockName(l.dependent)} <span className="text-slate-500">({l.standard})</span>
+            </li>
+          ))}
+        {!out.length && !links.some((l) => l.provider === b.id) && (
+          <li className="text-slate-400">
+            – (nothing: draw a route or link from its right square)
+          </li>
+        )}
+      </ul>
+      {others.length > 0 && (
+        <select
+          className="mt-1 w-full rounded border border-slate-300 px-1 py-0.5 text-[11px]"
+          value=""
+          aria-label="Route this function's data on to"
+          onChange={(e) => e.target.value && edit((p) => addRoute(p, b.id, fn, e.target.value))}
+        >
+          <option value="">+ Route on to…</option>
+          {others.map((x) => (
+            <option key={x.id} value={x.id}>
+              {text(x.name, x.id)}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="mt-2 text-[11px] font-medium text-slate-600">Data comes from</div>
+      <ul className="text-[11px]">
+        {into.map((r) => (
+          <li key={r.from}>← {name(r.from)}</li>
+        ))}
+        {links
+          .filter((l) => l.dependent === b.id)
+          .map((l) => (
+            <li key={l.id} className="text-sky-800">
+              ← {blockName(l.provider)} <span className="text-slate-500">({l.standard})</span>
+            </li>
+          ))}
+        {!into.length && !links.some((l) => l.dependent === b.id) && (
+          <li className="text-slate-400">
+            {stages[0]?.id === fn || !routes.some((r) => r.to === fn)
+              ? "data arriving at the processor without a function named"
+              : "–"}
+          </li>
+        )}
+      </ul>
+      <div className="mt-2 flex gap-1">
+        <button
+          className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50"
+          onClick={() => select([b.id])}
+        >
+          Select {b.name}
+        </button>
+        <button
+          className="rounded border border-slate-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"
+          onClick={() => {
+            edit((p) => removeStage(p, b.id, fn));
+            select([b.id]);
+          }}
+        >
+          Remove function
+        </button>
+      </div>
+    </Section>
   );
 }

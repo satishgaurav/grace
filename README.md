@@ -396,6 +396,19 @@ during ground contacts).
   the value (the project keeps the value in base units, and remembers the unit chosen). Rates are decimal
   (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary (1 Mbit = 1024² bit, 1 GB = 1024³ B), as
   FPGA, DRAM and NAND datasheets quote them.
+* **Functions inside a processor** (Data view): an FPGA's functions - a RAM or NAND controller, an interface
+  (*pass*), preprocessing that drops dummy / filler data (*discard*), compression or binning (*reduce*),
+  packetisation (*add*) - each with its throughput per instance and the instances fitted (load checked against
+  them). On the Data view the processor is a box holding them: draw a route from one function's right square to
+  another's left square, or a link between a function and a block outside (a sensor into a function, a function
+  into a NAND, a RAM written by one function and read back into another). Several routes or links out of one
+  function copy its data, or split it with a share each (50 % to NAND1, 50 % to NAND2); parallel paths join where
+  routes meet. Without routes, the functions run in a chain in list order (older projects keep working). A
+  memory read back along a link counts its bandwidth as writes + reads. The Data view lays the data path out left
+  to right (producers, processors, memory / storage, downlinks) apart from the power diagram; dragging a block
+  there keeps its place for that view only, and the layout button puts them all back. Blocks off the data path
+  are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
+  way; every link has its own connection point, and lines leaving one side turn at different points.
 * **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (the OBC at the end
   of its Ethernet link, in a payload-only study) but leave it and its data out of the numbers; its links are
   drawn grey and dashed, and their pins still count at the FPGA.

@@ -25,8 +25,16 @@ const OPPOSITE: Record<Side, Side> = { top: "bottom", bottom: "top", left: "righ
 export const sourceHandle = (l: SignalLink) => `ls-${l.id}`;
 export const targetHandle = (l: SignalLink) => `lt-${l.id}`;
 
+/** Which side a link end must use, if the caller knows better than "the side facing the other end" (e.g. a
+ * function inside a processor talking to a block outside it), else null. */
+export type SideHint = (end: string, other: string, type: "source" | "target") => Side | null;
+
 /** Block id -> its link connection points. Links between blocks that have no rect are skipped. */
-export function linkPorts(links: SignalLink[], rects: Map<string, Rect>): Map<string, LinkPort[]> {
+export function linkPorts(
+  links: SignalLink[],
+  rects: Map<string, Rect>,
+  hint: SideHint = () => null,
+): Map<string, LinkPort[]> {
   const center = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
   // per block and side: the ports there, with the coordinate of the far end along that side
   const groups = new Map<string, { port: LinkPort; along: number }[]>();
@@ -44,10 +52,14 @@ export function linkPorts(links: SignalLink[], rects: Map<string, Rect>): Map<st
     const dx = cb.x - ca.x;
     const dy = cb.y - ca.y;
     // mostly sideways: leave from the right / left; mostly up or down: from the bottom / top
-    const side: Side =
+    const facing: Side =
       Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "bottom" : "top";
+    const hs = hint(l.provider, l.dependent, "source");
+    const ht = hint(l.dependent, l.provider, "target");
+    const side = hs ?? (ht ? OPPOSITE[ht] : facing);
+    const tside = ht ?? (hs ? OPPOSITE[hs] : OPPOSITE[facing]);
     add(l.provider, { id: sourceHandle(l), type: "source", side, at: 0.5 }, cb);
-    add(l.dependent, { id: targetHandle(l), type: "target", side: OPPOSITE[side], at: 0.5 }, ca);
+    add(l.dependent, { id: targetHandle(l), type: "target", side: tside, at: 0.5 }, ca);
   }
   const out = new Map<string, LinkPort[]>();
   for (const [key, list] of groups) {

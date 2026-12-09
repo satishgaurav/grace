@@ -75,12 +75,18 @@ def build_data_example() -> Project:
     sensor.state_overrides["IMAGING"] = "on"
     fpga.params.update({
         "mpn": "XQKU15P", **fpga_defaults("XQKU15P"),
+        # the functions inside: pixels arrive, lose their dummies, go to the DDR4 through the RAM controller and
+        # come back to be compressed, then the NAND controllers (one per NAND interface) write them away
         "data_stages": [
             # Readout_Calcs: each 416-pixel segment starts with 5 dummy pixels, not stored
-            {"name": "Drop dummy pixels", "kind": "discard", "pct": 5 / 416},
+            {"id": "drop", "name": "Drop dummy pixels", "kind": "discard", "pct": 5 / 416},
+            {"id": "ramc", "name": "RAM controller", "kind": "pass"},
             # the compressor IP: 600 MB/s and 8 x 36 kbit BRAM per core (FPGA_RAM sheet)
-            {"name": "Lossless compression", "kind": "reduce", "ratio": 1.5, "core_rate": 600e6,
-             "core_ram": 288 * KBIT}],
+            {"id": "comp", "name": "Lossless compression", "kind": "reduce", "ratio": 1.5, "core_rate": 600e6,
+             "core_ram": 288 * KBIT},
+            # NAND sheet: one controller per interface, 258 MB/s each at the typical program time
+            {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6}],
+        "data_routes": [{"from": "drop", "to": "ramc"}, {"from": "comp", "to": "nandc"}],
         # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
         "io_other": 1 + 14 + 6 + 6 + 11,
         "data_buffers": [
@@ -126,9 +132,10 @@ def build_data_example() -> Project:
         link = p.add_signal_link(a.id, b.id, label)
         link.update({"data": True, **link_defaults(standard), **kw})
 
-    data_link(sensor, fpga, "pixels", "SERDES 8b/10b", lanes=20)
-    data_link(fpga, ddr, "frame store", BLOCK_CHECKED, payload="stage:1")  # pixels without the dummies
-    data_link(fpga, nand, "compressed", BLOCK_CHECKED)
+    data_link(sensor, fpga, "pixels", "SERDES 8b/10b", lanes=20, dst_fn="drop")
+    data_link(fpga, ddr, "write", BLOCK_CHECKED, src_fn="ramc")
+    data_link(ddr, fpga, "read back", BLOCK_CHECKED, dst_fn="comp")
+    data_link(fpga, nand, "compressed", BLOCK_CHECKED, src_fn="nandc")
     data_link(nand, tx, "playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6)
     data_link(mcu, fpga, "TC/HK", "Ethernet 100M")
     return p
@@ -180,9 +187,16 @@ def build_smallsat_data_example() -> Project:
         b.state_overrides["IMAGING"] = "on"
     fpga.params.update({
         "mpn": "XQZU9EG", **fpga_defaults("XQZU9EG"), "proc_clock": 200e6, "proc_width": 64, "io_other": 24,
+        # two paths in parallel: camera frames through the LPDDR4 frame buffer and compression; SDR samples
+        # decimated on the fly; both packetised and written by the eMMC hosts
         "data_stages": [
-            {"name": "Compression", "kind": "reduce", "ratio": 2.0, "core_rate": 100e6, "core_ram": 288 * KBIT},
-            {"name": "CCSDS packets", "kind": "add", "pct": 0.05}],
+            {"id": "grab", "name": "Frame grabber", "kind": "pass"},
+            {"id": "comp", "name": "Compression", "kind": "reduce", "ratio": 2.0, "core_rate": 100e6,
+             "core_ram": 288 * KBIT},
+            {"id": "ddc", "name": "Decimation (DDC)", "kind": "reduce", "ratio": 4.0},
+            {"id": "pkt", "name": "CCSDS packets", "kind": "add", "pct": 0.05},
+            {"id": "host", "name": "eMMC host", "kind": "pass", "count": 2, "core_rate": 150e6}],
+        "data_routes": [{"from": "comp", "to": "pkt"}, {"from": "ddc", "to": "pkt"}, {"from": "pkt", "to": "host"}],
         "data_buffers": [
             {"name": "Frame buffer", "size": 2, "unit": "frames", "channel": "Frames", "copies": 1,
              "place": "external"},
@@ -219,10 +233,11 @@ def build_smallsat_data_example() -> Project:
         link = p.add_signal_link(a.id, b.id, label)
         link.update({"data": True, **link_defaults(standard), **kw})
 
-    data_link(cam, fpga, "frames", "Camera Link")
-    data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6)
-    data_link(obc, fpga, "TC/HK", "Ethernet 100M")
-    data_link(fpga, ddr, "frame buffer", BLOCK_CHECKED, payload="raw")
-    data_link(fpga, emmc, "packets", BLOCK_CHECKED)
+    data_link(cam, fpga, "frames", "Camera Link", dst_fn="grab")
+    data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6, dst_fn="ddc")
+    data_link(obc, fpga, "TC/HK", "Ethernet 100M", dst_fn="pkt")
+    data_link(fpga, ddr, "frame write", BLOCK_CHECKED, src_fn="grab")
+    data_link(ddr, fpga, "frame read", BLOCK_CHECKED, dst_fn="comp")
+    data_link(fpga, emmc, "packets", BLOCK_CHECKED, src_fn="host")
     data_link(emmc, tx, "playback", "LVDS (raw)", lanes=4, lane_rate=200e6)
     return p

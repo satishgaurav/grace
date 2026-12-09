@@ -29,6 +29,12 @@ import {
   setStages,
   linksOf,
   updateLink,
+  stagesOf,
+  routesOf,
+  addRoute,
+  removeStage,
+  parseFnNode,
+  fnNodeId,
   uniqueName,
 } from "./project";
 import { useStore, useView } from "./store";
@@ -713,7 +719,9 @@ describe("reordering a processor's pipeline stages", () => {
     // drop moved from first to last: [compress, packets, drop]
     const next = setStages(p, "F", [stages[1], stages[2], stages[0]], [2, 0, 1]);
     expect(payloads(next)).toEqual(["stage:3", "stage:1", "processed"]);
-    expect(next.blocks[0].params.data_stages).toEqual([stages[1], stages[2], stages[0]]);
+    const saved = next.blocks[0].params.data_stages as { name: string; id: string }[];
+    expect(saved.map((x) => x.name)).toEqual(["compress", "packets", "drop"]);
+    expect(saved.every((x) => x.id)).toBe(true); // routes and links refer to functions by id
   });
 
   it("moves a link to the stage before when its stage is removed, or to the raw input", () => {
@@ -722,5 +730,64 @@ describe("reordering a processor's pipeline stages", () => {
     expect(payloads(next)).toEqual(["raw", "stage:1", "stage:2"]);
     const next2 = setStages(p, "F", [stages[0], stages[2]], [0, null, 1]); // compress removed
     expect(payloads(next2)).toEqual(["stage:1", "stage:1", "stage:2"]);
+  });
+});
+
+describe("functions inside a processor", () => {
+  const proc = (): Project => ({
+    ...newProject(),
+    blocks: [
+      {
+        id: "F",
+        kind: "load",
+        name: "F",
+        x: 0,
+        y: 0,
+        scale: 1,
+        state_overrides: {},
+        params: {
+          data_role: "processor",
+          data_stages: [{ name: "a" }, { name: "b" }, { name: "c" }],
+        },
+        ports: [],
+      },
+    ],
+  });
+
+  it("reads saved functions with ids and a chain of routes until routes are drawn", () => {
+    const p = proc();
+    expect(stagesOf(p.blocks[0].params).map((x) => x.id)).toEqual(["s1", "s2", "s3"]);
+    expect(routesOf(p.blocks[0].params)).toEqual({
+      explicit: false,
+      routes: [
+        { from: "s1", to: "s2" },
+        { from: "s2", to: "s3" },
+      ],
+    });
+  });
+
+  it("adds a parallel route, keeping the chain it had", () => {
+    const p = addRoute(proc(), "F", "s1", "s3");
+    expect(routesOf(p.blocks[0].params).routes).toEqual([
+      { from: "s1", to: "s2" },
+      { from: "s2", to: "s3" },
+      { from: "s1", to: "s3" },
+    ]);
+  });
+
+  it("removes a function with its routes, and links to it attach to the processor", () => {
+    let p = proc();
+    p = { ...p, blocks: [...p.blocks, { ...p.blocks[0], id: "N", name: "N", params: {} }] };
+    p = addLink(p, "F", "N");
+    p = updateLink(p, linksOf(p)[0].id, { data: true, src_fn: "s2" });
+    p = removeStage(p, "F", "s2");
+    expect(stagesOf(p.blocks[0].params).map((x) => x.name)).toEqual(["a", "c"]);
+    expect(routesOf(p.blocks[0].params).routes).toEqual([]);
+    expect(linksOf(p)[0].src_fn).toBeUndefined();
+  });
+
+  it("names function nodes on the canvas and reads them back", () => {
+    expect(parseFnNode(fnNodeId("F", "s2"))).toEqual({ block: "F", fn: "s2" });
+    expect(parseFnNode("F")).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   updateLink,
   groupOf,
   movePort,
+  parseFnNode,
   pushPartReliability,
   reorderPorts,
   setPorts,
@@ -20,7 +21,7 @@ import { sortRails } from "../untangle";
 import { edgeId, useLinkReview, useStore, useView } from "../store";
 import type { Block, Port, Schema, SignalLink } from "../types";
 import { useAnalysis } from "../hooks";
-import { DataLinkFields, DataSection } from "./DataProps";
+import { DataLinkFields, DataSection, FunctionProps } from "./DataProps";
 import { FieldInput, FieldRows } from "./Field";
 import { RedundancyBox } from "./RedundancyBox";
 import { Section } from "./Section";
@@ -33,6 +34,15 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
   if (!schema)
     return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
   if (selectedEdge?.startsWith("link:")) return <LinkProps schema={schema} />;
+  // a function inside a processor (Data view)
+  const fn = selected.length === 1 ? parseFnNode(selected[0]) : null;
+  const fnBlock = fn && project.blocks.find((x) => x.id === fn.block);
+  if (fn && fnBlock && schema.data)
+    return (
+      <div className="text-xs">
+        <FunctionProps schema={schema.data} block={fnBlock} fn={fn.fn} />
+      </div>
+    );
   if (selectedEdge) return <EdgeProps />;
   if (selected.length > 1)
     return (

@@ -201,21 +201,28 @@ def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[
         _row("Into the pipeline", raw / 8e6, "MB/s", "data in (+ any own channels)"),
     ]
     if b.stages:
-        rows = []
+        rows, status = [], []
         for k, st in enumerate(b.stages, 1):
-            does = {"discard": f"drops {st['pct'] * 100:.4g} %", "reduce": f"÷ {st['ratio']:.4g}",
-                    "add": f"adds {st['pct'] * 100:.4g} %"}.get(st["kind"], "")
+            does = {"pass": "passes on", "discard": f"drops {st['pct'] * 100:.4g} %",
+                    "reduce": f"÷ {st['ratio']:.4g}", "add": f"adds {st['pct'] * 100:.4g} %"}.get(st["kind"], "")
             rows.append([k, st["name"], does, st["rate_in"] / 8e6, st["rate_out"] / 8e6,
                          st["core_rate"] / 1e6 if st["core_rate"] else "–",
-                         st["rate_in"] / 8 / st["core_rate"] if st["core_rate"] else "–", st["cores"] or "–",
+                         st["rate_in"] / 8 / st["core_rate"] if st["core_rate"] else "–", st["needed"] or "–",
+                         st["fitted"] or "–", st["util"] * 100 if st["util"] is not None else "–",
                          st["core_ram"] / dr.KBIT * st["cores"] if st["cores"] and st["core_ram"] else "–"])
+            status.append(_busy(st["util"], margin))
         items += [
-            _head("Pipeline"),
-            _table(["#", "Stage", "Does", "In [MB/s]", "Out [MB/s]", "Per core [MB/s]", "Cores (exact)", "Cores",
-                    "Core RAM [kbit]"], rows),
-            _row("", "out = in x (1 − dropped) / ratio x (1 + added), stage by stage; a link can carry the data "
-                     "after any stage"),
+            _head("Functions inside"),
+            _table(["#", "Function", "Does", "In [MB/s]", "Out [MB/s]", "Per instance [MB/s]", "Needed (exact)",
+                    "Needed", "Fitted", "Busy [%]", "RAM [kbit]"], rows, status),
+            _row("", "out = in x (1 − dropped) / ratio x (1 + added); in = Σ what the links and routes bring"),
         ]
+        if b.routes:
+            names = {st["id"]: st["name"] for st in b.stages}
+            items += [_head("Routes between the functions"),
+                      _table(["From", "To", "Share [%]", "Rate [MB/s]"],
+                             [[names.get(r["from"], r["from"]), names.get(r["to"], r["to"]), r["share"] * 100,
+                               r["rate"] / 8e6] for r in b.routes])]
     items.append(_row("Data out", b.rate_out / 8e6, "MB/s", "after the last stage"))
     if b.controllers:
         items += [_head("Controllers and interfaces inside"),
@@ -330,8 +337,11 @@ def _memory(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
         _head("Bandwidth"),
         _row("Efficiency", eff * 100, "%", note="refresh, bank conflicts, read/write turnaround"),
         _row("Usable", b.mem_usable / 1e6, "MB/s", "peak x efficiency x packing"),
-        _row("Accesses per byte", acc, "", note="2 = written and read back on one bus; QDR: 1 (separate ports)"),
-        _row("Demand", b.mem_demand / 1e6, "MB/s", "data in x accesses"),
+        *([_row("Written", b.rate_in / 8e6, "MB/s"), _row("Read back", b.mem_read / 8e6, "MB/s",
+                                                           "along its outgoing links"),
+           _row("Demand", b.mem_demand / 1e6, "MB/s", "written + read back")] if b.mem_read else
+          [_row("Accesses per byte", acc, "", note="2 = written and read back on one bus; QDR: 1 (separate ports)"),
+           _row("Demand", b.mem_demand / 1e6, "MB/s", "data in x accesses")]),
         _row("Busy", (b.util or 0) * 100, "%", "demand / usable", status=_busy(b.util, margin)),
         _head("Capacity"),
         _row("Capacity", b.mem_size / dr.GBIT, "Gbit"),

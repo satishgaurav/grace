@@ -1,7 +1,7 @@
 import { Panel } from "@xyflow/react";
-import { Activity, Database, Layers, Sheet, Zap } from "lucide-react";
+import { Activity, Database, LayoutGrid, Layers, Sheet, Zap } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCalcSheet, useView, type WireMode } from "../store";
+import { useCalcSheet, useStore, useView, type WireMode } from "../store";
 import { Tip, TipProvider } from "./Tip";
 
 const MODES: { mode: WireMode; icon: ReactNode; label: string; detail: string }[] = [
@@ -61,6 +61,29 @@ export function WireView() {
               </button>
             </Tip>
           ))}
+          {wires === "data" && (
+            <Tip
+              name="Lay out the data path"
+              detail="Put every block back in its automatic place on the Data view, left to right as the data flows (the power diagram doesn't change)"
+            >
+              <button
+                onClick={() =>
+                  useStore.getState().edit((p) => ({
+                    ...p,
+                    blocks: p.blocks.map((b) => {
+                      if (!("data_pos" in b.params)) return b;
+                      const { data_pos: _gone, ...params } = b.params;
+                      return { ...b, params };
+                    }),
+                  }))
+                }
+                className="ml-1 flex items-center gap-1 rounded border-l border-slate-200 px-1.5 py-0.5 text-sky-800 hover:bg-sky-50"
+              >
+                <LayoutGrid size={13} />
+                <span className="sr-only">Lay out the data path</span>
+              </button>
+            </Tip>
+          )}
           {wires === "data" && (
             <Tip name="Calculation sheet" detail="Every data-rate step, workbook style">
               <button

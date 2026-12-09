@@ -325,19 +325,23 @@ PROCESSOR_FIELDS = [
                   "DAC PWMs..."),
 ]
 
-STAGE_KINDS = ("discard", "reduce", "add")
+STAGE_KINDS = ("pass", "discard", "reduce", "add")
 
 STAGE_FIELDS = [
     FieldSpec("name", "Stage", "str", "Compression"),
     FieldSpec("kind", "Does", "choice", "reduce", choices=STAGE_KINDS,
-              tip="discard: drops a share of the data (dummy / filler pixels, overscan, line headers, unused "
-                  "channels). reduce: divides it by a ratio (compression, binning, decimation, products). add: adds "
-                  "a share (packetisation, CCSDS headers, ECC, encryption, time tags)."),
+              tip="pass: hands the data on unchanged (a RAM or NAND controller, an interface, a router). discard: "
+                  "drops a share (dummy / filler pixels, overscan, line headers, unused channels). reduce: divides it "
+                  "by a ratio (compression, binning, decimation, products). add: adds a share (packetisation, CCSDS "
+                  "headers, ECC, encryption, time tags)."),
     FieldSpec("pct", "Share", "float", 0.0, "%", 0.01, 0, 10, 3, tip="discard / add: the share dropped or added."),
     FieldSpec("ratio", "Ratio", "float", 1.0, ":1", 1.0, 1.0, 1e6, 3, tip="reduce: output = input / ratio."),
     FieldSpec("core_rate", "Throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e14, 2,
-              tip="Input one engine/core handles (0 = no limit). Cores needed = stage input / this, rounded up.",
-              units=BYTE_RATE_UNITS),
+              tip="Input one engine / core / controller handles (0 = no limit). Needed = stage input / this, "
+                  "rounded up.", units=BYTE_RATE_UNITS),
+    FieldSpec("count", "Instances fitted", "int", 0, "", 1.0, 0, 1e5, 0,
+              tip="How many of these the design has (e.g. 6 NAND controllers). 0 = as many as needed. With a "
+                  "throughput per core, the load is checked against them."),
     FieldSpec("core_ram", "RAM per core", "float", 0.0, "kbit", KBIT, 0, 1e13, 1,
               tip="Internal RAM each core uses; added to the buffers.", units=BIT_SIZE_UNITS),
 ]
@@ -520,7 +524,9 @@ class DataBlock:
     ram_blocks: int = 0
     ram_ext_need: float = 0.0
     comp_cores: int = 0  # cores over all stages
-    stages: list[dict] = field(default_factory=list)  # [{name, kind, factor, rate_in, rate_out, cores, ...}]
+    stages: list[dict] = field(default_factory=list)  # [{id, name, kind, factor, rate_in, rate_out, cores, ...}]
+    routes: list[dict] = field(default_factory=list)  # processor: internal routes [{from, to, share, rate}]
+    mem_read: float = 0.0  # memory: bit/s read back along its outgoing links
     controllers: list[dict] = field(default_factory=list)  # [{what, to, count, detail}]
     proc_capacity: float = 0.0  # bit/s the datapath handles (0 = not set)
     proc_util: float | None = None
@@ -702,9 +708,17 @@ def _physical_links(project: Project) -> list[dict]:
 
 
 def stages(params: dict) -> list[dict]:
-    """A processor's pipeline: its ``data_stages``, or for older files the compression and overhead fields."""
+    """A processor's functions: its ``data_stages`` (each with an ``id``; "s<n>" when it has none), or for older
+    files the compression and overhead fields."""
     if isinstance(params.get("data_stages"), list):
-        return [dict(x) for x in params["data_stages"] if isinstance(x, dict)]
+        out = [dict(x) for x in params["data_stages"] if isinstance(x, dict)]
+        for k, x in enumerate(out):
+            x["id"] = str(x.get("id") or f"s{k + 1}")
+        return out
+    return [{**x, "id": f"s{k + 1}"} for k, x in enumerate(_legacy_stages(params))]
+
+
+def _legacy_stages(params: dict) -> list[dict]:
     out = []
     comp = _f(params, "compression")
     if comp > 1 or _f(params, "comp_rate") > 0:
@@ -715,8 +729,21 @@ def stages(params: dict) -> list[dict]:
     return out
 
 
+def routes(params: dict) -> list[dict] | None:
+    """A processor's internal routes between its functions ({from, to, share}), or None: then they run in a
+    chain in list order."""
+    r = params.get("data_routes")
+    if not isinstance(r, list):
+        return None
+    ids = {st["id"] for st in stages(params)}
+    return [dict(x) for x in r if isinstance(x, dict) and x.get("from") in ids and x.get("to") in ids
+            and x.get("from") != x.get("to")]
+
+
 def stage_factor(st: dict) -> float:
     kind = st.get("kind", "reduce")
+    if kind == "pass":
+        return 1.0
     if kind == "discard":
         return 1 - min(max(_f(st, "pct"), 0.0), 1.0)
     if kind == "add":
@@ -791,7 +818,7 @@ def contact_seconds_per_day(project: Project, bid: str) -> float:
 def _flow(project: Project, state: str | None):
     """Rates for one system state (see _pass): live data first, then what the downlinks pull from storage with
     the capacity left over."""
-    res, link_rate, looped = _pass(project, state, {})
+    res, link_rate, looped, graph = _pass(project, state, {})
     links = _data_links(project)
     outs: dict[str, list[dict]] = {}
     for l in links:
@@ -818,7 +845,7 @@ def _flow(project: Project, state: str | None):
              for bid, b in project.blocks.items() if b.get("data_role", "none") == "storage"
              and _state_in(project, bid, state) == "on" for l in outs.get(bid, [])}
     if not any(pulls.values()):
-        return res, link_rate, looped
+        return res, link_rate, looped, graph
     return _pass(project, state, pulls)
 
 
@@ -826,79 +853,193 @@ def _share(link: dict) -> float:
     return min(max(_f(link, "share"), 0.0), 1.0)
 
 
-def _pass(project: Project, state: str | None, pulls: dict[str, float]):
-    """Rates for one system state: block id -> {in, raw, out, streams_in, produced, line_rate}, link id -> rate,
-    and the blocks in a data-link loop. ``pulls``: link id -> rate a storage plays back along it (to a downlink)."""
+def node_id(bid: str, fn: str | None = None) -> str:
+    return f"{bid}::{fn}" if fn else bid
+
+
+def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
+    """The data-flow graph: nodes are blocks, and inside a processor with functions its input point ("in") and
+    each function; edges are the data links (ending on a function when the link names one) and the processor's
+    internal routes. Node: {block, fn (None / "in" / stage id), name}. Edge: {src, dst, link | route, share}."""
+    nodes: dict[str, dict] = {}
+    edges: list[dict] = []
+    funcs: dict[str, list[dict]] = {}
+    for bid, b in project.blocks.items():
+        st = stages(b.params) if b.get("data_role", "none") == "processor" else []
+        if not st:
+            nodes[bid] = {"block": bid, "fn": None, "name": b.name}
+            continue
+        funcs[bid] = st
+        nodes[node_id(bid, "in")] = {"block": bid, "fn": "in", "name": f"{b.name} in"}
+        for x in st:
+            nodes[node_id(bid, x["id"])] = {"block": bid, "fn": x["id"], "name": str(x.get("name", "")) or x["id"],
+                                            "stage": x}
     links = _data_links(project)
+    targeted = {(l["dependent"], l.get("dst_fn")) for l in links}
+    for bid, st in funcs.items():
+        ids = [x["id"] for x in st]
+        r = routes(project.blocks[bid].params)
+        if r is None:  # a chain in list order, fed from the input point
+            chain = ["in", *ids]
+            for u, v in zip(chain, chain[1:]):
+                edges.append({"src": node_id(bid, u), "dst": node_id(bid, v), "route": f"{bid}:{u}>{v}", "share": 1.0})
+            continue
+        for x in r:
+            edges.append({"src": node_id(bid, x["from"]), "dst": node_id(bid, x["to"]),
+                          "route": f"{bid}:{x['from']}>{x['to']}", "share": _share(x)})
+        # the input point feeds the functions nothing else feeds (or the first one)
+        fed = {x["to"] for x in r} | {fn for (blk, fn) in targeted if blk == bid}
+        entries = [i for i in ids if i not in fed] or ids[:1]
+        for i in entries:
+            edges.append({"src": node_id(bid, "in"), "dst": node_id(bid, i), "route": f"{bid}:in>{i}", "share": 1.0})
+
+    def src_of(l: dict) -> str:
+        bid = l["provider"]
+        if bid not in funcs:
+            return bid
+        ids = [x["id"] for x in funcs[bid]]
+        if l.get("src_fn") in ids:
+            return node_id(bid, l["src_fn"])
+        pay = _payload(l, project)
+        if pay == "raw":
+            return node_id(bid, "in")
+        if pay.startswith("stage:") and pay.split(":")[1].isdigit():
+            k = int(pay.split(":")[1])
+            return node_id(bid, "in") if k <= 0 else node_id(bid, ids[min(k, len(ids)) - 1])
+        r = routes(project.blocks[bid].params)
+        if r:  # processed: the last function the routes leave (else the last in the list)
+            exits = [i for i in ids if i not in {x["from"] for x in r}]
+            return node_id(bid, exits[-1] if exits else ids[-1])
+        return node_id(bid, ids[-1])
+
+    def dst_of(l: dict) -> str:
+        bid = l["dependent"]
+        if bid not in funcs:
+            return bid
+        return node_id(bid, l["dst_fn"]) if l.get("dst_fn") in {x["id"] for x in funcs[bid]} else node_id(bid, "in")
+
+    for l in links:
+        edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l)})
+    return nodes, edges
+
+
+def _pass(project: Project, state: str | None, pulls: dict[str, float]):
+    """Rates for one system state, over the data-flow graph (see _graph). Returns block id -> {in, raw, out,
+    read, streams_in, produced, line_rate, taps, stages: {fn: {in, out}}}, link id -> rate, the blocks in a loop,
+    and the graph with each edge's rate. ``pulls``: link id -> rate a storage plays back along it."""
+    nodes, edges = _graph(project)
     ins: dict[str, list[dict]] = {}
     outs: dict[str, list[dict]] = {}
-    for l in links:
-        outs.setdefault(l["provider"], []).append(l)
-        ins.setdefault(l["dependent"], []).append(l)
-    # Kahn's order over the data links; blocks in a loop are taken last, with what has arrived by then
-    pending = {bid: len(ins.get(bid, [])) for bid in project.blocks}
-    order = [bid for bid, n in pending.items() if n == 0]
+    for e in edges:
+        outs.setdefault(e["src"], []).append(e)
+        ins.setdefault(e["dst"], []).append(e)
+    # Kahn's order over the graph; nodes in a loop are taken last, with what has arrived by then
+    pending = {n: len(ins.get(n, [])) for n in nodes}
+    order = [n for n, k in pending.items() if k == 0]
     i = 0
     while i < len(order):
-        for l in outs.get(order[i], []):
-            pending[l["dependent"]] -= 1
-            if pending[l["dependent"]] == 0:
-                order.append(l["dependent"])
+        for e in outs.get(order[i], []):
+            pending[e["dst"]] -= 1
+            if pending[e["dst"]] == 0:
+                order.append(e["dst"])
         i += 1
-    looped = [bid for bid in project.blocks if bid not in order]
-    order += looped
+    looped_nodes = [n for n in nodes if n not in order]
+    order += looped_nodes
+    looped = list(dict.fromkeys(nodes[n]["block"] for n in looped_nodes))
 
     rate_in: dict[str, float] = {}
     streams_in: dict[str, list[Stream]] = {}
     link_rate: dict[str, float] = {}
-    res: dict[str, dict] = {}
-    for bid in order:
+    node_out: dict[str, float] = {}
+    res: dict[str, dict] = {bid: {"in": 0.0, "raw": 0.0, "out": 0.0, "read": 0.0, "streams_in": [], "produced": [],
+                                  "line_rate": None, "taps": [0.0], "stages": {}} for bid in project.blocks}
+    for n in order:
+        node = nodes[n]
+        bid = node["block"]
         b = project.blocks[bid]
         on = _state_in(project, bid, state) == "on" and in_budget(project, bid)
         role = b.get("data_role", "none")
-        rin = rate_in.get(bid, 0.0) if on else 0.0
-        s_in = streams_in.get(bid, [])
-        produced, s_out = [], list(s_in)
-        lr = None
-        own = 0.0
-        if role == "producer":
-            lr = line_rate_of(b.params)
-            for ch in b.get("data_channels", None) or []:
-                c = channel(ch, lr)
-                if c["stream"] is not None:
-                    s_out.append(c["stream"])
-                r = c["rate"] if on else 0.0
-                produced.append({"name": c["name"], "rate": r,
-                                 "line_rate": c["line_rate"] if c["type"] == "image" else None})
-                own += r
-        raw = rin + own
-        taps = [raw]
-        if role == "processor":
-            for st in stages(b.params):
-                taps.append(taps[-1] * stage_factor(st))
-            out = taps[-1]
-        elif role == "storage":
-            out = raw = sum(pulls.get(l["id"], 0.0) for l in outs.get(bid, []))  # played back to downlinks
-        elif role in ("memory", "downlink"):
-            out = 0.0
-            raw = 0.0
+        rin = rate_in.get(n, 0.0) if on else 0.0
+        s_in = streams_in.get(n, [])
+        s_out = list(s_in)
+        r = res[bid]
+        if node["fn"] == "in":  # a processor's input point: everything arriving from outside
+            r["in"] += rin
+            r["streams_in"] = r["streams_in"] + s_in
+            out = rin
+        elif node["fn"]:  # a function inside a processor
+            out = rin * stage_factor(node["stage"])
+            r["stages"][node["fn"]] = {"in": rin, "out": out}
+            r["streams_in"] = r["streams_in"] + [x for x in s_in if x not in r["streams_in"]]
         else:
-            out = raw
-        res[bid] = {"in": rin, "raw": raw if on else 0.0, "out": out if on else 0.0, "streams_in": s_in,
-                    "produced": produced, "line_rate": lr if any(c["line_rate"] for c in produced) else None,
-                    "taps": [t if on else 0.0 for t in taps]}
-        for l in outs.get(bid, []):
-            pay = _payload(l, project)
-            if pay.startswith("stage:"):
-                k = int(pay.split(":")[1]) if pay.split(":")[1].isdigit() else len(taps) - 1
-                base = res[bid]["taps"][min(max(k, 0), len(taps) - 1)]
+            produced, own, lr = [], 0.0, None
+            if role == "producer":
+                lr = line_rate_of(b.params)
+                for ch in b.get("data_channels", None) or []:
+                    c = channel(ch, lr)
+                    if c["stream"] is not None:
+                        s_out.append(c["stream"])
+                    rr = c["rate"] if on else 0.0
+                    produced.append({"name": c["name"], "rate": rr,
+                                     "line_rate": c["line_rate"] if c["type"] == "image" else None})
+                    own += rr
+            raw = rin + own
+            if role == "storage":
+                out = raw = sum(pulls.get(e["link"], 0.0) for e in outs.get(n, []) if "link" in e)
+            elif role == "memory":
+                out = rin if outs.get(n) else 0.0  # read back along its outgoing links, if it has any
+                raw = 0.0
+            elif role == "downlink":
+                out = raw = 0.0
             else:
-                base = res[bid]["raw"] if pay == "raw" else res[bid]["out"]
-            r = pulls.get(l["id"], 0.0) if role == "storage" else base * _share(l)
-            link_rate[l["id"]] = r
-            rate_in[l["dependent"]] = rate_in.get(l["dependent"], 0.0) + r
-            streams_in.setdefault(l["dependent"], []).extend(s_out)
-    return res, link_rate, looped
+                out = raw
+            r.update({"in": rin, "raw": raw if on else 0.0, "out": out if on else 0.0, "streams_in": s_in,
+                      "produced": produced, "line_rate": lr if any(c["line_rate"] for c in produced) else None,
+                      "taps": [raw if on else 0.0]})
+        out = out if on else 0.0
+        node_out[n] = out
+        for e in outs.get(n, []):
+            if role == "storage" and "link" in e and not node["fn"]:
+                er = pulls.get(e["link"], 0.0)
+            else:
+                er = out * e["share"]
+            e["rate"] = er
+            if "link" in e:
+                link_rate[e["link"]] = er
+                if role == "memory" and not node["fn"]:
+                    r["read"] += er
+            rate_in[e["dst"]] = rate_in.get(e["dst"], 0.0) + er
+            streams_in.setdefault(e["dst"], []).extend(s_out)
+    # a processor with functions: what goes through it, and the data after each function (in list order)
+    # in / out of a processor: what crosses into and out of it, not its own memory's round trip
+    links_in: dict[str, float] = {}
+    links_out: dict[str, list[float]] = {}
+    for l in _data_links(project):
+        rr_ = link_rate.get(l["id"], 0.0)
+        if project.blocks[l["provider"]].get("data_role", "none") != "memory":
+            links_in[l["dependent"]] = links_in.get(l["dependent"], 0.0) + rr_
+        if project.blocks[l["dependent"]].get("data_role", "none") != "memory":
+            links_out.setdefault(l["provider"], []).append(rr_)
+    for bid, r in res.items():
+        b = project.blocks[bid]
+        if b.get("data_role", "none") != "processor":
+            continue
+        st = stages(b.params)
+        if not st:
+            r["raw"] = r["raw"] or r["in"]
+            continue
+        r["in"] = links_in.get(bid, 0.0)
+        r["raw"] = node_out.get(node_id(bid, "in"), 0.0)
+        r["taps"] = [r["raw"]] + [node_out.get(node_id(bid, x["id"]), 0.0) for x in st]
+        rr = routes(b.params)
+        if bid in links_out:
+            r["out"] = sum(links_out[bid])
+        elif rr:
+            exits = [x["id"] for x in st if x["id"] not in {y["from"] for y in rr}]
+            r["out"] = sum(node_out.get(node_id(bid, i), 0.0) for i in exits)
+        else:
+            r["out"] = r["taps"][-1]
+    return res, link_rate, looped, (nodes, edges)
 
 
 BLOCK_CHECKED = "Memory / NAND bus"
@@ -984,39 +1125,54 @@ def _buffer_bits(buf: dict, streams: list[Stream]) -> tuple[float, str]:
 END_NOTE = {"memory": "buffered", "storage": "stored", "downlink": "downlinked"}
 
 
-def _paths(project: Project, res: dict, link_rate: dict, limit: int = 64) -> list[list[dict]]:
-    """Each way data goes from a producer to where it ends up (a memory buffers it, a storage keeps it - and
-    plays it back to a downlink - a downlink sends it, or a block passes it no further)."""
+def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 64) -> list[list[dict]]:
+    """Each way data goes from a producer to where it ends up, through the functions inside the processors:
+    buffered in a memory and read back, stored and played back to a downlink, or sent."""
+    nodes, edges = graph
     outs: dict[str, list[dict]] = {}
-    for l in _data_links(project):
-        outs.setdefault(l["provider"], []).append(l)
+    for e in edges:
+        outs.setdefault(e["src"], []).append(e)
+    links = {l["id"]: l for l in project.signal_links}
     paths: list[list[dict]] = []
 
-    def hop(bid: str, rate: float, via: dict | None) -> dict:
-        b = project.blocks[bid]
+    def hop(n: str, rate: float, e: dict | None) -> dict:
+        node = nodes[n]
+        b = project.blocks[node["block"]]
         role = b.get("data_role", "none")
-        note = END_NOTE.get(role, "")
-        if role == "processor":
-            names = [str(st.get("name", "")) for st in stages(b.params)]
-            note = " → ".join(n for n in names if n) or "passed on"
-        return {"block_id": bid, "name": b.name, "role": role, "rate": rate, "note": note,
-                "via": str(via.get("standard", "")) if via else "", "label": str(via.get("label", "")) if via else ""}
+        if node["fn"] and node["fn"] != "in":
+            st = node["stage"]
+            kind = st.get("kind", "reduce")
+            note = {"pass": "", "discard": f"drops {_f(st, 'pct') * 100:.3g} %", "reduce": f"÷{_f(st, 'ratio'):.3g}",
+                    "add": f"adds {_f(st, 'pct') * 100:.3g} %"}.get(kind, "")
+            name, role = f"{b.name} · {node['name']}", "function"
+        else:
+            name = b.name
+            note = END_NOTE.get(role, "")
+            if role == "memory" and outs.get(n):
+                note = "buffered, read back"
+            if role == "storage" and outs.get(n):
+                note = "stored, played back"
+        l = links.get(e.get("link", "")) if e else None
+        return {"block_id": b.id, "name": name, "role": role, "rate": rate, "note": note,
+                "via": str(l.get("standard", "")) if l else "", "label": str(l.get("label", "")) if l else ""}
 
-    def walk(path: list[dict], bid: str, seen: frozenset) -> None:
+    def walk(path: list[dict], n: str, seen: frozenset) -> None:
         if len(paths) >= limit:
             return
-        nxt = [l for l in outs.get(bid, []) if l["dependent"] not in seen]
-        role = project.blocks[bid].get("data_role", "none")
-        if not nxt or role in ("memory", "downlink"):
+        nxt = [e for e in outs.get(n, []) if e["dst"] not in seen]
+        if not nxt or (project.blocks[nodes[n]["block"]].get("data_role", "none") == "downlink"):
             paths.append(path)
             return
-        for l in nxt:
-            walk(path + [hop(l["dependent"], link_rate.get(l["id"], 0.0), l)], l["dependent"],
-                 seen | {l["dependent"]})
+        for e in nxt:
+            d = e["dst"]
+            # a processor's input point is only a junction: step through it
+            step = [] if nodes[d]["fn"] == "in" else [hop(d, e.get("rate", 0.0), e)]
+            walk(path + step, d, seen | {d})
 
-    for bid, b in project.blocks.items():
-        if b.get("data_role", "none") == "producer" and in_budget(project, bid) and outs.get(bid):
-            walk([hop(bid, res[bid]["out"], None)], bid, frozenset({bid}))
+    for n, node in nodes.items():
+        b = project.blocks[node["block"]]
+        if not node["fn"] and b.get("data_role", "none") == "producer" and in_budget(project, b.id) and outs.get(n):
+            walk([hop(n, res[b.id]["out"], None)], n, frozenset({n}))
     return paths
 
 
@@ -1026,7 +1182,7 @@ def compute(project: Project) -> DataResult:
     run_s = max(_f(st, "data_run_s", 0.0), 0.0)
     mission_h = max(_f(st, "mission_h", 8760.0), 0.0)
     active = st.get("active_system_state") or None
-    res, link_rate, looped = _flow(project, active)
+    res, link_rate, looped, graph = _flow(project, active)
 
     from .reliability import mission_profile
     profile = mission_profile(project) or [(active, 1.0)]
@@ -1074,20 +1230,32 @@ def compute(project: Project) -> DataResult:
             block = _f(p, "ram_block")
             bufs = [dict(x) for x in (p.get("data_buffers") or [])]
             # the pipeline, stage by stage: what goes in and out, and the cores (engines) each needs
-            taps = r["taps"]
             for k, st in enumerate(stages(p)):
-                rin_s, rout_s = taps[k], taps[k + 1]
+                sr = r["stages"].get(st["id"], {"in": 0.0, "out": 0.0})
+                rin_s, rout_s = sr["in"], sr["out"]
                 core = _f(st, "core_rate")
-                cores = math.ceil(rin_s / 8 / core - 1e-9) if core > 0 and rin_s > 0 else 0
+                need = math.ceil(rin_s / 8 / core - 1e-9) if core > 0 and rin_s > 0 else 0
+                fitted = int(_f(st, "count"))
+                cores = fitted or need  # instances in the design: as fitted, or as many as needed
                 name = str(st.get("name", "")) or f"Stage {k + 1}"
-                row.stages.append({"name": name, "kind": st.get("kind", "reduce"), "factor": stage_factor(st),
-                                   "pct": _f(st, "pct"), "ratio": _f(st, "ratio"), "rate_in": rin_s,
-                                   "rate_out": rout_s, "core_rate": core, "cores": cores,
-                                   "core_ram": _f(st, "core_ram")})
+                util = rin_s / 8 / (fitted * core) if fitted and core > 0 else None
+                row.stages.append({"id": st["id"], "name": name, "kind": st.get("kind", "reduce"),
+                                   "factor": stage_factor(st), "pct": _f(st, "pct"), "ratio": _f(st, "ratio"),
+                                   "rate_in": rin_s, "rate_out": rout_s, "core_rate": core, "cores": cores,
+                                   "needed": need, "fitted": fitted, "util": util, "core_ram": _f(st, "core_ram"),
+                                   "x": st.get("x"), "y": st.get("y")})
+                if util is not None:
+                    flag(row, util, f"{b.name} · {name} ({fitted} x {core / 1e6:.0f} MB/s for "
+                         f"{rin_s / 8e6:.0f} MB/s)", bid)
                 row.comp_cores += cores
                 if cores and _f(st, "core_ram") > 0:
-                    bufs.append({"name": f"{name} x{cores} cores", "unit": "kbit", "size": _f(st, "core_ram") / KBIT,
+                    bufs.append({"name": f"{name} x{cores}", "unit": "kbit", "size": _f(st, "core_ram") / KBIT,
                                  "copies": cores, "place": "internal"})
+            rr = routes(p)
+            row.routes = [{"from": x["from"], "to": x["to"], "share": _share(x),
+                           "rate": next((e.get("rate", 0.0) for e in graph[1]
+                                         if e.get("route") == f"{bid}:{x['from']}>{x['to']}"), 0.0)}
+                          for x in (rr or [])]
             # buffers are sized by the data the block gets in any state (the RAM is fixed in the design), after its
             # discard stages - dropped data (dummy pixels, overscan) is never stored
             streams = r["streams_in"] or next((f[0][bid]["streams_in"] for _w, f in per_state
@@ -1126,16 +1294,21 @@ def compute(project: Project) -> DataResult:
             # the pixel datapath: clock x width against everything that goes through it, uncompressed
             row.proc_capacity = _f(p, "proc_clock") * _f(p, "proc_width")
             if row.proc_capacity > 0:
-                row.proc_util = r["raw"] / row.proc_capacity
-                flag(row, row.proc_util, f"{b.name} datapath ({r['raw'] / 1e6:.0f} of "
+                load = max(r["raw"], r["in"])  # what comes into it, however it reaches its functions
+                row.proc_util = load / row.proc_capacity
+                flag(row, row.proc_util, f"{b.name} datapath ({load / 1e6:.0f} of "
                      f"{row.proc_capacity / 1e6:.0f} Mbit/s at the processing clock)", bid)
             # FPGA pins and transceivers its data links use (FPGA_Connection sheet)
             for l in _physical_links(project):
                 if bid not in (l["provider"], l["dependent"]):
                     continue
                 other = project.blocks[l["dependent"] if l["provider"] == bid else l["provider"]]
+                if l.get("standard") == BLOCK_CHECKED and any(x["other"] == other.id and x["standard"] == BLOCK_CHECKED
+                                                             for x in row.io_detail):
+                    continue  # a memory / NAND bus written and read over is one set of pins
                 pins, xcvr, note = link_pins(l, other)
-                row.io_detail.append({"what": f"{'to' if l['provider'] == bid else 'from'} {other.name}",
+                row.io_detail.append({"other": other.id,
+                                      "what": f"{'to' if l['provider'] == bid else 'from'} {other.name}",
                                       "standard": str(l.get("standard", "Custom")), "pins": pins, "xcvr": xcvr,
                                       "note": note})
             # what sits inside the FPGA at its edges: a memory controller per memory, a NAND controller per NAND
@@ -1149,6 +1322,8 @@ def compute(project: Project) -> DataResult:
                 other = project.blocks[l["dependent"] if l["provider"] == bid else l["provider"]]
                 q, orole = other.params, other.get("data_role", "none")
                 if orole == "memory":
+                    if any(c["to"] == other.name and c["what"].endswith("controller") for c in row.controllers):
+                        continue  # its write and read-back links share one controller
                     row.controllers.append({"what": f"{q.get('mem_standard', 'DDR')} controller", "to": other.name,
                                             "count": 1, "detail": f"{int(_f(q, 'mem_width'))} bit"})
                 elif orole == "storage" and q.get("sto_type", "NAND") == "NAND":
@@ -1178,7 +1353,7 @@ def compute(project: Project) -> DataResult:
                     c["detail"] += f" ({c['count']} set)"
             other_io = int(_f(p, "io_other"))
             if other_io:
-                row.io_detail.append({"what": "other (control, sequencing, monitoring)", "standard": "",
+                row.io_detail.append({"other": "", "what": "other (control, sequencing, monitoring)", "standard": "",
                                       "pins": other_io, "xcvr": 0, "note": ""})
             row.io_need = sum(x["pins"] for x in row.io_detail)
             row.xcvr_need = sum(x["xcvr"] for x in row.io_detail)
@@ -1206,7 +1381,11 @@ def compute(project: Project) -> DataResult:
             row.mem_packing = min(packs.values(), default=1.0)
             row.pixel_bits = min(packs, key=packs.get) if packs else 0
             row.mem_usable = row.mem_peak * min(max(_f(p, "mem_eff"), 0.0), 1.0) * row.mem_packing
-            row.mem_demand = row.rate_in / 8 * _f(p, "mem_access")
+            # each byte written once and read once per reader when it is read back along links; otherwise the
+            # accesses-per-byte factor (2 = written and read back by the same block)
+            row.mem_read = res[row.block_id]["read"]
+            row.mem_demand = ((row.rate_in + row.mem_read) / 8 if links_out.get(row.block_id)
+                              else row.rate_in / 8 * _f(p, "mem_access"))
             row.util = row.mem_demand / row.mem_usable if row.mem_usable > 0 else None
             flag(row, row.util, f"{b.name} bandwidth ({row.mem_demand / 1e6:.0f} of "
                  f"{row.mem_usable / 1e6:.0f} MB/s usable)", row.block_id)
@@ -1311,7 +1490,7 @@ def compute(project: Project) -> DataResult:
         links.append(row)
 
     out = DataResult(blocks, links, issues, active, max_util, run_s, mission_h)
-    out.paths = _paths(project, res, link_rate)
+    out.paths = _paths(project, res, graph)
     out.total_produced = sum(sum(c["rate"] for c in r.produced) for r in blocks if r.role == "producer")
     out.total_stored = sum(r.rate_in for r in blocks if r.role == "storage")
     out.mission_stored = sum(r.mission_bytes for r in blocks if r.role == "storage")

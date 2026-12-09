@@ -15,7 +15,7 @@ export type BlockNodeData = {
   /** a connection point per signal / data link (see linkPorts) */
   ports?: LinkPort[];
   /** Data view: this block's data budget (null until the first results); undefined = normal view */
-  data?: { row: DataBlockResult | null; margin: number };
+  data?: { row: DataBlockResult | null; margin: number; container?: boolean };
 };
 export type BlockNodeType = Node<BlockNodeData, "block">;
 
@@ -92,10 +92,13 @@ function DataBody({
   b,
   row: d,
   margin,
+  container = false,
 }: {
   b: Block;
   row: DataBlockResult | null;
   margin: number;
+  /** a processor drawn as a box holding its functions: they show the stages, so the summary is short */
+  container?: boolean;
 }) {
   if (b.params.data_budget === false)
     return (
@@ -118,25 +121,36 @@ function DataBody({
       )}
       {d.role === "processor" && (
         <>
-          <Line k="In" v={byteRate(d.raw_out / 8)} />
+          <Line
+            k={container ? "In → out" : "In"}
+            v={
+              container
+                ? `${byteRate(d.rate_in / 8)} → ${byteRate(d.rate_out / 8)}`
+                : byteRate(d.raw_out / 8)
+            }
+          />
           {/* the pipeline inside: each stage and what is left after it */}
-          {d.stages.map((st, i) => (
-            <div key={i} className="flex justify-between gap-2 border-l-2 border-violet-300 pl-1.5">
-              <span className="truncate text-slate-600">
-                ↓ {st.name}{" "}
-                <span className="text-slate-400">
-                  {st.kind === "reduce"
-                    ? `÷${num(st.ratio)}`
-                    : `${st.kind === "discard" ? "−" : "+"}${num(st.pct * 100)} %`}
-                  {st.cores ? ` · ${st.cores} cores` : ""}
+          {!container &&
+            d.stages.map((st, i) => (
+              <div
+                key={i}
+                className="flex justify-between gap-2 border-l-2 border-violet-300 pl-1.5"
+              >
+                <span className="truncate text-slate-600">
+                  ↓ {st.name}{" "}
+                  <span className="text-slate-400">
+                    {st.kind === "reduce"
+                      ? `÷${num(st.ratio)}`
+                      : `${st.kind === "discard" ? "−" : "+"}${num(st.pct * 100)} %`}
+                    {st.cores ? ` · ${st.cores} cores` : ""}
+                  </span>
                 </span>
-              </span>
-              <span className="shrink-0 text-slate-800 tabular-nums">
-                {byteRate(st.rate_out / 8)}
-              </span>
-            </div>
-          ))}
-          <Line k="Out" v={byteRate(d.rate_out / 8)} />
+                <span className="shrink-0 text-slate-800 tabular-nums">
+                  {byteRate(st.rate_out / 8)}
+                </span>
+              </div>
+            ))}
+          {!container && <Line k="Out" v={byteRate(d.rate_out / 8)} />}
           <Use
             label="Internal RAM"
             value={`${bits(d.ram_int_need)} / ${d.ram_int ? bits(d.ram_int) : "?"}`}
@@ -152,8 +166,10 @@ function DataBody({
               v={`${d.xcvr_need}${d.xcvr_avail ? `/${d.xcvr_avail}` : ""} · ${d.io_need}${d.io_avail ? `/${d.io_avail}` : ""}`}
             />
           )}
-          {d.ram_ext_need > 0 && <Line k="External buffers" v={bits(d.ram_ext_need)} />}
-          {d.controllers.length > 0 && (
+          {d.ram_ext_need > 0 && !container && (
+            <Line k="External buffers" v={bits(d.ram_ext_need)} />
+          )}
+          {d.controllers.length > 0 && !container && (
             <div className="flex flex-wrap gap-0.5 pt-0.5">
               {d.controllers.map((c, i) => (
                 <span
@@ -254,7 +270,7 @@ const SIDE = {
 };
 
 /** The links' own connection points: drawn as nothing, only there for the lines to end at. */
-function LinkHandles({ id, ports }: { id: string; ports?: LinkPort[] }) {
+export function LinkHandles({ id, ports }: { id: string; ports?: LinkPort[] }) {
   const update = useUpdateNodeInternals();
   const key = (ports ?? []).map((p) => `${p.id}${p.side}${p.at}`).join();
   useEffect(() => update(id), [id, key, update]);
@@ -284,7 +300,9 @@ function BlockNodeView({ id, data, selected }: NodeProps<BlockNodeType>) {
     return (
       <div
         className={clsx(
-          "w-56 rounded-lg border bg-white text-[11px] shadow-sm",
+          data.data.container
+            ? "h-full w-full rounded-lg border bg-violet-50/40 text-[11px] shadow-sm"
+            : "w-56 rounded-lg border bg-white text-[11px] shadow-sm",
           selected
             ? "border-blue-600 ring-2 ring-blue-300"
             : d?.severity === "error"
@@ -341,7 +359,7 @@ function BlockNodeView({ id, data, selected }: NodeProps<BlockNodeType>) {
           className="!h-2.5 !w-2.5 !rotate-45 !rounded-none !border-sky-600 !bg-sky-100"
         />
         <LinkHandles id={id} ports={data.ports} />
-        <DataBody b={b} row={d} margin={data.data.margin} />
+        <DataBody b={b} row={d} margin={data.data.margin} container={data.data.container} />
       </div>
     );
   }

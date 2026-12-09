@@ -59,6 +59,9 @@ export interface SignalLink {
   lanes?: number;
   efficiency?: number;
   payload?: "auto" | "processed" | "raw" | `stage:${number}`; // stage:N = the data after pipeline stage N
+  /** the function inside a processor the link starts from / ends on (a stage id; see project.stagesOf) */
+  src_fn?: string;
+  dst_fn?: string;
   share?: number; // 0..1
 }
 
@@ -341,8 +344,14 @@ export interface DataBlockResult {
   ram_ext_need: number;
   comp_cores: number;
   stages: {
+    id: string;
+    needed: number;
+    fitted: number;
+    util: number | null;
+    x?: number | null;
+    y?: number | null;
     name: string;
-    kind: "discard" | "reduce" | "add";
+    kind: "pass" | "discard" | "reduce" | "add";
     factor: number;
     pct: number;
     ratio: number;
@@ -353,6 +362,8 @@ export interface DataBlockResult {
     core_ram: number;
   }[];
   controllers: { what: string; to: string; count: number; detail: string }[];
+  routes: { from: string; to: string; share: number; rate: number }[];
+  mem_read: number; // bit/s read back along a memory's outgoing links
   proc_capacity: number; // bit/s, 0 = not set
   proc_util: number | null;
   xcvr_need: number;

@@ -30,7 +30,7 @@
   ],
   "blocks": [
     {
-      "id": "ce18ff67",
+      "id": "7ac1817e",
       "kind": "source",
       "name": "12V_IN",
       "x": 0,
@@ -69,7 +69,7 @@
       ]
     },
     {
-      "id": "32f1c2f3",
+      "id": "393bf796",
       "kind": "regulator",
       "name": "BUCK",
       "x": 220,
@@ -118,7 +118,7 @@
       ]
     },
     {
-      "id": "9c82850b",
+      "id": "1cf76bd6",
       "kind": "regulator",
       "name": "PMIC",
       "x": 460,
@@ -189,7 +189,7 @@
       ]
     },
     {
-      "id": "77f91cf3",
+      "id": "ecd9f878",
       "kind": "regulator",
       "name": "LDO",
       "x": 460,
@@ -238,7 +238,7 @@
       ]
     },
     {
-      "id": "529f06d4",
+      "id": "aaddcd1a",
       "kind": "load",
       "name": "Camera",
       "x": 740,
@@ -295,7 +295,7 @@
       ]
     },
     {
-      "id": "2862e81b",
+      "id": "8f7d14d7",
       "kind": "load",
       "name": "SDR",
       "x": 1000,
@@ -351,7 +351,7 @@
       ]
     },
     {
-      "id": "ef05209d",
+      "id": "bec8db25",
       "kind": "load",
       "name": "Payload FPGA",
       "x": 860,
@@ -389,6 +389,12 @@
         "io_other": 24,
         "data_stages": [
           {
+            "id": "grab",
+            "name": "Frame grabber",
+            "kind": "pass"
+          },
+          {
+            "id": "comp",
             "name": "Compression",
             "kind": "reduce",
             "ratio": 2.0,
@@ -396,9 +402,37 @@
             "core_ram": 294912.0
           },
           {
+            "id": "ddc",
+            "name": "Decimation (DDC)",
+            "kind": "reduce",
+            "ratio": 4.0
+          },
+          {
+            "id": "pkt",
             "name": "CCSDS packets",
             "kind": "add",
             "pct": 0.05
+          },
+          {
+            "id": "host",
+            "name": "eMMC host",
+            "kind": "pass",
+            "count": 2,
+            "core_rate": 150000000.0
+          }
+        ],
+        "data_routes": [
+          {
+            "from": "comp",
+            "to": "pkt"
+          },
+          {
+            "from": "ddc",
+            "to": "pkt"
+          },
+          {
+            "from": "pkt",
+            "to": "host"
           }
         ],
         "data_buffers": [
@@ -473,7 +507,7 @@
       ]
     },
     {
-      "id": "28bbc2b6",
+      "id": "1c128366",
       "kind": "load",
       "name": "OBC",
       "x": 740,
@@ -525,7 +559,7 @@
       ]
     },
     {
-      "id": "083884cf",
+      "id": "6e9bc988",
       "kind": "load",
       "name": "LPDDR4",
       "x": 1180,
@@ -576,7 +610,7 @@
       ]
     },
     {
-      "id": "61172677",
+      "id": "db9628d8",
       "kind": "load",
       "name": "eMMC",
       "x": 1180,
@@ -636,7 +670,7 @@
       ]
     },
     {
-      "id": "fc9c6f75",
+      "id": "b9f9cb04",
       "kind": "load",
       "name": "X-band TX",
       "x": 1180,
@@ -689,117 +723,117 @@
   ],
   "connections": [
     {
-      "src": "ce18ff67",
+      "src": "7ac1817e",
       "src_port": 0,
-      "dst": "32f1c2f3",
+      "dst": "393bf796",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "ce18ff67",
+      "src": "7ac1817e",
       "src_port": 0,
-      "dst": "fc9c6f75",
+      "dst": "b9f9cb04",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "32f1c2f3",
+      "src": "393bf796",
       "src_port": 0,
-      "dst": "9c82850b",
+      "dst": "1cf76bd6",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "32f1c2f3",
+      "src": "393bf796",
       "src_port": 0,
-      "dst": "77f91cf3",
+      "dst": "ecd9f878",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 0,
-      "dst": "ef05209d",
+      "dst": "bec8db25",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 1,
-      "dst": "ef05209d",
+      "dst": "bec8db25",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "77f91cf3",
+      "src": "ecd9f878",
       "src_port": 0,
-      "dst": "ef05209d",
+      "dst": "bec8db25",
       "dst_port": 2,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 1,
-      "dst": "529f06d4",
+      "dst": "aaddcd1a",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 1,
-      "dst": "2862e81b",
+      "dst": "8f7d14d7",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 2,
-      "dst": "083884cf",
+      "dst": "6e9bc988",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "77f91cf3",
+      "src": "ecd9f878",
       "src_port": 0,
-      "dst": "61172677",
+      "dst": "db9628d8",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "9c82850b",
+      "src": "1cf76bd6",
       "src_port": 1,
-      "dst": "61172677",
+      "dst": "db9628d8",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "77f91cf3",
+      "src": "ecd9f878",
       "src_port": 0,
-      "dst": "28bbc2b6",
+      "dst": "1c128366",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     }
   ],
-  "id": "92bc4e40d8b44c10be518ebebb932cd7",
+  "id": "607b5fc71d68441bafa5b338ed6266f3",
   "redundancy_groups": [],
   "signal_links": [
     {
-      "id": "6ea3debc",
-      "provider": "529f06d4",
-      "dependent": "ef05209d",
+      "id": "2e078317",
+      "provider": "aaddcd1a",
+      "dependent": "bec8db25",
       "label": "frames",
       "data": true,
       "standard": "Camera Link",
@@ -807,12 +841,13 @@
       "lanes": 1,
       "efficiency": 0.857,
       "payload": "auto",
-      "share": 1.0
+      "share": 1.0,
+      "dst_fn": "grab"
     },
     {
-      "id": "a1b03d06",
-      "provider": "2862e81b",
-      "dependent": "ef05209d",
+      "id": "111766a9",
+      "provider": "8f7d14d7",
+      "dependent": "bec8db25",
       "label": "IQ",
       "data": true,
       "standard": "JESD204B",
@@ -820,12 +855,13 @@
       "lanes": 1,
       "efficiency": 0.8,
       "payload": "auto",
-      "share": 1.0
+      "share": 1.0,
+      "dst_fn": "ddc"
     },
     {
-      "id": "f59a22bc",
-      "provider": "28bbc2b6",
-      "dependent": "ef05209d",
+      "id": "bb984cc2",
+      "provider": "1c128366",
+      "dependent": "bec8db25",
       "label": "TC/HK",
       "data": true,
       "standard": "Ethernet 100M",
@@ -833,25 +869,41 @@
       "lanes": 1,
       "efficiency": 0.957,
       "payload": "auto",
-      "share": 1.0
+      "share": 1.0,
+      "dst_fn": "pkt"
     },
     {
-      "id": "94e2337e",
-      "provider": "ef05209d",
-      "dependent": "083884cf",
-      "label": "frame buffer",
+      "id": "91b8aeed",
+      "provider": "bec8db25",
+      "dependent": "6e9bc988",
+      "label": "frame write",
       "data": true,
       "standard": "Memory / NAND bus",
       "lane_rate": 0.0,
       "lanes": 1,
       "efficiency": 1.0,
-      "payload": "raw",
-      "share": 1.0
+      "payload": "auto",
+      "share": 1.0,
+      "src_fn": "grab"
     },
     {
-      "id": "1e60fbba",
-      "provider": "ef05209d",
-      "dependent": "61172677",
+      "id": "9f518b64",
+      "provider": "6e9bc988",
+      "dependent": "bec8db25",
+      "label": "frame read",
+      "data": true,
+      "standard": "Memory / NAND bus",
+      "lane_rate": 0.0,
+      "lanes": 1,
+      "efficiency": 1.0,
+      "payload": "auto",
+      "share": 1.0,
+      "dst_fn": "comp"
+    },
+    {
+      "id": "c70aecca",
+      "provider": "bec8db25",
+      "dependent": "db9628d8",
       "label": "packets",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -859,12 +911,13 @@
       "lanes": 1,
       "efficiency": 1.0,
       "payload": "auto",
-      "share": 1.0
+      "share": 1.0,
+      "src_fn": "host"
     },
     {
-      "id": "0c3057e1",
-      "provider": "61172677",
-      "dependent": "fc9c6f75",
+      "id": "eb250bb8",
+      "provider": "db9628d8",
+      "dependent": "b9f9cb04",
       "label": "playback",
       "data": true,
       "standard": "LVDS (raw)",

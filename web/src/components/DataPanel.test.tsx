@@ -28,6 +28,8 @@ const block = (over: Partial<DataBlockResult>): DataBlockResult => ({
   comp_cores: 0,
   stages: [],
   controllers: [],
+  routes: [],
+  mem_read: 0,
   proc_capacity: 0,
   proc_util: null,
   xcvr_need: 0,

@@ -527,17 +527,34 @@ export function setStages(
   stages: Record<string, unknown>[],
   moved?: (number | null)[],
 ): Project {
+  // every function keeps an id (routes and links refer to it); a new one gets a fresh id
+  const withIds = stages.map((x) => (x.id ? x : { ...x, id: randomId(3) }));
+  const ids = new Set(withIds.map((x) => String(x.id)));
+  const before = project.blocks.find((x) => x.id === id);
+  const routes = before ? routesOf(before.params) : { routes: [], explicit: false };
   let p = updateBlock(project, id, (b) => ({
     ...b,
     params: {
       ...b.params,
-      data_stages: stages,
+      data_stages: withIds,
+      // explicit routes keep only those between functions still there; a chain stays a chain (list order)
+      ...(routes.explicit
+        ? { data_routes: routes.routes.filter((r) => ids.has(r.from) && ids.has(r.to)) }
+        : {}),
       compression: 1,
       proc_overhead: 0,
       comp_rate: 0,
       comp_ram: 0,
     },
   }));
+  // links that started or ended on a function that is gone attach to the processor itself
+  for (const l of linksOf(p)) {
+    const gone = {
+      ...(l.provider === id && l.src_fn && !ids.has(l.src_fn) ? { src_fn: undefined } : {}),
+      ...(l.dependent === id && l.dst_fn && !ids.has(l.dst_fn) ? { dst_fn: undefined } : {}),
+    };
+    if (Object.keys(gone).length) p = updateLink(p, l.id, gone);
+  }
   if (!moved) return p;
   const after = (k: number): SignalLink["payload"] => {
     // the stage whose output a link took (1-based k), or failing that the nearest one before it that survives
@@ -552,6 +569,144 @@ export function setStages(
     if (l.provider === id && m) p = updateLink(p, l.id, { payload: after(Number(m[1])) });
   }
   return p;
+}
+
+// -- functions inside a processor (datarate.stages / routes) -------------------------------------------------
+type Stage = Record<string, unknown> & { id: string };
+export interface Route {
+  from: string;
+  to: string;
+  share?: number;
+}
+
+/** A processor's functions, each with its id ("s<n>" for ones saved without), as datarate.stages. Files from
+ * before functions keep their compression / overhead fields: they become one or two functions. */
+export function stagesOf(params: Record<string, unknown>): Stage[] {
+  if (Array.isArray(params.data_stages))
+    return (params.data_stages as Record<string, unknown>[]).map((x, k) => ({
+      ...x,
+      id: typeof x.id === "string" && x.id ? x.id : `s${k + 1}`,
+    }));
+  const out: Record<string, unknown>[] = [];
+  const comp = Number(params.compression ?? 1);
+  if (comp > 1 || Number(params.comp_rate ?? 0) > 0)
+    out.push({
+      name: "Compression",
+      kind: "reduce",
+      ratio: Math.max(comp, 1),
+      core_rate: Number(params.comp_rate ?? 0),
+      core_ram: Number(params.comp_ram ?? 0),
+    });
+  if (Number(params.proc_overhead ?? 0) > 0)
+    out.push({ name: "Packetisation", kind: "add", pct: Number(params.proc_overhead) });
+  return out.map((x, k) => ({ ...x, id: `s${k + 1}` }));
+}
+
+/** The routes between a processor's functions: its own, or (none set) a chain in list order. */
+export function routesOf(params: Record<string, unknown>): { routes: Route[]; explicit: boolean } {
+  const ids = stagesOf(params).map((x) => x.id);
+  if (Array.isArray(params.data_routes))
+    return {
+      explicit: true,
+      routes: (params.data_routes as Route[]).filter(
+        (r) => ids.includes(r.from) && ids.includes(r.to) && r.from !== r.to,
+      ),
+    };
+  return { explicit: false, routes: ids.slice(1).map((to, i) => ({ from: ids[i], to })) };
+}
+
+/** The canvas node of a function inside a processor, and back. */
+export const fnNodeId = (block: string, fn: string) => `${block}::${fn}`;
+export function parseFnNode(id: string): { block: string; fn: string } | null {
+  const i = id.indexOf("::");
+  return i > 0 ? { block: id.slice(0, i), fn: id.slice(i + 2) } : null;
+}
+
+const setParams = (p: Project, id: string, patch: Record<string, unknown>) =>
+  updateBlock(p, id, (b) => ({ ...b, params: { ...b.params, ...patch } }));
+
+/** The block's functions written with their ids and its routes made explicit, so a change keeps meaning. */
+function pinned(b: Block) {
+  return { data_stages: stagesOf(b.params), data_routes: routesOf(b.params).routes };
+}
+
+/** Route data from one function to another inside a processor. */
+export function addRoute(p: Project, block: string, from: string, to: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b || from === to) return p;
+  const { data_stages, data_routes } = pinned(b);
+  if (data_routes.some((r) => r.from === from && r.to === to)) return p;
+  return setParams(p, block, { data_stages, data_routes: [...data_routes, { from, to }] });
+}
+
+export function removeRoute(p: Project, block: string, from: string, to: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages,
+    data_routes: data_routes.filter((r) => !(r.from === from && r.to === to)),
+  });
+}
+
+/** Change one route's share of what leaves its function (0..1). */
+export function setRouteShare(
+  p: Project,
+  block: string,
+  from: string,
+  to: string,
+  share: number,
+): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages,
+    data_routes: data_routes.map((r) => (r.from === from && r.to === to ? { ...r, share } : r)),
+  });
+}
+
+/** Change a function's fields, or where it sits inside its processor (x, y). */
+export function updateStage(
+  p: Project,
+  block: string,
+  fn: string,
+  patch: Record<string, unknown>,
+): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages: data_stages.map((x) => (x.id === fn ? { ...x, ...patch } : x)),
+    data_routes,
+  });
+}
+
+/** Add a function to a processor; it starts unconnected (draw its routes and links). */
+export function addStage(
+  p: Project,
+  block: string,
+  stage: Record<string, unknown>,
+): { project: Project; id: string } {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return { project: p, id: "" };
+  const id = randomId(3);
+  const { data_stages, data_routes } = pinned(b);
+  return {
+    id,
+    project: setParams(p, block, { data_stages: [...data_stages, { ...stage, id }], data_routes }),
+  };
+}
+
+/** Remove a function: its routes go, and data links that started or ended on it attach to the processor. */
+export function removeStage(p: Project, block: string, fn: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  return setStages(
+    setParams(p, block, pinned(b)),
+    block,
+    stagesOf(b.params).filter((x) => x.id !== fn),
+  );
 }
 
 /** Replace a block's ports, dropping connections to ports that no longer exist (Project.set_ports). */
