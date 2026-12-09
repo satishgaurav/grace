@@ -247,7 +247,27 @@ function DataSummary({ id }: { id: string }) {
     ]);
     if (r.ram_ext_need) rows.push(["External buffers", bits(r.ram_ext_need)]);
     if (r.comp_cores) rows.push(["Compressor cores", String(r.comp_cores)]);
+    for (const x of r.resources)
+      rows.push([
+        x.what,
+        `${x.need.toLocaleString()}${x.avail ? ` of ${x.avail.toLocaleString()} (${pct(x.util)})` : ""}`,
+        over(x.util),
+      ]);
+    if (r.areas.length > 1)
+      for (const a of r.areas)
+        rows.push([
+          `  ${a.name}`,
+          `${a.functions.length} fn · ${a.links} links · ${bitRate(a.rate_in)} in${a.lut ? ` · ${a.lut.toLocaleString()} LUT` : ""}`,
+        ]);
   }
+  if (r.role === "config")
+    rows.push(
+      ...r.cfg_for.map((x): [string, string] => [
+        `Configures ${x.name}`,
+        `${bits(x.bits)} over ${x.standard} in ${x.time === null ? "–" : duration(x.time)}`,
+      ]),
+      ["Images x bitstream", `${bits(r.cfg_need)} of ${bits(r.cfg_size)}`, over(r.util)],
+    );
   if (r.role === "memory")
     rows.push(
       ["Bandwidth", `${byteRate(r.mem_demand)} of ${byteRate(r.mem_usable)}`, over(r.util)],
@@ -394,6 +414,7 @@ export function DataSection({ schema, block: b }: { schema: DataSchema; block: B
     memory: schema.memory_fields,
     storage: schema.storage_fields,
     downlink: schema.downlink_fields,
+    config: schema.config_fields,
   }[role];
   return (
     <Section title="Data">
@@ -465,6 +486,13 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
   // sharing by capacity only matters where the provider has more than one link out
   const siblings = useStore(
     (s) => linksOf(s.project).filter((x) => x.data && x.provider === l.provider).length,
+  );
+  // main / redundant only matters where two blocks have more than one link
+  const pair = useStore(
+    (s) =>
+      linksOf(s.project).filter(
+        (x) => x.data && x.provider === l.provider && x.dependent === l.dependent,
+      ).length,
   );
   const fnsOf = (b: Block | undefined) =>
     b?.params.data_role === "processor" ? stagesOf(b.params) : [];
@@ -543,6 +571,7 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 if (f.key === "share") return l.payload !== "none" && !l.fill;
                 if (f.key === "own_join") return !!l.own_fwd;
                 if (f.key === "fill") return siblings > 1 || !!l.fill;
+                if (f.key === "standby") return pair > 1 || !!l.standby;
                 if (f.key === "duplex") return !!l.own_back || !!l.read_back;
                 return !f.key.startsWith("eth_");
               })
@@ -607,6 +636,13 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               )}
               {l.read_back && <Line k="Read back" v={bitRate(r.back_rate)} />}
               {r.bus && <Line k={`Bus ${r.bus} (${r.bus_links} links)`} v={bitRate(r.bus_rate)} />}
+              {r.standby && (
+                <Line
+                  k="If it takes over"
+                  v={`${bitRate(r.failover_load)} · ${pct(r.failover_util)}`}
+                  bad={r.failover_util !== null && r.failover_util > 1}
+                />
+              )}
               <Line
                 k={r.bus ? "Bus busy" : r.half_duplex ? "Busy (half duplex: → + ←)" : "Busy"}
                 v={pct(r.util)}

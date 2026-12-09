@@ -157,6 +157,9 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
         elif b.role == "downlink":
             add(f"block-{b.block_id}", f"Downlink - {b.name}", "downlink", _downlink(project, b, p, margin),
                 b.block_id)
+        elif b.role == "config":
+            add(f"block-{b.block_id}", f"Configuration memory - {b.name}", "config", _config(b, p, margin),
+                b.block_id)
 
     links = {l["id"]: l for l in project.signal_links}
     for l in d.links:
@@ -217,8 +220,9 @@ def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[
         rows, status = [], []
         for k, st in enumerate(b.stages, 1):
             does = {"pass": "passes on", "discard": f"drops {st['pct'] * 100:.4g} %",
-                    "reduce": f"÷ {st['ratio']:.4g}", "add": f"adds {st['pct'] * 100:.4g} %"}.get(st["kind"], "")
-            rows.append([k, st["name"], does, st["rate_in"] / 8e6, st["rate_out"] / 8e6,
+                    "reduce": f"÷ {st['ratio']:.4g}", "add": f"adds {st['pct'] * 100:.4g} %",
+                    "control": "control IP (own traffic)"}.get(st["kind"], "")
+            rows.append([k, st["name"], st["area"], does, st["rate_in"] / 8e6, st["rate_out"] / 8e6,
                          st["core_rate"] / 1e6 if st["core_rate"] else "–",
                          st["rate_in"] / 8 / st["core_rate"] if st["core_rate"] else "–", st["needed"] or "–",
                          st["fitted"] or "–", st["util"] * 100 if st["util"] is not None else "–",
@@ -226,7 +230,7 @@ def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[
             status.append(_busy(st["util"], margin))
         items += [
             _head("Functions inside"),
-            _table(["#", "Function", "Does", "In [MB/s]", "Out [MB/s]", "Per instance [MB/s]", "Needed (exact)",
+            _table(["#", "Function", "Area", "Does", "In [MB/s]", "Out [MB/s]", "Per instance [MB/s]", "Needed (exact)",
                     "Needed", "Fitted", "Busy [%]", "RAM [kbit]"], rows, status),
             _row("", "out = in x (1 − dropped) / ratio x (1 + added); in = Σ what the links and routes bring"),
         ]
@@ -237,6 +241,18 @@ def _processor(b: dr.DataBlock, p: dict, margin: float, settings: dict) -> list[
                              [[names.get(r["from"], r["from"]), names.get(r["to"], r["to"]), r["share"] * 100,
                                r["rate"] / 8e6] for r in b.routes])]
     items.append(_row("Data out", b.rate_out / 8e6, "MB/s", "after the last stage"))
+    if b.areas and (len(b.areas) > 1 or any(a["lut"] for a in b.areas)):
+        items += [_head("Areas of the design (each managed on its own)"),
+                  _table(["Area", "Functions", "Links", "In [Mbit/s]", "Out [Mbit/s]", "LUTs", "Flip-flops", "DSP",
+                          "IP RAM [kbit]"],
+                         [[a["name"], ", ".join(a["functions"]), a["links"], a["rate_in"] / 1e6, a["rate_out"] / 1e6,
+                           a["lut"], a["ff"], a["dsp"], a["ram"] / dr.KBIT] for a in b.areas])]
+    if b.resources:
+        items.append(_head("FPGA logic (Σ functions x instances)"))
+        for x in b.resources:
+            items.append(_row(x["what"], x["need"], "", f"of {x['avail']:,}" if x["avail"] else "available not set",
+                              note=f"{x['util'] * 100:.1f} % used" if x["util"] is not None else "",
+                              status=_busy(x["util"], margin)))
     if b.controllers:
         items += [_head("Controllers and interfaces inside"),
                   _table(["Block", "For", "Count", "Detail"],
@@ -575,10 +591,34 @@ def _downlink(project: Project, b: dr.DataBlock, p: dict, margin: float) -> list
     ]
 
 
+def _config(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+    images = max(int(dr._f(p, "cfg_images")), 1)
+    items = [_head("Bitstreams held"),
+             _table(["FPGA", "Interface", "Bitstream [Mbit]", "Read rate [Mbit/s]", "Configuration time [s]"],
+                    [[x["name"], x["standard"], x["bits"] / dr.MBIT, x["rate"] / 1e6,
+                      x["time"] if x["time"] is not None else "–"] for x in b.cfg_for]),
+             _row("Images", images, "", note="golden + update (+ spares)"),
+             _row("Needed", b.cfg_need / dr.MBIT, "Mbit", "images x Σ bitstreams"),
+             _row("Flash size", b.cfg_size / dr.MBIT, "Mbit"),
+             _row("Used", (b.util or 0) * 100, "%", "needed / size", status=_busy(b.util, margin))]
+    limit = dr._f(p, "cfg_max_s")
+    if b.cfg_time is not None:
+        items.append(_row("Configuration time", b.cfg_time, "s", "bitstream / (lane rate x lanes x efficiency)",
+                          note=f"allowed {limit:g} s" if limit else "",
+                          status=("error" if limit and b.cfg_time > limit else "ok" if limit else None)))
+    return items
+
+
 def _link(l: dr.DataLink, link: dict, src: dr.DataBlock | None, project: Project, margin: float) -> list[dict]:
     std = l.standard
     note = dr.LINK_STANDARDS.get(std, dr.LINK_STANDARDS["Custom"])[3]
     items = [_row("Interface", std, note=note)]
+    if l.standby:
+        items += [_row("Redundant (standby)", "carries nothing until the main fails"),
+                  _row("Load if it takes over", l.failover_load / 1e6, "Mbit/s",
+                       "what the active links between the same blocks carry"),
+                  _row("Busy if it takes over", (l.failover_util or 0) * 100, "%", "that load / usable capacity",
+                       status=_busy(l.failover_util, margin))]
     if std == dr.BLOCK_CHECKED:
         items += [_row("Carries", l.payload, note="raw = before compression"),
                   _row("Rate", l.rate / 1e6, "Mbit/s"), _row("", l.rate / 8e6, "MB/s"),

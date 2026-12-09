@@ -51,7 +51,7 @@ FREQ_UNITS = (("Hz", 1), ("kHz", 1e3), ("MHz", 1e6), ("GHz", 1e9))
 G = 9.81  # m/s^2
 R_EARTH = 6378100.0  # m
 
-ROLES = ("none", "producer", "processor", "memory", "storage", "downlink")
+ROLES = ("none", "producer", "processor", "memory", "storage", "downlink", "config")
 # channel types: "image" = line scan (push-broom / TDI), "frame" = frame camera, "samples" = ADC / SDR / radar
 CHANNEL_TYPES = ("image", "frame", "samples", "fixed")
 
@@ -66,6 +66,10 @@ LINK_STANDARDS: dict[str, tuple[float, int, float, str]] = {
     "RS-422/485": (10.0, 1, 0.8, "UART framing over a differential pair"),
     "SPI": (50.0, 1, 0.95, "clock rate x data lines (1, 2 Dual, 4 Quad); small command overhead"),
     "I2C": (0.4, 1, 0.8, "Fast mode 400 kbit/s; 9 clocks per byte plus addressing"),
+    "Quad SPI": (100.0, 4, 0.98, "configuration / NOR flash: clock x 4 data lines; command and address overhead"),
+    "Octal SPI": (200.0, 8, 0.98, "xSPI NOR flash: clock (DDR: 2 transfers per clock) x 8 data lines"),
+    "Parallel NOR (BPI)": (50.0, 16, 0.95, "BPI x16 configuration flash: read cycles per second x 16 data lines"),
+    "SelectMAP": (100.0, 16, 1.0, "FPGA parallel configuration port: CCLK x 8 / 16 / 32 data lines"),
     "MIL-STD-1553B": (1.0, 1, 0.5, "20-bit words for 16 data bits, command/status words and gaps"),
     "Ethernet 10M (T1S)": (10.0, 1, 0.957, "10BASE-T1S single pair; efficiency from protocol and MTU"),
     "Ethernet 100M": (100.0, 1, 0.957, "efficiency from protocol and MTU"),
@@ -199,6 +203,27 @@ FPGA_CATALOG: tuple[Fpga, ...] = (
 )
 FPGA_BY_NAME = {f.name: f for f in FPGA_CATALOG}
 
+# logic resources: name -> (LUTs, flip-flops, DSP blocks), from the vendors' product tables (PolarFire: 4-input
+# LUTs / logic elements; UltraScale(+): 6-input LUTs) - check the exact device datasheet
+FPGA_LOGIC: dict[str, tuple[int, int, int]] = {
+    "MPF050T": (48_000, 48_000, 150), "MPF100T": (109_000, 109_000, 336), "MPF200T": (192_000, 192_000, 588),
+    "MPF300T": (300_000, 300_000, 924), "MPF500T": (481_000, 481_000, 1480), "RTPF500T": (481_000, 481_000, 1480),
+    "MPFS025T": (23_000, 23_000, 68), "MPFS095T": (93_000, 93_000, 292), "MPFS160T": (161_000, 161_000, 498),
+    "MPFS250T": (254_000, 254_000, 784), "MPFS460T": (461_000, 461_000, 1420),
+    "XQKU040": (242_400, 484_800, 1920), "XQKU060": (331_680, 663_360, 2760), "XQRKU060": (331_680, 663_360, 2760),
+    "XQKU095": (537_600, 1_075_200, 768), "XCKU115": (663_360, 1_326_720, 5520),
+    "KU3P": (162_720, 325_440, 1368), "KU5P": (216_960, 433_920, 1824), "KU9P": (274_080, 548_160, 2520),
+    "KU11P": (298_560, 597_120, 2928), "KU13P": (341_280, 682_560, 3528), "XQKU15P": (522_720, 1_045_440, 1968),
+    "KU19P": (842_880, 1_685_760, 1080),
+    "XQVU3P": (394_080, 788_160, 2280), "VU5P": (600_577, 1_201_154, 3474), "XQVU7P": (788_160, 1_576_320, 4560),
+    "VU9P": (1_182_240, 2_364_480, 6840), "XQVU11P": (1_296_000, 2_592_000, 9216),
+    "VU13P": (1_728_000, 3_456_000, 12288),
+    "ZU3EG": (70_560, 141_120, 360), "ZU4EG": (87_840, 175_680, 728), "ZU5EG": (117_120, 234_240, 1248),
+    "ZU6EG": (214_604, 429_208, 1973), "ZU7EG": (230_400, 460_800, 1728), "XQZU9EG": (274_080, 548_160, 2520),
+    "XQZU11EG": (298_560, 597_120, 2928), "XQZU15EG": (341_280, 682_560, 3528), "ZU17EG": (425_280, 850_560, 1590),
+    "XQZU19EG": (522_720, 1_045_440, 1968),
+}
+
 
 def fpga_defaults(name: str) -> dict:
     """The processor fields a catalogue FPGA fills in: its RAM, block size, transceivers and I/O."""
@@ -206,7 +231,11 @@ def fpga_defaults(name: str) -> dict:
     if f is None:
         return {"fpga_part": "custom"}
     block = 288 * KBIT if f.uram else (20 * KBIT if f.family.startswith("PolarFire") else 36 * KBIT)
-    return {"fpga_part": name, "ram_int": f.ram_bits, "ram_block": block, "xcvr_avail": f.xcvr, "io_avail": f.io}
+    lut, ff, dsp = FPGA_LOGIC.get(name, (0, 0, 0))
+    return {"fpga_part": name, "ram_int": f.ram_bits, "ram_block": block, "xcvr_avail": f.xcvr, "io_avail": f.io,
+            "lut_avail": lut, "ff_avail": ff, "dsp_avail": dsp,
+            # flash-based PolarFire keeps its configuration on chip: no bitstream to load from a memory
+            "cfg_bits": 0.0 if f.family.startswith(("PolarFire", "RT PolarFire")) else f.config_bits}
 
 
 # FPGA pins a data link uses at a processor (FPGA_Connection sheet): standard -> (pins per lane, fixed pins,
@@ -220,6 +249,10 @@ LINK_PINS: dict[str, tuple[int, int, int, str]] = {
     "RS-422/485": (0, 4, 0, "TX and RX pairs (LVDS-capable IO)"),
     "SPI": (1, 2, 0, "SCLK, CS + data lines (2 for standard SPI: MOSI, MISO)"),
     "I2C": (0, 2, 0, "SCL, SDA"),
+    "Quad SPI": (1, 2, 0, "CLK, CS + 4 data lines"),
+    "Octal SPI": (1, 3, 0, "CLK, CS, DQS + 8 data lines"),
+    "Parallel NOR (BPI)": (1, 30, 0, "16 data + ~26 address + CE, OE, WE, ADV"),
+    "SelectMAP": (1, 6, 0, "data lines + CCLK, CSI, RDWR, PROGRAM, INIT, DONE"),
     "MIL-STD-1553B": (0, 4, 0, "TX/RX and inhibit to the bus transceiver"),
     "Ethernet 10M (T1S)": (0, 4, 0, "MII-lite / SPI to a 10BASE-T1S PHY"),
     "Ethernet 100M": (0, 8, 0, "RMII to a PHY"),
@@ -251,8 +284,9 @@ DATA_FIELDS = [
     FieldSpec("data_role", "Data role", "choice", "none", choices=ROLES,
               tip="producer: makes data (camera, line scanner, ADC/SDR/radar, housekeeping). processor: FPGA/MCU - "
                   "buffers, compresses, packetises. memory: external RAM. storage: NAND/eMMC/SSD/mass memory. "
-                  "downlink: a transmitter, emptying the storage while On. none: passes data on unchanged. Data "
-                  "moves along signal links ticked as data links."),
+                  "downlink: a transmitter, emptying the storage while On. config: the FPGA's configuration memory "
+                  "(QSPI / BPI NOR flash). none: passes data on unchanged (PHY, level shifter) or takes it (DAC). "
+                  "Data moves along signal links ticked as data links."),
     FieldSpec("data_budget", "In the data budget", "bool", True,
               tip="Untick to keep the block on the diagram (e.g. the OBC at the end of an Ethernet link) but leave "
                   "it and its data links out of the numbers - a payload-only study."),
@@ -323,9 +357,19 @@ PROCESSOR_FIELDS = [
     FieldSpec("io_other", "Other I/O used", "int", 0, "", 1.0, 0, 1e5, 0,
               tip="Pins not on a data link: sensor control (clocks, SPI, reset), power sequencing and monitoring, "
                   "DAC PWMs..."),
+    FieldSpec("lut_avail", "LUTs available", "int", 0, "", 1.0, 0, 1e8, 0,
+              tip="Logic the functions' LUTs are checked against (0 = no check). Filled in from the catalogue."),
+    FieldSpec("ff_avail", "Flip-flops available", "int", 0, "", 1.0, 0, 1e8, 0, tip="0 = no check."),
+    FieldSpec("dsp_avail", "DSP blocks available", "int", 0, "", 1.0, 0, 1e6, 0, tip="0 = no check."),
+    FieldSpec("cfg_bits", "Bitstream size", "float", 0.0, "Mbit", MBIT, 0, 1e13, 2,
+              tip="Configuration bits loaded at power-up from its configuration memory (0 = none: a flash-based "
+                  "FPGA such as PolarFire). Checked against the configuration memory linked to it.",
+              units=BIT_SIZE_UNITS),
 ]
 
-STAGE_KINDS = ("pass", "discard", "reduce", "add")
+STAGE_KINDS = ("pass", "discard", "reduce", "add", "control")
+# the area a function belongs to when none is set
+DEFAULT_AREA = {"control": "Control & housekeeping"}
 
 STAGE_FIELDS = [
     FieldSpec("name", "Stage", "str", "Compression"),
@@ -333,7 +377,13 @@ STAGE_FIELDS = [
               tip="pass: hands the data on unchanged (a RAM or NAND controller, an interface, a router). discard: "
                   "drops a share (dummy / filler pixels, overscan, line headers, unused channels). reduce: divides it "
                   "by a ratio (compression, binning, decimation, products). add: adds a share (packetisation, CCSDS "
-                  "headers, ECC, encryption, time tags)."),
+                  "headers, ECC, encryption, time tags). control: an interface or housekeeping IP off the data path "
+                  "(SPI / I2C master to ADCs and sensors, UART, CAN, a SpaceWire codec for telecommands, the "
+                  "configuration interface) - its links carry their own traffic, not the data."),
+    FieldSpec("area", "Area", "str", "",
+              tip="What part of the design it belongs to - data path, housekeeping, OBC communication, "
+                  "configuration... Functions in one area are drawn in one row and their resources and traffic "
+                  "are added up together. Blank: data path (control functions: control & housekeeping)."),
     FieldSpec("pct", "Share", "float", 0.0, "%", 0.01, 0, 10, 3, tip="discard / add: the share dropped or added."),
     FieldSpec("ratio", "Ratio", "float", 1.0, ":1", 1.0, 1.0, 1e6, 3, tip="reduce: output = input / ratio."),
     FieldSpec("core_rate", "Throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e14, 2,
@@ -344,6 +394,10 @@ STAGE_FIELDS = [
                   "throughput per core, the load is checked against them."),
     FieldSpec("core_ram", "RAM per core", "float", 0.0, "kbit", KBIT, 0, 1e13, 1,
               tip="Internal RAM each core uses; added to the buffers.", units=BIT_SIZE_UNITS),
+    FieldSpec("lut", "LUTs per core", "int", 0, "", 1.0, 0, 1e8, 0,
+              tip="Logic one instance takes (from the IP's resource report); x instances, against the FPGA's LUTs."),
+    FieldSpec("ff", "Flip-flops per core", "int", 0, "", 1.0, 0, 1e8, 0),
+    FieldSpec("dsp", "DSP blocks per core", "int", 0, "", 1.0, 0, 1e6, 0),
 ]
 
 BUFFER_FIELDS = [
@@ -444,6 +498,15 @@ DOWNLINK_FIELDS = [
               tip="passes only: above the minimum elevation, after acquisition."),
 ]
 
+CONFIG_FIELDS = [
+    FieldSpec("cfg_size", "Flash size", "float", 512 * MBIT, "Mbit", MBIT, 0, 1e13, 1,
+              tip="Capacity of the configuration memory (all devices).", units=BIT_SIZE_UNITS),
+    FieldSpec("cfg_images", "Images stored", "int", 2, "", 1.0, 1, 64, 0,
+              tip="Bitstreams kept: e.g. 2 = golden + update image, 3 with a spare (triple-image for SEU scrubbing)."),
+    FieldSpec("cfg_max_s", "Configuration time allowed", "float", 0.0, "s", 1.0, 0, 1e5, 2,
+              tip="Longest the FPGA may take to configure at power-up / reload (0 = no check)."),
+]
+
 LINK_FIELDS = [
     FieldSpec("standard", "Standard", "choice", "SpaceWire", choices=tuple(LINK_STANDARDS),
               tip="Picking one fills in its typical lane rate and efficiency."),
@@ -479,6 +542,11 @@ LINK_FIELDS = [
     FieldSpec("duplex", "Duplex", "choice", "as the standard", choices=("as the standard", "full", "half"),
               tip="full: each direction has the whole capacity (UART, SPI, SpaceWire, Ethernet). half: both "
                   "directions share it (CAN, I2C, RS-485, MIL-STD-1553)."),
+    FieldSpec("standby", "Redundant (standby)", "bool", False,
+              tip="A redundant link (the B side of SpaceWire, Ethernet ...): it carries nothing until the main fails, "
+                  "and is checked to carry alone what the active links between the same two blocks carry. Leave "
+                  "it unticked for links working in parallel: active links between the same two blocks share the "
+                  "data by capacity."),
     FieldSpec("bus", "Shared bus", "str", "",
               tip="Links with the same bus name share one capacity (several units on one CAN bus or 1553 bus, an "
                   "SPI bus with several chip selects): the bus is checked with all their traffic."),
@@ -498,7 +566,7 @@ LINK_FIELDS = [
 LEGACY_PROCESSOR = {"compression": 1.0, "proc_overhead": 0.0, "comp_rate": 0.0, "comp_ram": 0.0}
 
 ALL_BLOCK_FIELDS = (DATA_FIELDS + PRODUCER_FIELDS + PROCESSOR_FIELDS + MEMORY_FIELDS + STORAGE_FIELDS
-                    + DOWNLINK_FIELDS)
+                    + DOWNLINK_FIELDS + CONFIG_FIELDS)
 
 
 def link_defaults(standard: str = "SpaceWire") -> dict:
@@ -575,6 +643,16 @@ class DataBlock:
     overflow_eol_s: float | None = None
     empty_s: float | None = None  # seconds to read it empty after the run
     controllers: list[dict] = field(default_factory=list)  # [{what, to, count, detail}]
+    resources: list[dict] = field(default_factory=list)  # processor: [{what: LUTs / Flip-flops / DSP, need, avail,
+    # util}] over its functions
+    areas: list[dict] = field(default_factory=list)  # processor: [{name, functions, lut, ff, dsp, ram, rate_in,
+    # rate_out, links}] - its functions by area of the design
+    # configuration memory
+    cfg_bits: float = 0.0  # bitstream of the FPGA(s) it configures, bits
+    cfg_need: float = 0.0  # bits: images x bitstream
+    cfg_size: float = 0.0
+    cfg_time: float | None = None  # s to load one bitstream over its link
+    cfg_for: list[dict] = field(default_factory=list)  # [{name, standard, bits, rate, time}]
     proc_capacity: float = 0.0  # bit/s the datapath handles (0 = not set)
     proc_util: float | None = None
     xcvr_need: int = 0
@@ -642,6 +720,9 @@ class DataLink:
     bus: str = ""  # shared bus name: util is the whole bus's
     bus_rate: float = 0.0  # bit/s over all the links on the bus, both ways
     bus_links: int = 0
+    standby: bool = False  # a redundant link: carries nothing until the main fails
+    failover_load: float = 0.0  # bit/s it would carry alone (the active links' load)
+    failover_util: float | None = None
     severity: str = "ok"
 
 
@@ -798,7 +879,7 @@ def routes(params: dict) -> list[dict] | None:
 
 def stage_factor(st: dict) -> float:
     kind = st.get("kind", "reduce")
-    if kind == "pass":
+    if kind in ("pass", "control"):
         return 1.0
     if kind == "discard":
         return 1 - min(max(_f(st, "pct"), 0.0), 1.0)
@@ -814,7 +895,26 @@ def _payload(link: dict, project: Project) -> str:
     if p in ("raw", "processed", "none") or p.startswith("stage:"):
         return p
     dst = project.blocks.get(link["dependent"])
+    src = project.blocks.get(link["provider"])
+    # into something that makes data (an ADC, a sensor) or with a configuration memory, or from / to a control
+    # function (an SPI, UART, CAN IP): a control line - its own traffic, not the data
+    if (dst is not None and dst.get("data_role", "none") in ("producer", "config")) or (
+            src is not None and src.get("data_role", "none") == "config") or (
+            _fn_kind(src, link.get("src_fn")) == "control" or _fn_kind(dst, link.get("dst_fn")) == "control"):
+        return "none"
     return "raw" if dst is not None and dst.get("data_role", "none") == "memory" else "processed"
+
+
+def area_of(st: dict) -> str:
+    """The area of the design a function belongs to (its own, or by its kind)."""
+    return str(st.get("area") or "").strip() or DEFAULT_AREA.get(str(st.get("kind")), "Data path")
+
+
+def _fn_kind(b, fn) -> str | None:
+    """The kind of function ``fn`` inside processor ``b`` (None: no such function)."""
+    if b is None or not fn or b.get("data_role", "none") != "processor":
+        return None
+    return next((str(x.get("kind", "reduce")) for x in stages(b.params) if x["id"] == fn), None)
 
 
 def carries_data(link: dict, project: Project) -> bool:
@@ -937,38 +1037,51 @@ def playback_pulls(project: Project, state: str | None, graph: tuple[dict, list]
         return max(cap - used, 0.0)
 
     def pull(n: str, seen: frozenset) -> dict[str, float]:
-        """What node ``n`` can take in to send on to downlinks: {downlink id: bit/s}."""
+        return pull_capped(n, seen)[0]
+
+    def pull_capped(n: str, seen: frozenset) -> tuple[dict[str, float], dict[str, float]]:
+        """What node ``n`` can take in to send on to downlinks: {downlink id: bit/s}, and each downlink's own
+        spare capacity in the same terms - two ways to one transmitter (two Ethernet ports, two PHYs) together
+        get no more than it can send."""
         if n in seen:
-            return {}
+            return {}, {}
         node = nodes[n]
         bid = node["block"]
         b = project.blocks[bid]
         role = b.get("data_role", "none")
         if not on(bid):
-            return {}
+            return {}, {}
         if not node["fn"]:
             if role == "downlink":
                 cap = downlink_capacity(b.params)
                 v = cap if contact else max(cap - res[bid]["in"], 0.0)
-                return {bid: v} if v > 0 else {}
+                return ({bid: v}, {bid: v}) if v > 0 else ({}, {})
             if role in ("storage", "memory", "producer"):
-                return {}
+                return {}, {}
         got: dict[str, float] = {}
+        caps: dict[str, float] = {}
+        # edges to the same place (parallel links) are one way there, with their capacities added
+        ways: dict[str, list[dict]] = {}
         for e in outs.get(n, []):
-            if "back" in e:
-                continue
-            sub = pull(e["dst"], seen | {n})
+            if "back" not in e and not e.get("standby"):
+                ways.setdefault(e["dst"], []).append(e)
+        for dst, es in ways.items():
+            sub, sub_caps = pull_capped(dst, seen | {n})
             tot = sum(sub.values())
             if tot <= 0:
                 continue
-            if "link" in e and tot > link_spare(e["link"]):
-                sub = _scale(sub, link_spare(e["link"]) / tot)
+            if all("link" in e for e in es):
+                spare = sum(link_spare(e["link"]) for e in es)
+                if tot > spare:
+                    sub = _scale(sub, spare / tot)
             for k, v in sub.items():
-                got[k] = got.get(k, 0.0) + v
+                caps[k] = min(caps.get(k, math.inf), sub_caps.get(k, math.inf))
+                got[k] = min(got.get(k, 0.0) + v, caps[k])
         st = node.get("stage")
         if st:
             f = 1.0 if node.get("readback") else stage_factor(st)  # reading back changes nothing
-            got = _scale(got, 1 / f) if f > 0 else got
+            if f > 0:
+                got, caps = _scale(got, 1 / f), _scale(caps, 1 / f)
             if int(_f(st, "count")) and _f(st, "core_rate") > 0:  # the instances fitted, less what they do now
                 fn = nodes[node["readback"]]["fn"] if node.get("readback") else node["fn"]
                 sr = {} if contact else res[bid]["stages"].get(fn, {})
@@ -977,7 +1090,7 @@ def playback_pulls(project: Project, state: str | None, graph: tuple[dict, list]
                 tot = sum(got.values())
                 if tot > lim:
                     got = _scale(got, lim / tot)
-        return got
+        return got, caps
 
     out: dict[str, dict[str, float]] = {}
     for bid, b in project.blocks.items():
@@ -1034,7 +1147,7 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
         ids = [x["id"] for x in st]
         r = routes(project.blocks[bid].params)
         if r is None:  # a chain in list order, fed from the input point
-            chain = ["in", *ids]
+            chain = ["in", *[x["id"] for x in st if x.get("kind") != "control"]]
             for u, v in zip(chain, chain[1:]):
                 edges.append({"src": node_id(bid, u), "dst": node_id(bid, v), "route": f"{bid}:{u}>{v}", "share": 1.0})
             continue
@@ -1044,7 +1157,8 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
         # data arriving without a function named goes to the first function nothing else feeds (or the first
         # one); the other unconnected functions get nothing until they are wired up
         fed = {x["to"] for x in r} | {fn for (blk, fn) in targeted if blk == bid}
-        entries = [i for i in ids if i not in fed][:1] or ids[:1]
+        data_fns = [x["id"] for x in st if x.get("kind") != "control"]
+        entries = [i for i in data_fns if i not in fed][:1] or data_fns[:1]
         for i in entries:
             edges.append({"src": node_id(bid, "in"), "dst": node_id(bid, i), "route": f"{bid}:in>{i}", "share": 1.0})
 
@@ -1062,16 +1176,18 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
             k = int(pay.split(":")[1])
             return node_id(bid, "in") if k <= 0 else node_id(bid, ids[min(k, len(ids)) - 1])
         r = routes(project.blocks[bid].params)
-        if r:  # processed: the last function the routes leave (else the last in the list)
-            exits = [i for i in ids if i not in {x["from"] for x in r}]
-            return node_id(bid, exits[-1] if exits else ids[-1])
-        return node_id(bid, ids[-1])
+        dids = [x["id"] for x in funcs[bid] if x.get("kind") != "control"] or ids
+        if r:  # processed: the last data function the routes leave (else the last in the list)
+            exits = [i for i in dids if i not in {x["from"] for x in r}]
+            return node_id(bid, exits[-1] if exits else dids[-1])
+        return node_id(bid, dids[-1])
 
     def dst_of(l: dict) -> str:
         return _dst_node(project, l)
 
     for l in links:
-        edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l)})
+        edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l),
+                      **({"standby": True} if l.get("standby") else {})})
     # a two-way link into a memory or a storage: the end that writes is split in two - it writes, and what it
     # passes on is what it reads back (from a memory as it is written; from a storage as it is played back), so
     # the data goes through the memory / storage. One controller writes and reads.
@@ -1114,7 +1230,7 @@ def _limit_in(project: Project, nodes: dict, outs: dict, n: str, eol: bool, seen
     factor = stage_factor(node["stage"]) if node.get("stage") and not node.get("readback") else 1.0
     out = math.inf
     for e in outs.get(n, []):
-        if "back" in e:
+        if "back" in e or e.get("standby"):
             continue
         share = e["share"] or 1e-12
         lim = _limit_in(project, nodes, outs, e["dst"], eol, seen | {n}) / share
@@ -1255,9 +1371,28 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
                 fill[id(e)] = (0.0 if _state_in(project, dst, state) != "on" else
                                min(_limit_in(project, nodes, outs, e["dst"], False, frozenset({n})), cap))
         fill_total = sum(fill.values())
+        # several active links to the same block (main + second SpaceWire, two Ethernet ports): they share the
+        # data by capacity rather than each carrying a copy
+        para: dict[str, list[dict]] = {}
         for e in outs.get(n, []):
-            if role == "storage" and _pull_key(e) and not node["fn"]:
+            if "link" in e and not e.get("standby") and id(e) not in fill:
+                para.setdefault(nodes[e["dst"]]["block"], []).append(e)
+        split: dict[int, float] = {}
+        for grp in para.values():
+            if len(grp) < 2:
+                continue
+            caps = [_link_capacity(links_by_id[e["link"]]) for e in grp]
+            caps = caps if all(c > 0 for c in caps) else [1.0] * len(grp)
+            share = max(e["share"] for e in grp)
+            for e, c in zip(grp, caps):
+                split[id(e)] = share * c / sum(caps)
+        for e in outs.get(n, []):
+            if e.get("standby"):
+                er = 0.0
+            elif role == "storage" and _pull_key(e) and not node["fn"]:
                 er = pulls.get(_pull_key(e), 0.0)
+            elif id(e) in split:
+                er = out * split[id(e)]
             elif id(e) in fill:
                 er = out * (fill[id(e)] / fill_total if fill_total > 0 and not math.isinf(fill_total)
                             else 1 / len(fill))
@@ -1336,6 +1471,8 @@ def half_duplex(link: dict) -> bool:
 
 def own_traffic(project: Project, link: dict, state: str | None) -> tuple[float, float]:
     """(→, ←) bit/s of a link's own traffic in a system state: while both its ends are On."""
+    if link.get("standby"):
+        return 0.0, 0.0  # a redundant link carries nothing until the main fails
     on = all(_state_in(project, link[k], state) == "on" for k in ("provider", "dependent"))
     return (max(_f(link, "own_fwd"), 0.0), max(_f(link, "own_back"), 0.0)) if on else (0.0, 0.0)
 
@@ -1374,6 +1511,8 @@ def link_pins(link: dict, other) -> tuple[int, int, str]:
             if kind == "SSD":
                 return 0, 4 * n, f"PCIe x4 per device x {n}"
         return 0, 0, "set the far end's data role"
+    if other.get("data_role", "none") == "config":
+        return 0, 0, "the FPGA's dedicated configuration pins (not user I/O)"
     per_lane, fixed, xcvr, note = LINK_PINS.get(std, LINK_PINS["Custom"])
     if std == "SPI":
         return fixed + (2 if lanes == 1 else lanes), 0, note
@@ -1441,22 +1580,30 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
     def walk(path: list[dict], n: str, seen: frozenset) -> None:
         if len(paths) >= limit:
             return
-        nxt = [e for e in outs.get(n, []) if e["dst"] not in seen]
+        nxt = [e for e in outs.get(n, []) if e["dst"] not in seen and not e.get("standby")]
         if not nxt or (project.blocks[nodes[n]["block"]].get("data_role", "none") == "downlink"):
             paths.append(path)
             return
-        for e in nxt:
-            d = e["dst"]
+        for d in dict.fromkeys(e["dst"] for e in nxt):
+            es = [e for e in nxt if e["dst"] == d]  # parallel links: one step, their rates added
             # a processor's input point is only a junction: step through it
             junction = nodes[d]["fn"] == "in" or (nodes[d].get("readback") and not nodes[d].get("from_storage"))
-            step = [] if junction else [hop(d, e.get("rate", 0.0), e)]
+            step = [] if junction else [hop(d, sum(e.get("rate", 0.0) for e in es), es[0])]
             walk(path + step, d, seen | {d})
 
     for n, node in nodes.items():
         b = project.blocks[node["block"]]
         if not node["fn"] and b.get("data_role", "none") == "producer" and in_budget(project, b.id) and outs.get(n):
             walk([hop(n, res[b.id]["out"], None)], n, frozenset({n}))
-    return paths
+    # parallel links make the same path twice: once is enough
+    seen_paths: set[tuple] = set()
+    out = []
+    for path in paths:
+        key = tuple((h["block_id"], h["name"]) for h in path)
+        if key not in seen_paths:
+            seen_paths.add(key)
+            out.append(path)
+    return out
 
 
 def compute(project: Project) -> DataResult:
@@ -1522,13 +1669,25 @@ def compute(project: Project) -> DataResult:
                 rin_s, rout_s = sr["in"], sr["out"]
                 read_s = sr.get("read", 0.0)  # played back from a storage through it
                 rin_s += read_s
+                if st.get("kind") == "control":
+                    # an interface / housekeeping IP: what its links' own traffic brings in and sends out
+                    rin_s = rout_s = 0.0
+                    for l in _data_links(project):
+                        fwd, back = own_traffic(project, l, active)
+                        if l["provider"] == bid and l.get("src_fn") == st["id"]:
+                            rout_s, rin_s = rout_s + fwd, rin_s + back
+                        if l["dependent"] == bid and l.get("dst_fn") == st["id"]:
+                            rin_s, rout_s = rin_s + fwd, rout_s + back
                 core = _f(st, "core_rate")
                 need = math.ceil(rin_s / 8 / core - 1e-9) if core > 0 and rin_s > 0 else 0
                 fitted = int(_f(st, "count"))
                 cores = fitted or need  # instances in the design: as fitted, or as many as needed
                 name = str(st.get("name", "")) or f"Stage {k + 1}"
                 util = rin_s / 8 / (fitted * core) if fitted and core > 0 else None
+                inst = max(cores, 1)
                 row.stages.append({"id": st["id"], "name": name, "kind": st.get("kind", "reduce"),
+                                   "area": area_of(st), "lut": int(_f(st, "lut")) * inst,
+                                   "ff": int(_f(st, "ff")) * inst, "dsp": int(_f(st, "dsp")) * inst,
                                    "factor": stage_factor(st), "pct": _f(st, "pct"), "ratio": _f(st, "ratio"),
                                    "rate_in": rin_s, "rate_out": rout_s, "rate_read": read_s, "core_rate": core,
                                    "cores": cores,
@@ -1541,6 +1700,38 @@ def compute(project: Project) -> DataResult:
                 if cores and _f(st, "core_ram") > 0:
                     bufs.append({"name": f"{name} x{cores}", "unit": "kbit", "size": _f(st, "core_ram") / KBIT,
                                  "copies": cores, "place": "internal"})
+            # the FPGA's logic, function by function, against what the part has
+            for key, label in (("lut", "LUTs"), ("ff", "Flip-flops"), ("dsp", "DSP blocks")):
+                need = sum(x[key] for x in row.stages)
+                avail = int(_f(p, f"{key}_avail"))
+                util = need / avail if avail else None
+                if need or avail:
+                    row.resources.append({"what": label, "need": need, "avail": avail, "util": util})
+                if util is not None:
+                    flag(row, util, f"{b.name} {label} ({need:,} of {avail:,})", bid, "used")
+            # the design area by area: data path, housekeeping, OBC communication ... - what each holds, uses and
+            # moves over its links
+            fn_area = {x["id"]: x["area"] for x in row.stages}
+            areas: dict[str, dict] = {}
+            for x in row.stages:
+                a = areas.setdefault(x["area"], {"name": x["area"], "functions": [], "lut": 0, "ff": 0, "dsp": 0,
+                                                 "ram": 0.0, "rate_in": 0.0, "rate_out": 0.0, "links": 0})
+                a["functions"].append(x["name"])
+                for key in ("lut", "ff", "dsp"):
+                    a[key] += x[key]
+                a["ram"] += x["core_ram"] * x["cores"]
+            first = next(iter(areas), None)
+            for l in _data_links(project):
+                fwd = link_rate.get(l["id"], 0.0)
+                back = link_rate.get(f"{l['id']}~back", 0.0) + own_traffic(project, l, active)[1]
+                for end, fn, rx, tx in ((l["dependent"], l.get("dst_fn"), fwd, back),
+                                        (l["provider"], l.get("src_fn"), back, fwd)):
+                    a = areas.get(fn_area.get(fn, "")) or (areas.get("Data path") or areas.get(first or ""))
+                    if end == bid and a is not None:
+                        a["rate_in"] += rx
+                        a["rate_out"] += tx
+                        a["links"] += 1
+            row.areas = list(areas.values())
             rr = routes(p)
             row.routes = [{"from": x["from"], "to": x["to"], "share": _share(x),
                            "rate": next((e.get("rate", 0.0) for e in graph[1]
@@ -1597,7 +1788,13 @@ def compute(project: Project) -> DataResult:
                                                              for x in row.io_detail):
                     continue  # a memory / NAND bus written and read over is one set of pins
                 pins, xcvr, note = link_pins(l, other)
-                row.io_detail.append({"other": other.id,
+                bus = str(l.get("bus", "") or "").strip().casefold()
+                if bus and any(x.get("bus") == bus for x in row.io_detail):
+                    # another device on a bus it already drives: SPI adds a chip select, a shared bus nothing
+                    spi = "SPI" in str(l.get("standard", ""))
+                    pins, xcvr, note = (1 if spi else 0), 0, (f"on bus {l['bus']}: " +
+                                                             ("its own chip select" if spi else "shared lines"))
+                row.io_detail.append({"other": other.id, "bus": bus,
                                       "what": f"{'to' if l['provider'] == bid else 'from'} {other.name}",
                                       "standard": str(l.get("standard", "Custom")), "pins": pins, "xcvr": xcvr,
                                       "note": note})
@@ -1616,6 +1813,9 @@ def compute(project: Project) -> DataResult:
                         continue  # its write and read-back links share one controller
                     row.controllers.append({"what": f"{q.get('mem_standard', 'DDR')} controller", "to": other.name,
                                             "count": 1, "detail": f"{int(_f(q, 'mem_width'))} bit"})
+                elif orole == "config":
+                    row.controllers.append({"what": "Configuration interface", "to": other.name, "count": 1,
+                                            "detail": f"{l.get('standard', '')} - the dedicated configuration pins"})
                 elif orole == "storage" and any(c["to"] == other.name for c in row.controllers):
                     continue  # written and played back over the same controllers
                 elif orole == "storage" and q.get("sto_type", "NAND") == "NAND":
@@ -1630,9 +1830,22 @@ def compute(project: Project) -> DataResult:
                 else:
                     std = str(l.get("standard", "Custom"))
                     lanes = max(int(_f(l, "lanes", 1)), 1)
-                    row.controllers.append({"what": f"{std} {'receiver' if l['dependent'] == bid else 'transmitter'}",
-                                            "to": other.name, "count": 1,
-                                            "detail": f"{lanes} lanes" if lanes > 1 else ""})
+                    bus = str(l.get("bus", "") or "").strip()
+                    same = next((c for c in row.controllers if bus and c.get("bus") == bus.casefold()), None)
+                    if same is not None:  # one master drives every device on its bus
+                        same["devices"] += 1
+                        same["to"] += f", {other.name}"
+                        same["detail"] = f"bus {bus}: {same['devices']} devices"
+                        continue
+                    # named after the function (IP) at this end when the link names one
+                    fn = l.get("src_fn") if l["provider"] == bid else l.get("dst_fn")
+                    ip = next((str(x.get("name", "")) for x in stages(p)
+                               if x["id"] == fn and x.get("kind") in ("pass", "control")), "")
+                    what = f"{ip} ({std})" if ip else f"{std} {'receiver' if l['dependent'] == bid else 'transmitter'}"
+                    row.controllers.append({"what": what, "to": other.name, "count": 1,
+                                            "detail": (f"bus {bus}: 1 device" if bus else
+                                                       f"{lanes} lanes" if lanes > 1 else ""),
+                                            "bus": bus.casefold(), "devices": 1})
             if int(_f(p, "mem_ctrl")) and n_mem:
                 for c in row.controllers:
                     if c["what"].endswith(" controller") and c["what"] != "NAND controller":
@@ -1806,6 +2019,40 @@ def compute(project: Project) -> DataResult:
                                         f"writes over the mission, endurance {row.endurance:.0f} P/E cycles."))
             if row.capacity <= 0:
                 issues.append(DataIssue("warn", row.block_id, f"{b.name}: storage capacity not set."))
+        elif row.role == "config":
+            # the FPGA bitstream(s) it holds and how long one takes to load over its link
+            row.cfg_size = _f(p, "cfg_size")
+            images = max(int(_f(p, "cfg_images")), 1)
+            for l in _physical_links(project):
+                if row.block_id not in (l["provider"], l["dependent"]):
+                    continue
+                fpga = project.blocks[l["dependent"] if l["provider"] == row.block_id else l["provider"]]
+                bits = _f(fpga.params, "cfg_bits")
+                if fpga.get("data_role", "none") != "processor":
+                    continue
+                cap = _link_capacity(l)
+                t = bits / cap if cap > 0 and bits > 0 else None
+                row.cfg_for.append({"name": fpga.name, "standard": str(l.get("standard", "")), "bits": bits,
+                                    "rate": cap, "time": t})
+            row.cfg_bits = sum(x["bits"] for x in row.cfg_for)
+            row.cfg_need = images * row.cfg_bits
+            times = [x["time"] for x in row.cfg_for if x["time"] is not None]
+            row.cfg_time = max(times) if times else None
+            if not row.cfg_for:
+                issues.append(DataIssue("warn", row.block_id, f"{b.name}: a configuration memory with no link to an "
+                                                              "FPGA."))
+            elif not row.cfg_bits:
+                issues.append(DataIssue("info", row.block_id, f"{b.name}: the FPGA's bitstream size isn't set "
+                                                              "(processor field), so nothing to check."))
+            if row.cfg_size > 0 and row.cfg_bits:
+                row.util = row.cfg_need / row.cfg_size
+                flag(row, row.util, f"{b.name} ({images} images x {row.cfg_bits / MBIT:.1f} Mbit = "
+                     f"{row.cfg_need / MBIT:.0f} of {row.cfg_size / MBIT:.0f} Mbit)", row.block_id, "used")
+            limit = _f(p, "cfg_max_s")
+            if limit > 0 and row.cfg_time is not None and row.cfg_time > limit:
+                row.severity = "error"
+                issues.append(DataIssue("error", row.block_id, f"{b.name}: configuration takes {row.cfg_time:.3g} s "
+                                        f"over {row.cfg_for[0]['standard']}, more than the {limit:g} s allowed."))
         elif row.role == "downlink":
             row.dl_capacity = downlink_capacity(p)
             row.dl_info_rate = downlink_info_rate(p)
@@ -1834,13 +2081,27 @@ def compute(project: Project) -> DataResult:
                        str(l.get("standard", "Custom")), rate, cap, load / cap if cap > 0 else None,
                        _payload(l, project), mission_avg=avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)),
                        back_rate=link_rate.get(f"{l['id']}~back", 0.0), own_fwd=own, own_back=own_back,
-                       half_duplex=half, bus=str(l.get("bus", "") or "").strip())
+                       half_duplex=half, bus=str(l.get("bus", "") or "").strip(), standby=bool(l.get("standby")))
         if row.standard != BLOCK_CHECKED and not row.bus:
             ways = (f"{rate / 1e6:.4g} → + {back / 1e6:.4g} ← (half duplex)" if half and back else
                     f"{rate / 1e6:.4g} → / {back / 1e6:.4g} ←" if back else f"{rate / 1e6:.4g}")
             flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, {ways} of "
                  f"{cap / 1e6:.4g} Mbit/s)", l["dependent"])
         links.append(row)
+    # redundant links: each must carry alone what the active links between the same two blocks carry
+    for row in links:
+        if not row.standby:
+            continue
+        mains = [x for x in links if not x.standby and x.provider == row.provider and x.dependent == row.dependent]
+        fwd = sum(x.rate for x in mains)
+        back = sum(x.back_rate + x.own_back for x in mains)
+        load = fwd + back if row.half_duplex else max(fwd, back)
+        row.failover_load = load
+        row.failover_util = load / row.capacity if row.capacity > 0 else None
+        if row.standard != BLOCK_CHECKED and mains:
+            flag(row, row.failover_util, f"Redundant link {row.src_name} → {row.dst_name} ({row.standard}) taking "
+                 f"over from {len(mains)} active link{'s' if len(mains) > 1 else ''} ({load / 1e6:.4g} of "
+                 f"{row.capacity / 1e6:.4g} Mbit/s)", row.dependent)
     # a shared bus: every link on it takes turns on one line - its traffic both ways against the smallest capacity
     buses: dict[str, list[DataLink]] = {}
     for row in links:

@@ -66,6 +66,7 @@ export interface SignalLink {
   own_join?: boolean; // the own traffic → joins the data at the dependent (stored, downlinked)
   duplex?: "as the standard" | "full" | "half";
   bus?: string; // links with the same bus name share one capacity
+  standby?: boolean; // a redundant link (main / redundant SpaceWire, Ethernet)
   fill?: boolean; // the links out of a block with this set split its data by what each can take
   /** into a memory: what is written is read back over the same link (one bus, both ways) */
   read_back?: boolean;
@@ -128,7 +129,14 @@ export interface Schema {
   data: DataSchema;
 }
 
-export type DataRole = "none" | "producer" | "processor" | "memory" | "storage" | "downlink";
+export type DataRole =
+  | "none"
+  | "producer"
+  | "processor"
+  | "memory"
+  | "storage"
+  | "downlink"
+  | "config";
 
 export interface DataSchema {
   roles: DataRole[];
@@ -142,6 +150,7 @@ export interface DataSchema {
   link_fields: FieldSpec[];
   downlink_fields: FieldSpec[];
   stage_fields: FieldSpec[];
+  config_fields: FieldSpec[];
   modulations: Record<string, number>;
   link_standards: Record<string, Params & { note: string }>;
   memory_standards: Record<string, Params>;
@@ -369,11 +378,34 @@ export interface DataBlockResult {
     rate_in: number; // includes rate_read
     rate_out: number;
     rate_read?: number; // bit/s played back from a storage through it (a two-way link)
+    area: string; // the part of the design it belongs to
+    lut: number; // x instances
+    ff: number;
+    dsp: number;
     core_rate: number;
     cores: number;
     core_ram: number;
   }[];
   controllers: { what: string; to: string; count: number; detail: string }[];
+  // processor: its logic against the part's, and its functions by area of the design
+  resources: { what: string; need: number; avail: number; util: number | null }[];
+  areas: {
+    name: string;
+    functions: string[];
+    lut: number;
+    ff: number;
+    dsp: number;
+    ram: number;
+    rate_in: number;
+    rate_out: number;
+    links: number;
+  }[];
+  // configuration memory
+  cfg_bits: number;
+  cfg_need: number;
+  cfg_size: number;
+  cfg_time: number | null;
+  cfg_for: { name: string; standard: string; bits: number; rate: number; time: number | null }[];
   routes: { from: string; to: string; share: number; rate: number }[];
   mem_read: number; // bit/s read back along a memory's outgoing links
   // a memory as a buffer (datarate.DataBlock): read back no faster than what follows takes
@@ -450,6 +482,9 @@ export interface DataLinkResult {
   bus: string; // shared bus: util is the whole bus's
   bus_rate: number; // bit/s over every link on the bus, both ways
   bus_links: number;
+  standby: boolean; // redundant: carries nothing until the main fails
+  failover_load: number; // bit/s it would carry alone
+  failover_util: number | null;
   severity: "ok" | "warn" | "error";
 }
 

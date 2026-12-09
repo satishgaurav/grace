@@ -82,6 +82,9 @@ function detail(b: DataBlockResult): string {
         b.ram_blocks ? `${b.ram_blocks_need}/${b.ram_blocks} blocks` : "",
         b.ram_ext_need ? `external ${bits(b.ram_ext_need)}` : "",
         b.comp_cores ? `${b.comp_cores} compressor cores` : "",
+        ...b.resources.map(
+          (x) => `${x.what} ${x.avail ? pct(x.util, 0) : x.need.toLocaleString()}`,
+        ),
       ]
         .filter(Boolean)
         .join(" · ");
@@ -95,6 +98,8 @@ function detail(b: DataBlockResult): string {
         `${bytes(b.day_in)}/day in, ${bytes(Math.min(b.day_in, b.day_out))} out${b.days_to_full !== null ? `, full after ${Number(b.days_to_full.toPrecision(3))} days` : ""}`,
         `${Number(b.mission_writes.toPrecision(3))} mission writes${b.endurance ? ` of ${b.endurance}` : ""}`,
       ].join(" · ");
+    case "config":
+      return `${bits(b.cfg_need)} of ${bits(b.cfg_size)} · loads in ${b.cfg_time === null ? "–" : duration(b.cfg_time)}`;
     case "downlink":
       return `${bitRate(b.dl_capacity)} usable · live ${bitRate(b.dl_live)} · playback ${bitRate(b.dl_playback)}`;
     default:

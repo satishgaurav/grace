@@ -43,6 +43,7 @@ def schema() -> dict:
             "link_fields": [field_spec(f) for f in datarate.LINK_FIELDS],
             "downlink_fields": [field_spec(f) for f in datarate.DOWNLINK_FIELDS],
             "stage_fields": [field_spec(f) for f in datarate.STAGE_FIELDS],
+            "config_fields": [field_spec(f) for f in datarate.CONFIG_FIELDS],
             "modulations": dict(datarate.MODULATIONS),
             "link_standards": {k: {**datarate.link_defaults(k), "note": v[3]}
                                for k, v in datarate.LINK_STANDARDS.items()},

@@ -436,6 +436,29 @@ during ground contacts).
   day). On the Data view a relay sits just before the blocks it feeds. The imager example works this way: the
   NAND controllers write the NAND and play it back to the 10G Ethernet MAC -> Ethernet PHY -> OBC -> Ka-band +
   X-band, with the OBC's commands and the payload's housekeeping on the Ethernet links.
+* **The FPGA by area**: give each function an *Area* - data path, OBC communication, control & housekeeping,
+  configuration, or your own - and the Data view draws one row of functions per area, each with its links,
+  traffic in / out and logic; the calculation sheet adds them up area by area. A function of kind *control* is an
+  interface or housekeeping IP off the data path (an SPI / I2C master to ADCs and sensors, UART, CAN, a SpaceWire
+  codec for telecommands): its links carry their own traffic, and its load is that traffic against its
+  throughput per core. A link into an ADC or a sensor, to or from a configuration memory, or on a control
+  function is a control line by default - it never carries the FPGA's data stream.
+* **FPGA logic**: LUTs, flip-flops and DSP blocks per instance of each function (from the IP's resource report),
+  x instances, added up against the part's (filled in from the catalogue: Kintex / Virtex / Zynq UltraScale+,
+  Kintex UltraScale, PolarFire / SoC) - shown on the processor, per area and in the sheet, flagged over the
+  margin.
+* **Buses and redundant links**: links given the same *Shared bus* share one capacity, and at the FPGA one master
+  drives them (an SPI bus: SCLK, MOSI, MISO once, a chip select per device). Two blocks can have several data
+  links: tick *Redundant (standby)* for the B side of a SpaceWire or Ethernet pair - it carries nothing and is
+  checked to carry alone what the active ones carry; active links between the same blocks work in parallel and
+  share the data by capacity (two ports into two PHYs: tick *Share by capacity*). Drawing a second link between
+  the same blocks on the Data view makes it the redundant one. Standby links are grey with long dashes.
+* **Configuration memory**: data role *config* (the palette's *Config flash (QSPI NOR)*) holds the FPGA's
+  bitstream - images (golden + update) x bitstream size (filled in from the catalogue; 0 for flash-based
+  PolarFire) against its size, and the time to configure over its link (Quad / Octal SPI, BPI x16, SelectMAP)
+  against the time allowed. Its pins are the FPGA's dedicated configuration pins, not user I/O.
+* **Magnetic links**: on the Data and Signal views a link dropped near a diamond or square snaps to it, and one
+  dropped anywhere on a block or a function joins it there.
 * **Data parts** (palette, *Data & interfaces*): Ethernet PHY and level shifter (relays: they pass data on),
   ADC (a producer: channels x sample rate x bits), DAC (takes data: it ends there) - with their rails, so the
   power tree has them too.

@@ -398,27 +398,32 @@ class Project:
         self.link_suggestions = [x for x in self.link_suggestions if bid not in (x["provider"], x["dependent"])]
 
     # -- signal links (non-power dependencies) -------------------------------
-    def add_signal_link(self, provider: str, dependent: str, label: str = "") -> dict:
-        """``dependent`` needs ``provider`` to work (e.g. a sensor and its oscillator); no current flows."""
+    def add_signal_link(self, provider: str, dependent: str, label: str = "", data: bool = False) -> dict:
+        """``dependent`` needs ``provider`` to work (e.g. a sensor and its oscillator); no current flows. Two
+        blocks have one plain link, but any number of data links (main and redundant SpaceWire, two Ethernet
+        ports)."""
         if provider not in self.blocks or dependent not in self.blocks:
             raise ValueError("unknown block")
         if provider == dependent:
             raise ValueError("a block can't depend on itself")
-        if any(l["provider"] == provider and l["dependent"] == dependent for l in self.signal_links):
+        same = [l for l in self.signal_links if l["provider"] == provider and l["dependent"] == dependent]
+        if same and not (data and all(l.get("data") for l in same)):
             raise ValueError("these blocks are already linked")
-        link = {"id": uuid.uuid4().hex[:8], "provider": provider, "dependent": dependent, "label": label.strip()}
+        link = {"id": uuid.uuid4().hex[:8], "provider": provider, "dependent": dependent, "label": label.strip(),
+                **({"data": True} if data else {})}
         self.signal_links.append(link)
         return link
 
     def clean_signal_links(self) -> None:
-        """Known, distinct blocks only; one link per provider/dependent pair. Other keys (a data link's
-        interface) are kept."""
-        seen: set[tuple[str, str]] = set()
+        """Known, distinct blocks only; one plain link per provider/dependent pair (data links may be several:
+        main and redundant). Other keys (a data link's interface) are kept."""
+        seen: set[tuple] = set()
         out = []
         for l in self.signal_links:
             key = (l.get("provider"), l.get("dependent"))
-            if key[0] in self.blocks and key[1] in self.blocks and key[0] != key[1] and key not in seen:
-                seen.add(key)
+            uniq = (*key, l.get("id")) if l.get("data") else key
+            if key[0] in self.blocks and key[1] in self.blocks and key[0] != key[1] and uniq not in seen:
+                seen.add(uniq)
                 out.append({**l, "id": l.get("id") or uuid.uuid4().hex[:8], "provider": key[0],
                             "dependent": key[1], "label": str(l.get("label", "")).strip()})
         self.signal_links = out

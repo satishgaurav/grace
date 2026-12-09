@@ -28,7 +28,7 @@
   ],
   "blocks": [
     {
-      "id": "85ede44e",
+      "id": "06627417",
       "kind": "source",
       "name": "12V_IN",
       "x": 0,
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "id": "fcec592b",
+      "id": "694cd250",
       "kind": "regulator",
       "name": "BUCK",
       "x": 220,
@@ -116,7 +116,7 @@
       ]
     },
     {
-      "id": "3c4c8fc9",
+      "id": "3ad2c968",
       "kind": "regulator",
       "name": "PMIC",
       "x": 460,
@@ -187,7 +187,7 @@
       ]
     },
     {
-      "id": "caee4625",
+      "id": "12c7716e",
       "kind": "regulator",
       "name": "LDO",
       "x": 460,
@@ -236,7 +236,7 @@
       ]
     },
     {
-      "id": "4950d8e2",
+      "id": "3ee52a35",
       "kind": "load",
       "name": "CIS125",
       "x": 740,
@@ -303,7 +303,7 @@
       ]
     },
     {
-      "id": "2cedf21c",
+      "id": "0b6b7f0b",
       "kind": "load",
       "name": "FPGA",
       "x": 740,
@@ -336,17 +336,25 @@
         "ram_block": 294912.0,
         "xcvr_avail": 76,
         "io_avail": 668,
+        "lut_avail": 522720,
+        "ff_avail": 1045440,
+        "dsp_avail": 1968,
+        "cfg_bits": 290744896,
         "data_stages": [
           {
             "id": "drop",
             "name": "Drop dummy pixels",
             "kind": "discard",
-            "pct": 0.01201923076923077
+            "pct": 0.01201923076923077,
+            "lut": 2000,
+            "ff": 3000
           },
           {
             "id": "ramc",
             "name": "RAM controller",
-            "kind": "pass"
+            "kind": "pass",
+            "lut": 12000,
+            "ff": 15000
           },
           {
             "id": "comp",
@@ -354,19 +362,52 @@
             "kind": "reduce",
             "ratio": 1.5,
             "core_rate": 600000000.0,
-            "core_ram": 294912.0
+            "core_ram": 294912.0,
+            "lut": 25000,
+            "ff": 30000,
+            "dsp": 8
           },
           {
             "id": "nandc",
             "name": "NAND controller",
             "kind": "pass",
             "count": 6,
-            "core_rate": 258000000.0
+            "core_rate": 258000000.0,
+            "lut": 4000,
+            "ff": 5000
           },
           {
             "id": "eth",
             "name": "10G Ethernet MAC",
-            "kind": "pass"
+            "kind": "pass",
+            "area": "OBC communication",
+            "count": 2,
+            "lut": 6000,
+            "ff": 9000
+          },
+          {
+            "id": "spw",
+            "name": "SpaceWire codec (TC/HK)",
+            "kind": "control",
+            "area": "OBC communication",
+            "count": 2,
+            "core_rate": 25000000.0,
+            "lut": 1500,
+            "ff": 1800
+          },
+          {
+            "id": "spi",
+            "name": "Sensor SPI master",
+            "kind": "control",
+            "lut": 300,
+            "ff": 400
+          },
+          {
+            "id": "spihk",
+            "name": "HK SPI master",
+            "kind": "control",
+            "lut": 300,
+            "ff": 400
           }
         ],
         "data_routes": [
@@ -476,7 +517,7 @@
       ]
     },
     {
-      "id": "f197d020",
+      "id": "e90dfff1",
       "kind": "load",
       "name": "OBC",
       "x": 740,
@@ -519,7 +560,7 @@
       ]
     },
     {
-      "id": "c19b2186",
+      "id": "d0931be1",
       "kind": "load",
       "name": "DDR4",
       "x": 1040,
@@ -570,7 +611,7 @@
       ]
     },
     {
-      "id": "94639da3",
+      "id": "72802ce7",
       "kind": "load",
       "name": "NAND",
       "x": 1040,
@@ -632,9 +673,9 @@
       ]
     },
     {
-      "id": "413f58ab",
+      "id": "9eec99a4",
       "kind": "load",
-      "name": "Ethernet PHY",
+      "name": "Ethernet PHY A",
       "x": 1040,
       "y": 520,
       "scale": 1.0,
@@ -681,7 +722,215 @@
       ]
     },
     {
-      "id": "94c90b7e",
+      "id": "e69dbdee",
+      "kind": "load",
+      "name": "Ethernet PHY B",
+      "x": 1040,
+      "y": 640,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "Ethernet PHY: the FPGA's MAC (RGMII / SGMII / XFI) to the cable",
+        "manufacturer": "",
+        "mpn": "10GBASE-T PHY",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 40.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 20.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none"
+      },
+      "ports": [
+        {
+          "name": "VDD18",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.45,
+          "max": 0.6
+        },
+        {
+          "name": "VDDIO",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04
+        }
+      ]
+    },
+    {
+      "id": "a825f7f2",
+      "kind": "load",
+      "name": "HK ADC 1",
+      "x": 460,
+      "y": 600,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "8-ch 12-bit HK ADC",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_channels": []
+      },
+      "ports": [
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.005,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.2,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "684e9602",
+      "kind": "load",
+      "name": "HK ADC 2",
+      "x": 460,
+      "y": 700,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "",
+        "manufacturer": "",
+        "mpn": "8-ch 12-bit HK ADC",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 30.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 15.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "none",
+        "data_channels": []
+      },
+      "ports": [
+        {
+          "name": "AVDD",
+          "group": "",
+          "vnom": 1.8,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.005,
+          "max": 0.45,
+          "idle": 0.0,
+          "redundancy": "single"
+        },
+        {
+          "name": "DVDD",
+          "group": "",
+          "vnom": 1.2,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.002,
+          "max": 0.2,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "5d04c688",
+      "kind": "load",
+      "name": "Config flash",
+      "x": 460,
+      "y": 800,
+      "scale": 1.0,
+      "state_overrides": {},
+      "params": {
+        "state": "on",
+        "function": "FPGA configuration memory: golden + update bitstreams, read over Quad SPI",
+        "manufacturer": "",
+        "mpn": "1 Gbit QSPI NOR",
+        "datasheet_url": "",
+        "ref": "",
+        "quantity": 1,
+        "theta_ja": 60.0,
+        "tj_max": 105.0,
+        "in_rel": true,
+        "rel_unit": "FIT",
+        "rel_value": 10.0,
+        "rel_source": "",
+        "t_ref": 25.0,
+        "ea": 0.7,
+        "rel_own": false,
+        "severity": "auto",
+        "rel_n": 1,
+        "rel_k": 1,
+        "data_role": "config",
+        "cfg_size": 1073741824.0,
+        "cfg_images": 2,
+        "cfg_max_s": 1.0
+      },
+      "ports": [
+        {
+          "name": "VCC",
+          "group": "",
+          "vnom": 3.3,
+          "tol": 5,
+          "model": "current",
+          "typ": 0.02,
+          "max": 0.04,
+          "idle": 0.0,
+          "redundancy": "single"
+        }
+      ]
+    },
+    {
+      "id": "7fb57c4e",
       "kind": "load",
       "name": "Ka-band TX",
       "x": 1520,
@@ -735,7 +984,7 @@
       ]
     },
     {
-      "id": "47ba0de1",
+      "id": "858c2bfd",
       "kind": "load",
       "name": "X-band TX",
       "x": 1520,
@@ -791,133 +1040,189 @@
   ],
   "connections": [
     {
-      "src": "85ede44e",
+      "src": "06627417",
       "src_port": 0,
-      "dst": "fcec592b",
+      "dst": "694cd250",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fcec592b",
+      "src": "694cd250",
       "src_port": 0,
-      "dst": "3c4c8fc9",
+      "dst": "3ad2c968",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "fcec592b",
+      "src": "694cd250",
       "src_port": 0,
-      "dst": "caee4625",
+      "dst": "12c7716e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 0,
-      "dst": "2cedf21c",
+      "dst": "0b6b7f0b",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 1,
-      "dst": "2cedf21c",
+      "dst": "0b6b7f0b",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "caee4625",
+      "src": "12c7716e",
       "src_port": 0,
-      "dst": "2cedf21c",
+      "dst": "0b6b7f0b",
       "dst_port": 2,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 1,
-      "dst": "4950d8e2",
+      "dst": "3ee52a35",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 2,
-      "dst": "c19b2186",
+      "dst": "d0931be1",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "caee4625",
+      "src": "12c7716e",
       "src_port": 0,
-      "dst": "94639da3",
+      "dst": "72802ce7",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 1,
-      "dst": "94639da3",
+      "dst": "72802ce7",
       "dst_port": 1,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "caee4625",
+      "src": "12c7716e",
       "src_port": 0,
-      "dst": "f197d020",
+      "dst": "e90dfff1",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "85ede44e",
+      "src": "06627417",
       "src_port": 0,
-      "dst": "94c90b7e",
+      "dst": "7fb57c4e",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "85ede44e",
+      "src": "06627417",
       "src_port": 0,
-      "dst": "47ba0de1",
+      "dst": "858c2bfd",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "3c4c8fc9",
+      "src": "3ad2c968",
       "src_port": 1,
-      "dst": "413f58ab",
+      "dst": "9eec99a4",
       "dst_port": 0,
       "priority": 0,
       "share": 1.0
     },
     {
-      "src": "caee4625",
+      "src": "12c7716e",
       "src_port": 0,
-      "dst": "413f58ab",
+      "dst": "9eec99a4",
       "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3ad2c968",
+      "src_port": 1,
+      "dst": "e69dbdee",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "12c7716e",
+      "src_port": 0,
+      "dst": "e69dbdee",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3ad2c968",
+      "src_port": 1,
+      "dst": "a825f7f2",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3ad2c968",
+      "src_port": 2,
+      "dst": "a825f7f2",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3ad2c968",
+      "src_port": 1,
+      "dst": "684e9602",
+      "dst_port": 0,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "3ad2c968",
+      "src_port": 2,
+      "dst": "684e9602",
+      "dst_port": 1,
+      "priority": 0,
+      "share": 1.0
+    },
+    {
+      "src": "12c7716e",
+      "src_port": 0,
+      "dst": "5d04c688",
+      "dst_port": 0,
       "priority": 0,
       "share": 1.0
     }
   ],
-  "id": "974db87f9bed4ce79639d6a5c5c3f818",
+  "id": "913a48ed63114740af9b51e38e45f0e2",
   "redundancy_groups": [],
   "signal_links": [
     {
-      "id": "04eeeb81",
-      "provider": "4950d8e2",
-      "dependent": "2cedf21c",
+      "id": "68098a5d",
+      "provider": "3ee52a35",
+      "dependent": "0b6b7f0b",
       "label": "pixels",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -929,9 +1234,9 @@
       "dst_fn": "drop"
     },
     {
-      "id": "9c85de46",
-      "provider": "2cedf21c",
-      "dependent": "c19b2186",
+      "id": "47aa5ff8",
+      "provider": "0b6b7f0b",
+      "dependent": "d0931be1",
       "label": "frame store",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -944,9 +1249,9 @@
       "read_back": true
     },
     {
-      "id": "3b7b7d6d",
-      "provider": "2cedf21c",
-      "dependent": "94639da3",
+      "id": "6bcc218f",
+      "provider": "0b6b7f0b",
+      "dependent": "72802ce7",
       "label": "compressed \u21c4 playback",
       "data": true,
       "standard": "Memory / NAND bus",
@@ -959,9 +1264,9 @@
       "read_back": true
     },
     {
-      "id": "f481ed14",
-      "provider": "2cedf21c",
-      "dependent": "413f58ab",
+      "id": "4fad558f",
+      "provider": "0b6b7f0b",
+      "dependent": "9eec99a4",
       "label": "XFI",
       "data": true,
       "standard": "Ethernet 10G",
@@ -971,14 +1276,26 @@
       "payload": "auto",
       "share": 1.0,
       "src_fn": "eth",
-      "own_fwd": 50000.0,
-      "own_back": 50000.0
+      "fill": true
     },
     {
-      "id": "aa8a6639",
-      "provider": "413f58ab",
-      "dependent": "f197d020",
-      "label": "playback \u00b7 TC/HK",
+      "id": "bd82b50b",
+      "provider": "9eec99a4",
+      "dependent": "e90dfff1",
+      "label": "playback",
+      "data": true,
+      "standard": "Ethernet 10G",
+      "lane_rate": 10000000000.0,
+      "lanes": 1,
+      "efficiency": 0.957,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "f2bea890",
+      "provider": "0b6b7f0b",
+      "dependent": "e69dbdee",
+      "label": "XFI",
       "data": true,
       "standard": "Ethernet 10G",
       "lane_rate": 10000000000.0,
@@ -986,13 +1303,104 @@
       "efficiency": 0.957,
       "payload": "auto",
       "share": 1.0,
-      "own_fwd": 50000.0,
+      "src_fn": "eth",
+      "fill": true
+    },
+    {
+      "id": "9f4aaa39",
+      "provider": "e69dbdee",
+      "dependent": "e90dfff1",
+      "label": "playback",
+      "data": true,
+      "standard": "Ethernet 10G",
+      "lane_rate": 10000000000.0,
+      "lanes": 1,
+      "efficiency": 0.957,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "73a33fcc",
+      "provider": "0b6b7f0b",
+      "dependent": "e90dfff1",
+      "label": "TC/HK main",
+      "data": true,
+      "standard": "SpaceWire",
+      "lane_rate": 200000000.0,
+      "lanes": 1,
+      "efficiency": 0.75,
+      "payload": "none",
+      "share": 1.0,
+      "src_fn": "spw",
+      "own_fwd": 200000.0,
       "own_back": 50000.0
     },
     {
-      "id": "67a0ebb5",
-      "provider": "f197d020",
-      "dependent": "94c90b7e",
+      "id": "d1b95a8d",
+      "provider": "0b6b7f0b",
+      "dependent": "e90dfff1",
+      "label": "TC/HK redundant",
+      "data": true,
+      "standard": "SpaceWire",
+      "lane_rate": 200000000.0,
+      "lanes": 1,
+      "efficiency": 0.75,
+      "payload": "none",
+      "share": 1.0,
+      "src_fn": "spw",
+      "standby": true
+    },
+    {
+      "id": "7fd82237",
+      "provider": "0b6b7f0b",
+      "dependent": "a825f7f2",
+      "label": "HK",
+      "data": true,
+      "standard": "SPI",
+      "lane_rate": 10000000.0,
+      "lanes": 1,
+      "efficiency": 0.95,
+      "payload": "auto",
+      "share": 1.0,
+      "src_fn": "spihk",
+      "bus": "SPI HK",
+      "own_fwd": 10000.0,
+      "own_back": 96000.0
+    },
+    {
+      "id": "93441913",
+      "provider": "0b6b7f0b",
+      "dependent": "684e9602",
+      "label": "HK",
+      "data": true,
+      "standard": "SPI",
+      "lane_rate": 10000000.0,
+      "lanes": 1,
+      "efficiency": 0.95,
+      "payload": "auto",
+      "share": 1.0,
+      "src_fn": "spihk",
+      "bus": "SPI HK",
+      "own_fwd": 10000.0,
+      "own_back": 96000.0
+    },
+    {
+      "id": "d1da3c7c",
+      "provider": "5d04c688",
+      "dependent": "0b6b7f0b",
+      "label": "bitstream",
+      "data": true,
+      "standard": "Quad SPI",
+      "lane_rate": 100000000.0,
+      "lanes": 4,
+      "efficiency": 0.98,
+      "payload": "auto",
+      "share": 1.0
+    },
+    {
+      "id": "9f087c69",
+      "provider": "e90dfff1",
+      "dependent": "7fb57c4e",
       "label": "Ka playback",
       "data": true,
       "standard": "SERDES 8b/10b",
@@ -1004,9 +1412,9 @@
       "fill": true
     },
     {
-      "id": "fcf576d5",
-      "provider": "f197d020",
-      "dependent": "47ba0de1",
+      "id": "f0cec564",
+      "provider": "e90dfff1",
+      "dependent": "858c2bfd",
       "label": "X playback",
       "data": true,
       "standard": "LVDS (raw)",
@@ -1018,17 +1426,18 @@
       "fill": true
     },
     {
-      "id": "2fdbe98d",
-      "provider": "2cedf21c",
-      "dependent": "4950d8e2",
+      "id": "a2cdf0d5",
+      "provider": "0b6b7f0b",
+      "dependent": "3ee52a35",
       "label": "sensor config",
       "data": true,
       "standard": "SPI",
       "lane_rate": 10000000.0,
       "lanes": 1,
       "efficiency": 0.95,
-      "payload": "none",
+      "payload": "auto",
       "share": 1.0,
+      "src_fn": "spi",
       "own_fwd": 100000.0,
       "own_back": 20000.0
     }

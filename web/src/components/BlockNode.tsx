@@ -15,7 +15,12 @@ export type BlockNodeData = {
   /** a connection point per signal / data link (see linkPorts) */
   ports?: LinkPort[];
   /** Data view: this block's data budget (null until the first results); undefined = normal view */
-  data?: { row: DataBlockResult | null; margin: number; container?: boolean };
+  data?: {
+    row: DataBlockResult | null;
+    margin: number;
+    container?: boolean;
+    lanes?: { name: string; y: number }[]; // a processor's areas: a row of functions each, named above it
+  };
 };
 export type BlockNodeType = Node<BlockNodeData, "block">;
 
@@ -159,6 +164,14 @@ function DataBody({
           />
           {d.proc_capacity > 0 && (
             <Use label="Datapath" value={pc(d.proc_util)} u={d.proc_util} margin={margin} />
+          )}
+          {d.resources.length > 0 && (
+            <Line
+              k={`Logic (${d.resources.map((x) => x.what.replace("Flip-flops", "FF").replace(" blocks", "")).join(" · ")})`}
+              v={d.resources
+                .map((x) => (x.util !== null ? pc(x.util) : x.need.toLocaleString()))
+                .join(" · ")}
+            />
           )}
           {(d.xcvr_need > 0 || d.io_need > 0) && (
             <Line
@@ -324,7 +337,7 @@ function BlockNodeView({ id, data, selected }: NodeProps<BlockNodeType>) {
       <div
         className={clsx(
           data.data.container
-            ? "h-full w-full rounded-lg border bg-violet-50/40 text-[11px] shadow-sm"
+            ? "relative h-full w-full rounded-lg border bg-violet-50/40 text-[11px] shadow-sm"
             : "w-56 rounded-lg border bg-white text-[11px] shadow-sm",
           selected
             ? "border-blue-600 ring-2 ring-blue-300"
@@ -383,6 +396,24 @@ function BlockNodeView({ id, data, selected }: NodeProps<BlockNodeType>) {
         />
         <LinkHandles id={id} ports={data.ports} />
         <DataBody b={b} row={d} margin={data.data.margin} container={data.data.container} />
+        {data.data.lanes?.map((lane) => {
+          const a = d?.areas.find((x) => x.name === lane.name);
+          return (
+            <div
+              key={lane.name}
+              className="pointer-events-none absolute left-3.5 text-[10px] font-semibold tracking-wide text-violet-800 uppercase"
+              style={{ top: lane.y - 15 }}
+            >
+              {lane.name}
+              {a && (
+                <span className="ml-2 font-normal tracking-normal text-slate-500 normal-case">
+                  {a.links} links · {bitRate(a.rate_in)} in · {bitRate(a.rate_out)} out
+                  {a.lut ? ` · ${a.lut.toLocaleString()} LUT` : ""}
+                </span>
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   }

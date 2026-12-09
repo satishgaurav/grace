@@ -79,15 +79,25 @@ def build_data_example() -> Project:
         # come back to be compressed, then the NAND controllers (one per NAND interface) write them away
         "data_stages": [
             # Readout_Calcs: each 416-pixel segment starts with 5 dummy pixels, not stored
-            {"id": "drop", "name": "Drop dummy pixels", "kind": "discard", "pct": 5 / 416},
-            {"id": "ramc", "name": "RAM controller", "kind": "pass"},
+            {"id": "drop", "name": "Drop dummy pixels", "kind": "discard", "pct": 5 / 416, "lut": 2000, "ff": 3000},
+            {"id": "ramc", "name": "RAM controller", "kind": "pass", "lut": 12000, "ff": 15000},
             # the compressor IP: 600 MB/s and 8 x 36 kbit BRAM per core (FPGA_RAM sheet)
             {"id": "comp", "name": "Lossless compression", "kind": "reduce", "ratio": 1.5, "core_rate": 600e6,
-             "core_ram": 288 * KBIT},
+             "core_ram": 288 * KBIT, "lut": 25000, "ff": 30000, "dsp": 8},
             # NAND sheet: one controller per interface, 258 MB/s each at the typical program time
             # they also read the NAND back between runs (a two-way link), on to the Ethernet MAC
-            {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6},
-            {"id": "eth", "name": "10G Ethernet MAC", "kind": "pass"}],
+            {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6, "lut": 4000,
+             "ff": 5000},
+            # OBC communication: playback over two 10G Ethernet ports working in parallel, telecommands and
+            # housekeeping over a main + redundant SpaceWire
+            {"id": "eth", "name": "10G Ethernet MAC", "kind": "pass", "area": "OBC communication", "count": 2,
+             "lut": 6000, "ff": 9000},
+            {"id": "spw", "name": "SpaceWire codec (TC/HK)", "kind": "control", "area": "OBC communication",
+             "count": 2, "core_rate": 25e6, "lut": 1500, "ff": 1800},
+            # control & housekeeping: one SPI master configures the sensor, another reads two housekeeping ADCs
+            # on one bus
+            {"id": "spi", "name": "Sensor SPI master", "kind": "control", "lut": 300, "ff": 400},
+            {"id": "spihk", "name": "HK SPI master", "kind": "control", "lut": 300, "ff": 400}],
         "data_routes": [{"from": "drop", "to": "ramc"}, {"from": "ramc", "to": "comp"},
                         {"from": "comp", "to": "nandc"}, {"from": "nandc", "to": "eth"}],
         # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
@@ -112,6 +122,21 @@ def build_data_example() -> Project:
     phy.ports = [{"name": "VDD18", "vnom": 1.8, "tol": 5, "model": "current", "typ": 0.45, "max": 0.6},
                  {"name": "VDDIO", "vnom": 3.3, "tol": 5, "model": "current", "typ": 0.02, "max": 0.04}]
     phy.params["mpn"] = "10GBASE-T PHY"
+    phy.name = "Ethernet PHY A"
+    phy_b = instantiate(p, lib["eth_phy"], 1040, 640)
+    phy_b.name, phy_b.ports, phy_b.params["mpn"] = "Ethernet PHY B", [dict(x) for x in phy.ports], "10GBASE-T PHY"
+    hk = []
+    for k, y in ((1, 600), (2, 700)):
+        a = instantiate(p, lib["adc"], 460, y)
+        a.name = f"HK ADC {k}"
+        # housekeeping ADCs (temperatures, voltages): their samples come back over the SPI bus, as its own
+        # traffic - not on the data path
+        a.params.update({"data_role": "none", "mpn": "8-ch 12-bit HK ADC", "data_channels": []})
+        a.ports[0]["typ"], a.ports[1]["typ"] = 0.005, 0.002
+        hk.append(a)
+    cfg = instantiate(p, lib["cfg_flash"], 460, 800)
+    cfg.name = "Config flash"
+    cfg.params.update({"mpn": "1 Gbit QSPI NOR", "cfg_size": 1024.0 * 1024**2, "cfg_images": 2, "cfg_max_s": 1.0})
     tx = instantiate(p, lib["generic_load"], 1520, 260)
     tx.name = "Ka-band TX"
     tx.ports[0].update(name="VIN", vnom=12.0, typ=25.0, max=30.0, idle=2.0)
@@ -143,9 +168,15 @@ def build_data_example() -> Project:
     p.connect(src.id, 0, xtx.id, 0)
     p.connect(pmic.id, 1, phy.id, 0)
     p.connect(ldo.id, 0, phy.id, 1)
+    p.connect(pmic.id, 1, phy_b.id, 0)
+    p.connect(ldo.id, 0, phy_b.id, 1)
+    for a in hk:
+        p.connect(pmic.id, 1, a.id, 0)
+        p.connect(pmic.id, 2, a.id, 1)
+    p.connect(ldo.id, 0, cfg.id, 0)
 
     def data_link(a, b, label, standard, **kw):
-        link = p.add_signal_link(a.id, b.id, label)
+        link = p.add_signal_link(a.id, b.id, label, data=True)
         link.update({"data": True, **link_defaults(standard), **kw})
 
     data_link(sensor, fpga, "pixels", "SERDES 8b/10b", lanes=20, dst_fn="drop")
@@ -155,12 +186,20 @@ def build_data_example() -> Project:
     # Ethernet MAC, through the PHY to the OBC (its commands back and the payload's housekeeping ride along),
     # then to both transmitters in proportion to what each can send
     data_link(fpga, nand, "compressed ⇄ playback", BLOCK_CHECKED, src_fn="nandc", read_back=True)
-    data_link(fpga, phy, "XFI", "Ethernet 10G", src_fn="eth", own_fwd=50e3, own_back=50e3)
-    data_link(phy, mcu, "playback · TC/HK", "Ethernet 10G", own_fwd=50e3, own_back=50e3)
+    # two Ethernet ports in parallel: the playback is shared between them by capacity
+    for x in (phy, phy_b):
+        data_link(fpga, x, "XFI", "Ethernet 10G", src_fn="eth", fill=True)
+        data_link(x, mcu, "playback", "Ethernet 10G")
+    # telecommands and housekeeping: SpaceWire, main and redundant (cold standby)
+    data_link(fpga, mcu, "TC/HK main", "SpaceWire", src_fn="spw", payload="none", own_fwd=200e3, own_back=50e3)
+    data_link(fpga, mcu, "TC/HK redundant", "SpaceWire", src_fn="spw", payload="none", standby=True)
+    for a in hk:
+        data_link(fpga, a, "HK", "SPI", lane_rate=10e6, src_fn="spihk", bus="SPI HK", own_fwd=10e3, own_back=96e3)
+    data_link(cfg, fpga, "bitstream", "Quad SPI")
     data_link(mcu, tx, "Ka playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6, fill=True)
     data_link(mcu, xtx, "X playback", "LVDS (raw)", lanes=2, lane_rate=400e6, fill=True)
     # a control line, not on the data path: the FPGA sets the sensor's registers over SPI and reads its status
-    data_link(fpga, sensor, "sensor config", "SPI", lane_rate=10e6, payload="none", own_fwd=100e3, own_back=20e3)
+    data_link(fpga, sensor, "sensor config", "SPI", lane_rate=10e6, src_fn="spi", own_fwd=100e3, own_back=20e3)
     return p
 
 
@@ -254,7 +293,7 @@ def build_smallsat_data_example() -> Project:
     p.connect(ldo.id, 0, obc.id, 0)
 
     def data_link(a, b, label, standard, **kw):
-        link = p.add_signal_link(a.id, b.id, label)
+        link = p.add_signal_link(a.id, b.id, label, data=True)
         link.update({"data": True, **link_defaults(standard), **kw})
 
     data_link(cam, fpga, "frames", "Camera Link", dst_fn="grab")

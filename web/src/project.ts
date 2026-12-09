@@ -152,19 +152,38 @@ export function removeBlocks(project: Project, ids: Set<string>): Project {
 export const linksOf = (p: Project) => p.signal_links ?? [];
 export const linkEdgeId = (l: SignalLink) => `link:${l.id}`;
 
-export function linkError(p: Project, provider: string, dependent: string): string | null {
+/** Why a link can't be drawn, or null. Two blocks have one plain link, but any number of data links (main and
+ * redundant SpaceWire, two Ethernet ports) - ``data``: the new one is a data link (model.add_signal_link). */
+export function linkError(
+  p: Project,
+  provider: string,
+  dependent: string,
+  data = false,
+): string | null {
   if (provider === dependent) return "a block can't depend on itself";
   if (!p.blocks.some((b) => b.id === provider) || !p.blocks.some((b) => b.id === dependent))
     return "unknown block";
-  if (linksOf(p).some((l) => l.provider === provider && l.dependent === dependent))
-    return "these blocks are already linked";
+  const same = linksOf(p).filter((l) => l.provider === provider && l.dependent === dependent);
+  if (same.length && !(data && same.every((l) => l.data))) return "these blocks are already linked";
   return null;
 }
 
-export function addLink(p: Project, provider: string, dependent: string, label = ""): Project {
-  const err = linkError(p, provider, dependent);
+export function addLink(
+  p: Project,
+  provider: string,
+  dependent: string,
+  label = "",
+  data = false,
+): Project {
+  const err = linkError(p, provider, dependent, data);
   if (err) throw new Error(err);
-  const link = { id: randomId(4), provider, dependent, label: label.trim() };
+  const link = {
+    id: randomId(4),
+    provider,
+    dependent,
+    label: label.trim(),
+    ...(data ? { data } : {}),
+  };
   return { ...p, signal_links: [...linksOf(p), link] };
 }
 
@@ -901,7 +920,7 @@ export function pasteClip(
   for (const l of clip.links ?? []) {
     // the link with all its settings (data link, interface, lanes, functions, two-way, own traffic ...)
     const before = new Set(linksOf(project).map((x) => x.id));
-    project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label);
+    project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label, !!l.data);
     const made = linksOf(project).find((x) => !before.has(x.id));
     if (made) {
       const { id: _id, provider: _p, dependent: _d, ...rest } = structuredClone(l);

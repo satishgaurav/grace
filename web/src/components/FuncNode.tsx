@@ -2,7 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
 import { memo } from "react";
 import { FN_W } from "../fnLayout";
-import { byteRate, num } from "../format";
+import { bitRate, byteRate, num } from "../format";
 import type { LinkPort } from "../linkPorts";
 import type { DataBlockResult } from "../types";
 import { LinkHandles } from "./BlockNode";
@@ -22,6 +22,7 @@ const KIND: Record<string, string> = {
   discard: "drops",
   reduce: "reduces",
   add: "adds",
+  control: "control IP",
 };
 
 /** A function inside a processor on the Data view: what it does, what goes in and out, its instances. */
@@ -31,7 +32,7 @@ function FuncNodeView({ id, data, selected }: NodeProps<FuncNodeType>) {
   const what =
     data.kind === "reduce"
       ? `÷${num(Number(s.ratio ?? 1))}`
-      : data.kind === "pass"
+      : data.kind === "pass" || data.kind === "control"
         ? ""
         : `${data.kind === "discard" ? "−" : "+"}${num(Number(s.pct ?? 0) * 100)} %`;
   const u = r?.util ?? null;
@@ -45,7 +46,9 @@ function FuncNodeView({ id, data, selected }: NodeProps<FuncNodeType>) {
             ? "border-2 border-red-600"
             : u !== null && u > data.margin
               ? "border-2 border-amber-500"
-              : "border-violet-400",
+              : data.kind === "control"
+                ? "border-dashed border-emerald-500"
+                : "border-violet-400",
       )}
       style={{ width: FN_W }}
     >
@@ -56,7 +59,13 @@ function FuncNodeView({ id, data, selected }: NodeProps<FuncNodeType>) {
         </span>
       </div>
       <div className="flex justify-between gap-1 text-slate-600 tabular-nums">
-        <span>{r ? `${byteRate(r.rate_in / 8)} → ${byteRate(r.rate_out / 8)}` : "–"}</span>
+        <span>
+          {!r
+            ? "–"
+            : data.kind === "control" // its links' own traffic: received / sent
+              ? `↓ ${bitRate(r.rate_in)} ↑ ${bitRate(r.rate_out)}`
+              : `${byteRate(r.rate_in / 8)} → ${byteRate(r.rate_out / 8)}`}
+        </span>
         {r && r.cores > 0 && (
           <span className="text-slate-500">
             ×{r.cores}
@@ -64,6 +73,11 @@ function FuncNodeView({ id, data, selected }: NodeProps<FuncNodeType>) {
           </span>
         )}
       </div>
+      {r && (r.lut > 0 || r.dsp > 0) && (
+        <div className="text-[10px] text-slate-500 tabular-nums">
+          {r.lut.toLocaleString()} LUT · {r.ff.toLocaleString()} FF{r.dsp ? ` · ${r.dsp} DSP` : ""}
+        </div>
+      )}
       {u !== null && (
         <div className="mt-0.5 h-1 rounded bg-slate-200">
           <div

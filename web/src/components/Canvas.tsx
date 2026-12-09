@@ -464,6 +464,7 @@ export function Canvas({
                     row: dataRows.get(b.id) ?? null,
                     margin: dataResult?.max_util ?? 0.8,
                     container: !!box,
+                    lanes: box?.lanes,
                   }
                 : undefined,
           },
@@ -647,7 +648,7 @@ export function Canvas({
       // interface is; grey and dashed to a block outside the data budget
       // a control line (only its own traffic: commands, housekeeping, configuration) is green and dotted
       const r = rates.get(l.id);
-      const control = l.payload === "none";
+      const control = (r?.payload ?? l.payload) === "none"; // also "auto" that the engine made one
       const color = !r
         ? "slate"
         : r.severity === "error"
@@ -660,10 +661,15 @@ export function Canvas({
       // both ways: what is written / sent, and what is read back / replied
       const back = r ? r.back_rate + r.own_back : 0;
       const twoWay = !!l.read_back || back > 0;
+      // a redundant link carries nothing until the main fails: grey, long dashes, how busy it would be then
+      const standby = !!l.standby;
       const label = [
         l.label,
-        r && (twoWay ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(back)} ←` : bitRate(r.rate)),
-        r && r.util !== null
+        standby
+          ? r &&
+            `standby · takes over ${bitRate(r.failover_load)} = ${Math.round((r.failover_util ?? 0) * 100)} %`
+          : r && (twoWay ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(back)} ←` : bitRate(r.rate)),
+        !standby && r && r.util !== null
           ? `${r.bus ? `bus ${r.bus} ` : ""}${Math.round(r.util * 100)} %`
           : null,
       ]
@@ -692,9 +698,15 @@ export function Canvas({
             }
           : {}),
         style: {
-          strokeWidth: control ? 1.5 : 2,
-          stroke: `var(--color-${color}-500)`,
-          ...(!r ? { strokeDasharray: "4 3" } : control ? { strokeDasharray: "2 3" } : {}),
+          strokeWidth: control || standby ? 1.5 : 2,
+          stroke: `var(--color-${standby && color !== "red" ? "slate" : color}-500)`,
+          ...(!r
+            ? { strokeDasharray: "4 3" }
+            : standby
+              ? { strokeDasharray: "8 5" }
+              : control
+                ? { strokeDasharray: "2 3" }
+                : {}),
         },
       };
     });
@@ -872,7 +884,7 @@ export function Canvas({
             ? "a function can't feed itself"
             : null
           : "inside a processor, join its functions to each other"
-        : linkError(useStore.getState().project, a.block, b.block);
+        : linkError(useStore.getState().project, a.block, b.block, dataMode);
     return { a, b, err };
   };
   const busOf = (id: string) => junctions.find((j) => j.bus.id === id)?.bus;
@@ -926,14 +938,25 @@ export function Canvas({
       // drawn in the Data view: a data link - to or from a memory / storage over the FPGA's own bus, otherwise
       // SpaceWire until its interface is set
       edit((p) => {
-        const next = addLink(p, a.block, b.block);
+        // a second data link between the same two blocks: the redundant one (main + redundant SpaceWire, ...)
+        const again = linksOf(p).some(
+          (l) => l.data && l.provider === a.block && l.dependent === b.block,
+        );
+        const next = addLink(p, a.block, b.block, again ? "redundant" : "", dataMode);
         if (!dataMode) return next;
         const id = linksOf(next).at(-1)!.id;
         const role = (bid: string) => p.blocks.find((x) => x.id === bid)?.params.data_role;
-        const bus = [role(a.block), role(b.block)].some((r) => r === "memory" || r === "storage");
+        const roles = [role(a.block), role(b.block)];
+        const std = roles.some((r) => r === "memory" || r === "storage")
+          ? { ...SPACEWIRE, standard: "Memory / NAND bus", lane_rate: 0 }
+          : roles.includes("config")
+            ? { ...SPACEWIRE, standard: "Quad SPI", lane_rate: 100e6, lanes: 4, efficiency: 0.98 }
+            : role(b.block) === "producer" // into an ADC / a sensor: its control (SPI) line
+              ? { ...SPACEWIRE, standard: "SPI", lane_rate: 50e6, efficiency: 0.95 }
+              : SPACEWIRE;
         return updateLink(next, id, {
-          data: true,
-          ...(bus ? { ...SPACEWIRE, standard: "Memory / NAND bus", lane_rate: 0 } : SPACEWIRE),
+          ...std,
+          ...(again ? { standby: true } : {}),
           ...(a.fn ? { src_fn: a.fn } : {}),
           ...(b.fn ? { dst_fn: b.fn } : {}),
         });
@@ -1000,6 +1023,38 @@ export function Canvas({
         // a selected wire or link stays under the blocks, so it never stops a block being clicked
         elevateEdgesOnSelect={false}
         onConnect={onConnect}
+        // magnetic: a link dropped near a diamond / square snaps to it, and one dropped anywhere on a block or a
+        // function joins it there
+        connectionRadius={40}
+        onConnectEnd={(event, cs) => {
+          if (!cs.fromHandle || cs.toHandle || !cs.fromNode) return; // nothing drawn, or it found a handle
+          const fromId = cs.fromHandle.id ?? "";
+          if (!["sig-out", "fn-out", "sig-in", "fn-in"].includes(fromId)) return;
+          const pt = "changedTouches" in event ? event.changedTouches[0] : event;
+          const over = document
+            .elementsFromPoint(pt.clientX, pt.clientY)
+            .map((el) => el.closest(".react-flow__node"))
+            .find((el) => el && el.getAttribute("data-id") !== cs.fromNode!.id);
+          const id = over?.getAttribute("data-id");
+          if (!id || id.startsWith("bus:")) return;
+          const fn = !!parseFnNode(id);
+          const from = cs.fromNode.id;
+          onConnect(
+            fromId.endsWith("out")
+              ? {
+                  source: from,
+                  sourceHandle: fromId,
+                  target: id,
+                  targetHandle: fn ? "fn-in" : "sig-in",
+                }
+              : {
+                  source: id,
+                  sourceHandle: fn ? "fn-out" : "sig-out",
+                  target: from,
+                  targetHandle: fromId,
+                },
+          );
+        }}
         isValidConnection={(c) => validity(c as FlowConnection) === null}
         onPaneClick={() => select([])}
         deleteKeyCode={["Backspace", "Delete"]}

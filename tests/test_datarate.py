@@ -45,7 +45,7 @@ def test_cis125_example():
     assert sensor.rate_out / 8e6 == pytest.approx(1937.105 * 416 / 411, abs=1e-3)
     assert links(d)[("CIS125", "FPGA")].util == pytest.approx(0.48428 * 416 / 411, abs=1e-4)
     # after the FPGA drops the dummies: the workbook's figures (C157/D157: PAN 1408.8, MS 528.3 MB/s)
-    drop, ramc, comp, nandc, eth = fpga.stages
+    drop, ramc, comp, nandc, eth, *_control = fpga.stages
     assert drop["rate_out"] / 8e6 == pytest.approx(1937.105, abs=1e-3) and drop["cores"] == 0
     # 1.5:1 compression into the NAND (E59); while imaging nothing is played back
     assert fpga.rate_out / 8e6 == pytest.approx(1291.403, abs=1e-3)
@@ -82,7 +82,7 @@ def test_cis125_example():
     names = [[h["name"] for h in path] for path in d.paths]
     assert names[0] == ["CIS125", "FPGA · Drop dummy pixels", "FPGA · RAM controller", "DDR4",
                         "FPGA · Lossless compression", "FPGA · NAND controller", "NAND",
-                        "FPGA · NAND controller (read back)", "FPGA · 10G Ethernet MAC", "Ethernet PHY", "OBC",
+                        "FPGA · NAND controller (read back)", "FPGA · 10G Ethernet MAC", "Ethernet PHY A", "OBC",
                         "Ka-band TX"]
     assert names[1][-1] == "X-band TX"
     assert nand.mission_writes == pytest.approx(nand.mission_bytes / (3 * 189 * GBYTE))
@@ -189,7 +189,8 @@ def test_calculation_sheet_follows_the_workbook():
     cands = next(it for it in fpga["items"] if "columns" in it and it["columns"][1] == "Device")
     fits = {r[1]: r[-1] for r in cands["rows"]}
     assert fits["XQKU15P"] == "yes" and fits["MPF500T"] == "no"
-    assert _value(fpga, "Transceivers needed") == 21 and _value(fpga, "I/O pins needed") == 170 + 38 + 4  # links + control + sensor SPI; 10G Ethernet: 1 transceiver
+    assert _value(fpga, "Transceivers needed") == 22 and _value(fpga, "I/O pins needed") == 170 + 38 + 4 + 16 + 5  # links + control + sensor SPI + 2 SpaceWire
+    # + HK SPI bus (4 + a chip select); 2 x 10G Ethernet: a transceiver each; the configuration pins are dedicated
     assert _value(s["link:CIS125 → FPGA (pixels)"], "Pixel capacity") == pytest.approx(2666.667, abs=1e-3)  # E49
 
 
@@ -199,7 +200,7 @@ def test_processor_io_and_datapath_checks():
     fpga.params.update({"xcvr_avail": 16, "io_avail": 100, "proc_clock": 100e6, "proc_width": 120})
     d = compute(p)
     msgs = " ".join(i.message for i in d.issues)
-    assert "21 transceivers, 16 available" in msgs and "212 I/O pins, 100 available" in msgs
+    assert "22 transceivers, 16 available" in msgs and "233 I/O pins, 100 available" in msgs
     assert rows(d)["FPGA"].proc_util == pytest.approx(15496.84e6 * 416 / 411 / 12e9, rel=1e-4)
     assert "datapath" in msgs  # 129 % of 100 MHz x 120 bit
 
@@ -637,3 +638,108 @@ def test_two_rams_each_with_its_own_controller_and_an_unwired_copy_gets_nothing(
     st = {x["id"]: x for x in r["F"].stages}
     assert st["spare"]["rate_in"] == 0  # unwired: no data until it is connected
     assert [c["to"] for c in r["F"].controllers if c["what"].endswith("controller")][:2] == ["D1", "D2"]
+
+
+# -- control IPs, redundant links, FPGA resources, configuration memory ------------------------------------
+def _payload_fpga(**extra_links):
+    p = _project(
+        ("ADC", {"data_role": "producer", "data_channels": [{"type": "samples", "adc_ch": 1, "sps": 10e6,
+                                                             "bits": 16}]}),
+        ("ADC2", {"data_role": "producer", "data_channels": [{"type": "samples", "adc_ch": 1, "sps": 10e6,
+                                                              "bits": 16}]}),
+        ("F", {"data_role": "processor", "lut_avail": 10_000, "ff_avail": 20_000, "dsp_avail": 10,
+               "data_stages": [
+                   {"id": "rx", "name": "ADC receiver", "kind": "pass", "lut": 500, "ff": 800},
+                   {"id": "cmp", "name": "Compression", "kind": "reduce", "ratio": 2, "lut": 6000, "ff": 9000,
+                    "dsp": 4, "core_rate": 100e6, "count": 1},
+                   {"id": "spi", "name": "SPI master", "kind": "control", "lut": 300, "ff": 400,
+                    "core_rate": 1e6, "count": 1},
+                   {"id": "eth", "name": "Ethernet MAC", "kind": "pass", "area": "OBC communication",
+                    "lut": 4000, "ff": 6000}],
+               "data_routes": [{"from": "rx", "to": "cmp"}, {"from": "cmp", "to": "eth"}]}),
+        ("OBC", {"data_role": "none"}),
+        links=[("ADC", "F", {"standard": "LVDS (raw)", "dst_fn": "rx"}),
+               ("F", "ADC", {"standard": "SPI", "src_fn": "spi", "own_fwd": 1e6, "own_back": 1e6, "bus": "SPI0"}),
+               ("F", "ADC2", {"standard": "SPI", "src_fn": "spi", "own_fwd": 1e6, "own_back": 1e6, "bus": "SPI0"}),
+               ("F", "OBC", {"standard": "Ethernet 100M", "src_fn": "eth"}),
+               *extra_links.get("links", [])])
+    return p
+
+
+def test_an_spi_ip_to_adcs_is_a_control_line_not_the_data():
+    d = compute(_payload_fpga())
+    r = rows(d)
+    assert not [i for i in d.issues if "loop" in i.message]
+    spi = links(d)[("F", "ADC")]
+    assert spi.payload == "none" and spi.rate == pytest.approx(1e6)  # its own traffic, not 80 Mbit/s of data
+    assert spi.bus_links == 2 and spi.bus_rate == pytest.approx(4e6)  # one SPI bus to both ADCs
+    assert r["OBC"].rate_in == pytest.approx(80e6)  # the data path doesn't fork into the SPI
+    st = {x["id"]: x for x in r["F"].stages}
+    assert st["spi"]["rate_in"] == pytest.approx(2e6) and st["spi"]["rate_out"] == pytest.approx(2e6)
+    assert st["spi"]["area"] == "Control & housekeeping"
+    # a link drawn from the processor's output into an ADC is a control line by default too
+    p = _payload_fpga()
+    l = next(x for x in p.signal_links if x["dependent"] == next(b for b in p.blocks if p.blocks[b].name == "ADC2"))
+    l.pop("src_fn")
+    assert links(compute(p))[("F", "ADC2")].rate == pytest.approx(1e6)
+
+
+def test_fpga_resources_and_areas():
+    r = rows(compute(_payload_fpga()))["F"]
+    res = {x["what"]: x for x in r.resources}
+    assert res["LUTs"]["need"] == 500 + 6000 + 300 + 4000 and res["LUTs"]["util"] == pytest.approx(1.08)
+    assert r.severity == "error"  # more LUTs than the part has
+    areas = {a["name"]: a for a in r.areas}
+    assert set(areas) == {"Data path", "Control & housekeeping", "OBC communication"}
+    assert areas["OBC communication"]["lut"] == 4000 and areas["OBC communication"]["rate_out"] == pytest.approx(80e6)
+    assert areas["Control & housekeeping"]["links"] == 2
+
+
+def test_main_and_redundant_links_and_parallel_ones():
+    p = _payload_fpga()
+    f = next(b for b in p.blocks if p.blocks[b].name == "F")
+    obc = next(b for b in p.blocks if p.blocks[b].name == "OBC")
+    red = p.add_signal_link(f, obc, "Ethernet B", data=True)
+    red.update({**link_defaults("Ethernet 10M (T1S)"), "src_fn": "eth", "standby": True})
+    d = compute(p)
+    b = next(l for l in d.links if l.label == "Ethernet B")
+    assert b.rate == 0 and b.standby
+    assert b.failover_util == pytest.approx(80e6 / b.capacity) and b.severity == "error"  # 10M can't take over
+    assert rows(d)["OBC"].rate_in == pytest.approx(80e6)
+    # both working in parallel: they share the data by capacity, the OBC gets it once
+    red.update({**link_defaults("Ethernet 100M"), "standby": False})
+    d = compute(p)
+    assert rows(d)["OBC"].rate_in == pytest.approx(80e6)
+    assert [round(l.rate) for l in d.links if l.dst_name == "OBC"] == [40e6, 40e6]
+    assert sum(1 for path in d.paths if path[-1]["name"] == "OBC") == 1  # one path, not two
+
+
+def test_configuration_memory():
+    p = _project(
+        ("F", {"data_role": "processor", "cfg_bits": 128 * MBIT}),
+        ("CFG", {"data_role": "config", "cfg_size": 256 * MBIT, "cfg_images": 2, "cfg_max_s": 0.2}),
+        links=[("CFG", "F", {"standard": "Quad SPI"})])
+    d = compute(p)
+    cfg = rows(d)["CFG"]
+    assert cfg.cfg_need == 256 * MBIT and cfg.util == pytest.approx(1.0) and cfg.severity == "error"  # too slow
+    assert cfg.cfg_time == pytest.approx(128 * MBIT / (4 * 100e6 * 0.98))
+    assert any("configuration takes" in i.message for i in d.issues)  # 0.34 s > 0.2 s
+    assert links(d)[("CFG", "F")].payload == "none"
+    assert [c["what"] for c in rows(d)["F"].controllers] == ["Configuration interface"]
+
+
+def test_one_spi_master_drives_a_bus_and_two_ports_dont_double_the_playback():
+    r = rows(compute(_payload_fpga()))["F"]
+    spi = [c for c in r.controllers if c["what"].startswith("SPI master")]
+    assert len(spi) == 1 and spi[0]["to"] == "ADC, ADC2" and spi[0]["detail"] == "bus SPI0: 2 devices"
+    on_bus = [x for x in r.io_detail if x["standard"] == "SPI"]
+    assert [x["pins"] for x in on_bus] == [4, 1]  # SCLK, MOSI, MISO, CS - then a chip select
+    # the imager plays back over two Ethernet PHYs to the same two transmitters: no more than they can send
+    p = build_data_example()
+    p.settings["active_system_state"] = None
+    d = compute(p)
+    tx = {b.name: b for b in d.blocks if b.role == "downlink"}
+    assert tx["Ka-band TX"].dl_playback == pytest.approx(1.71e9) and tx["X-band TX"].dl_playback == pytest.approx(
+        213.75e6)
+    eth = [l for l in d.links if l.label == "XFI"]
+    assert [l.rate for l in eth] == [pytest.approx((1.71e9 + 213.75e6) / 2)] * 2  # shared by the two ports
