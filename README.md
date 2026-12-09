@@ -2,8 +2,9 @@
 
 *Mother Tree for System Architecture*
 
-Tool for (1) steady-state power / heat estimation of an electronics power architecture and
-(2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data.
+Tool for (1) steady-state power / heat estimation of an electronics power architecture,
+(2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data and
+(3) the data-rate budget: link, RAM, external memory and storage throughput and capacity.
 The app runs in the browser (React + React Flow, built with Vite+) on a local or hosted FastAPI server that
 runs the Python engine; there is also a CLI. (The Qt desktop app was retired in 0.2.0 - see
 [Changes in 0.2.0](#changes-in-020).)
@@ -95,11 +96,11 @@ and edit the shared global part library.
   (or "Base"); only blocks that differ between modes need a per-state override. CLI: `--system-state NAME`.
 * Each block shows heat vs. power passed on, efficiency, Tj and a heat bar (dimmed when Off/Idle); each wire
   shows V / I / P.
-* Results (bottom): power table, reliability table with the R(t) chart, FMECA and issues.
+* Results (bottom): power table, reliability table with the R(t) chart, FMECA, data rates and issues.
 * Toolbar settings: typical/maximum load scenario, **source voltage corner** (Min/Typical/Max, for uncontrolled
   sources), ambient temperature, mission time (hours or years, 1 y = 8760 h), Arrhenius derating on/off.
   The power and loss-of-mission reliability summary stays visible at the right.
-* **Export** (toolbar *CSV* / *Excel*): every results table - Power, Connections, Reliability, FMECA, Issues - as
+* **Export** (toolbar *CSV* / *Excel*): every results table - Power, Connections, Reliability, FMECA, Data links/blocks, Issues - as
   one CSV file or an Excel workbook with a sheet per table. CLI: `powertree-cli board.json --export FILE`.
 * **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
   unit, data source, reference temperature, Ea and failure modes - edit them on one block and the others
@@ -311,9 +312,50 @@ uncontrolled source outputs whichever corner the toolbar's **Source voltage** co
 about (same way the existing Typical/Maximum load scenario already works) to check a regulator's `Vin
 min/max` and headroom across the whole unregulated range.
 
+## Data-rate budget
+Inspired by an imager's sizing workbook: how fast data is made, how it is buffered, compressed and stored, and
+whether every link, RAM and storage device keeps up. Toolbar *Data example* loads a worked case (a TDI sensor
+at 450 km / 0.5 m GSD over 20 x 2 Gbit/s 8b/10b lanes into an FPGA, raw pixels through a x16 DDR4-2400,
+1.5:1 compression into three NV-DDR3 SLC NAND devices, MCU housekeeping over CAN). Its numbers match the
+workbook (1937 MB/s, link 48 % busy, DDR4 96 %, NAND 516 / 168 MB/s per device).
+
+* **Data role** (properties panel, *Data*, on a load):
+  * *producer* - a sensor or instrument. Image channels: pixels per row x rows read out (TDI sections, bands)
+    x bits per pixel at the line rate (÷ a factor per channel, e.g. 2 for a multispectral band). The line rate
+    is fixed, or from the orbit: ground speed sqrt(g Re⁴ / (Re + h)³) / GSD. Fixed-rate channels for telemetry
+    and housekeeping.
+  * *processor* - an FPGA or MCU: passes on what it receives, compressed by the *Compression ratio* (use the
+    worst case). Its *Buffers* (in lines of an incoming channel, or kbit/Mbit, x copies) are each rounded up to
+    whole RAM blocks (UltraRAM 288 kbit, BRAM 36, LSRAM 20) and checked against its *Internal RAM*; *external*
+    buffers go to the memory it sends raw data to. A compressor throughput per core gives the cores needed
+    (and their RAM).
+  * *memory* - external RAM (DDR3/4/5, LPDDR4/4X/5, QDR-II+/IV, SDRAM, SRAM, HyperRAM, MRAM; picking one fills
+    in typical values): usable bandwidth = MT/s x width x efficiency x pixel packing (whole pixels per
+    width x burst bits: DDR4 x16 BL8 = 10 x 12-bit pixels in 128 bits); demand = data in x accesses per byte
+    (2 = written and read back on one bus, 1 for QDR's separate ports). Capacity vs. the external buffers.
+  * *storage* - NAND, eMMC, SSD: write speed per device (NAND: from the NV-DDR/NV-DDR2/NV-DDR3/Toggle interface
+    rate, page + spare + command bytes and the page program time, with LUNs interleaved per interface -
+    typical and at end of life), devices = the block's Quantity, devices needed, time to fill, the longest
+    run, and full-capacity writes over the mission vs. its P/E endurance.
+* **Data links**: draw a signal link (bottom ◆ to top ◆) and tick *Data link*. Pick the interface -
+  SpaceWire, SpaceFibre, CAN 2.0 / FD, UART, RS-422/485, SPI, I2C, MIL-STD-1553B, Ethernet, LVDS, SERDES
+  8b/10b or 64b/66b, PCIe, a parallel bus, *Memory / NAND bus* (checked on the memory/storage block) or Custom -
+  and its lane rate, lanes and efficiency (line code, framing, protocol) are filled in; edit them to suit.
+  Usable capacity = lane rate x lanes x efficiency. A link carries the provider's output (after compression)
+  or, with *Carries: raw*, what it receives (*auto*: raw into a memory), times its *Share of the stream*.
+  A data link is still a signal link: the dependent loses its function when the provider fails.
+* **Results**: each data link shows its rate and how busy it is on the canvas (amber above the margin, red over
+  capacity). The *Data* tab lists links and blocks and sets the margin (warn above 80 % busy by default) and
+  the *Longest run* the storage must hold. Rates are for the active system state - a block that isn't On makes
+  and passes no data - and mission averages / storage wear use the mission profile (Reliability tab).
+* Units: rates are decimal (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary
+  (1 Mbit = 1024² bit, 1 GB = 1024³ B), as FPGA, DRAM and NAND datasheets quote them.
+
 ## Limits to be aware of
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
+* Data rates are average throughput: no burst/latency or FIFO depth analysis, no read-back or playback traffic
+  from storage, and memory efficiency is one figure rather than a DRAM controller model.
 * Reliability is a parts-count prediction with constant failure rates (time-weighted over the mission profile)
   and no repair; failure propagation
   follows the failure modes and wiring described above, not a circuit simulation.

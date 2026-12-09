@@ -339,13 +339,21 @@ export function Toolbar({
       title: "Load the example project",
       run: () => confirmDiscard() && void api.example().then((p) => load(p, "example.json")),
     },
+    {
+      icon: <Sparkles size={14} />,
+      label: "Data example",
+      title:
+        "Load the data-rate example: an imager's sensor → FPGA → DDR4 + NAND data path, sized as in a real study",
+      run: () =>
+        confirmDiscard() && void api.example("data").then((p) => load(p, "data-example.json")),
+    },
   ];
   const exportActions: Action[] = [
     {
       icon: <FileSpreadsheet size={14} />,
       label: "CSV",
       title:
-        "Export every results table (power, connections, reliability, FMECA, issues) as one CSV file",
+        "Export every results table (power, connections, reliability, FMECA, data rates, issues) as one CSV file",
       run: () => void exportResults("csv"),
     },
     {

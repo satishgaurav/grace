@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from .. import datarate
 from ..analysis import AnalysisResult, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, KINDS, PORT_FIELDS, REDUNDANCY_CHOICES,
@@ -29,6 +30,21 @@ def schema() -> dict:
         "severity_choices": list(SEVERITY_CHOICES),
         "redundancy_choices": list(REDUNDANCY_CHOICES),
         "defaults": {k: {"params": default_params(k), "ports": default_ports(k)} for k in KINDS},
+        "data": {
+            "roles": list(datarate.ROLES),
+            "block_fields": [field_spec(f) for f in datarate.DATA_FIELDS],
+            "producer_fields": [field_spec(f) for f in datarate.PRODUCER_FIELDS],
+            "channel_fields": [field_spec(f) for f in datarate.CHANNEL_FIELDS],
+            "processor_fields": [field_spec(f) for f in datarate.PROCESSOR_FIELDS],
+            "buffer_fields": [field_spec(f) for f in datarate.BUFFER_FIELDS],
+            "memory_fields": [field_spec(f) for f in datarate.MEMORY_FIELDS],
+            "storage_fields": [field_spec(f) for f in datarate.STORAGE_FIELDS],
+            "link_fields": [field_spec(f) for f in datarate.LINK_FIELDS],
+            "link_standards": {k: {**datarate.link_defaults(k), "note": v[3]}
+                               for k, v in datarate.LINK_STANDARDS.items()},
+            "memory_standards": {k: datarate.memory_defaults(k) for k in datarate.MEMORY_STANDARDS},
+            "nand_interfaces": dict(datarate.NAND_INTERFACES),
+        },
     }
 
 
@@ -46,6 +62,13 @@ def analysis(a: AnalysisResult) -> dict:
         "order": a.order,
         "converged": a.converged,
     }
+
+
+def data(d: datarate.DataResult) -> dict:
+    return {"blocks": [asdict(b) for b in d.blocks], "links": [asdict(l) for l in d.links],
+            "issues": [asdict(i) for i in d.issues], "state": d.state, "max_util": d.max_util, "run_s": d.run_s,
+            "mission_h": d.mission_h, "total_produced": d.total_produced, "total_stored": d.total_stored,
+            "mission_stored": d.mission_stored}
 
 
 def _level(r: ReliabilityResult | None, curve: bool = False) -> dict | None:

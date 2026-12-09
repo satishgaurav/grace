@@ -12,6 +12,7 @@ import type {
   SuccessLevel,
 } from "../types";
 import { CriticalityMatrix } from "./CriticalityMatrix";
+import { DataPanel } from "./DataPanel";
 import { DataTable, type Column } from "./DataTable";
 
 // ECharts is most of the bundle: load it only when the Reliability tab is shown
@@ -362,7 +363,10 @@ export function ResultsPanel({
       )
     : [];
   const nCritical = r?.fmeca.filter((m) => m.critical_item).length ?? 0;
-  const errors = a?.issues.filter((i) => i.severity === "error").length ?? 0;
+  const d = data?.data;
+  const issues = [...(a?.issues ?? []), ...(d?.issues ?? [])];
+  const errors = issues.filter((i) => i.severity === "error").length;
+  const dataFlags = d?.issues.filter((i) => i.severity !== "info").length ?? 0;
 
   let status: ReactNode = null;
   if (error) status = <span className="text-red-700">Analysis failed: {error.message}</span>;
@@ -388,8 +392,11 @@ export function ResultsPanel({
         <Tabs.Trigger value="fmeca" className={tabCls}>
           FMECA{nCritical ? ` (${nCritical} critical)` : ""}
         </Tabs.Trigger>
+        <Tabs.Trigger value="data" className={tabCls}>
+          Data{dataFlags ? ` (${dataFlags})` : ""}
+        </Tabs.Trigger>
         <Tabs.Trigger value="issues" className={tabCls}>
-          Issues{a?.issues.length ? ` (${a.issues.length})` : ""}
+          Issues{issues.length ? ` (${issues.length})` : ""}
           {errors > 0 && (
             <span className="ml-1 rounded bg-red-600 px-1 text-[10px] text-white">{errors}</span>
           )}
@@ -524,10 +531,13 @@ export function ResultsPanel({
           </>
         )}
       </Tabs.Content>
+      <Tabs.Content value="data" className="min-h-0 flex-1 overflow-auto">
+        <DataPanel data={d} />
+      </Tabs.Content>
       <Tabs.Content value="issues" className="min-h-0 flex-1 overflow-auto">
         <ul className="divide-y divide-slate-100 text-xs">
           {[
-            ...(a?.issues ?? []),
+            ...issues,
             ...(r?.notes ?? []).map((n) => ({
               severity: "info" as const,
               block_id: null,

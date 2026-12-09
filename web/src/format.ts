@@ -26,3 +26,50 @@ export const hours = (h: number | null | undefined) =>
   h === null || h === undefined
     ? "n/a"
     : `${Math.round(h).toLocaleString()} h (${(h / 8760).toLocaleString(undefined, { maximumFractionDigits: 1 })} y)`;
+
+const scaled = (v: number, steps: [number, string][], unit: string) => {
+  const [div, prefix] = steps.find(([d]) => Math.abs(v) >= d) ?? steps[steps.length - 1];
+  return `${Number((v / div).toPrecision(3))} ${prefix}${unit}`;
+};
+const DECIMAL: [number, string][] = [
+  [1e12, "T"],
+  [1e9, "G"],
+  [1e6, "M"],
+  [1e3, "k"],
+  [1, ""],
+];
+const BINARY: [number, string][] = [
+  [1024 ** 4, "T"],
+  [1024 ** 3, "G"],
+  [1024 ** 2, "M"],
+  [1024, "k"],
+  [1, ""],
+];
+
+/** A data rate given in bit/s, as Mbit/s, Gbit/s... (decimal, as interfaces are quoted). */
+export const bitRate = (bps: number | null | undefined) =>
+  bps === null || bps === undefined ? "–" : scaled(bps, DECIMAL, "bit/s");
+
+/** A data rate given in bytes/s, as MB/s, GB/s... (decimal). */
+export const byteRate = (Bps: number | null | undefined) =>
+  Bps === null || Bps === undefined ? "–" : scaled(Bps, DECIMAL, "B/s");
+
+/** A RAM size given in bits, as kbit, Mbit, Gbit (binary: 1 Mbit = 1024² bit, as FPGA/DRAM datasheets). */
+export const bits = (b: number | null | undefined) =>
+  b === null || b === undefined ? "–" : scaled(b, BINARY, "bit");
+
+/** A storage size given in bytes, as MB, GB, TB (binary: 1 GB = 1024³ B). */
+export const bytes = (b: number | null | undefined) =>
+  b === null || b === undefined ? "–" : scaled(b, BINARY, "B");
+
+/** A duration given in seconds, as s, min, h or days. */
+export const duration = (s: number | null | undefined) =>
+  s === null || s === undefined
+    ? "–"
+    : s < 120
+      ? `${Number(s.toPrecision(3))} s`
+      : s < 7200
+        ? `${Number((s / 60).toPrecision(3))} min`
+        : s < 172800
+          ? `${Number((s / 3600).toPrecision(3))} h`
+          : `${Number((s / 86400).toPrecision(3))} days`;

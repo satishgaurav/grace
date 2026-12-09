@@ -44,7 +44,7 @@ const block = (id: string, kind: Kind, ports: Block["ports"]): Block => ({
   ports,
 });
 
-/** A bit of everything the canvas draws: wires, a redundancy group wired in parallel, a signal link. */
+/** A bit of everything the canvas draws: wires, a redundancy group wired in parallel, a signal and a data link. */
 function busyProject(): Project {
   const out = { name: "VOUT", vout: 3.3, mode: "switching" };
   let p: Project = {
@@ -66,7 +66,14 @@ function busyProject(): Project {
     p = connect(p, { src, src_port: 0, dst, dst_port: 0 });
   p = addGroup(p, [["B1"], ["B2"]], { name: "G", k: 1, mode: "standby" });
   p = wireParallel(p, p.redundancy_groups![0].id).project;
-  return addLink(p, "MCU", "SENSOR", "EN");
+  p = addLink(p, "MCU", "SENSOR", "EN");
+  // ... and a data link, drawn without results while the server is away
+  p = addLink(p, "SENSOR", "MCU", "pixels");
+  p.signal_links![1] = { ...p.signal_links![1], data: true, standard: "SpaceWire", lanes: 1 };
+  p.blocks = p.blocks.map((b) =>
+    b.id === "SENSOR" ? { ...b, params: { ...b.params, data_role: "producer" } } : b,
+  );
+  return p;
 }
 
 async function renderApp() {

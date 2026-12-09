@@ -1,0 +1,183 @@
+import clsx from "clsx";
+import { bitRate, bits, byteRate, bytes, duration, pct } from "../format";
+import { useStore } from "../store";
+import type { DataBlockResult, DataLinkResult, DataResult } from "../types";
+import { DataTable, type Column } from "./DataTable";
+
+const busy = (u: number | null, eol?: number | null) => (
+  <span
+    className={clsx(
+      u !== null && u > 1 && "font-medium text-red-700",
+      eol !== undefined && eol !== null && eol > 1 && !(u !== null && u > 1) && "text-amber-700",
+    )}
+  >
+    {pct(u, 0)}
+    {eol !== undefined && eol !== null && eol !== u && ` (EOL ${pct(eol, 0)})`}
+  </span>
+);
+
+const linkColumns: Column<DataLinkResult>[] = [
+  { accessorKey: "src_name", header: "From" },
+  { accessorKey: "dst_name", header: "To" },
+  { accessorKey: "label", header: "Label" },
+  { accessorKey: "standard", header: "Interface" },
+  { accessorKey: "payload", header: "Carries" },
+  { accessorKey: "rate", header: "Rate", cell: (c) => bitRate(c.getValue() as number) },
+  {
+    accessorKey: "capacity",
+    header: "Usable capacity",
+    cell: (c) => ((c.getValue() as number) ? bitRate(c.getValue() as number) : "on the block"),
+  },
+  { accessorKey: "util", header: "Busy", cell: (c) => busy(c.getValue() as number | null) },
+  {
+    accessorKey: "mission_avg",
+    header: "Mission average",
+    cell: (c) => bitRate(c.getValue() as number),
+  },
+];
+
+/** What the role's figures come to, in one line (as the export's detail column). */
+function detail(b: DataBlockResult): string {
+  switch (b.role) {
+    case "producer":
+      return b.produced.map((c) => `${c.name} ${bitRate(c.rate)}`).join(", ");
+    case "processor":
+      return [
+        `RAM ${bits(b.ram_int_need)} of ${b.ram_int ? bits(b.ram_int) : "–"}`,
+        b.ram_blocks ? `${b.ram_blocks_need}/${b.ram_blocks} blocks` : "",
+        b.ram_ext_need ? `external ${bits(b.ram_ext_need)}` : "",
+        b.comp_cores ? `${b.comp_cores} compressor cores` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "memory":
+      return `${byteRate(b.mem_demand)} of ${byteRate(b.mem_usable)} usable (peak ${byteRate(b.mem_peak)}, packing ${pct(b.mem_packing)}) · buffers ${bits(b.mem_need)} of ${bits(b.mem_size)}`;
+    case "storage":
+      return [
+        `${b.devices} × ${byteRate(b.sto_write_typ)}${b.sto_write_eol !== b.sto_write_typ ? ` (EOL ${byteRate(b.sto_write_eol)})` : ""}`,
+        `needs ${Number(b.devices_typ.toPrecision(3))}${b.devices_eol !== b.devices_typ ? ` (EOL ${Number(b.devices_eol.toPrecision(3))})` : ""}`,
+        `${bytes(b.capacity)} fills in ${duration(b.fill_s)}`,
+        `${Number(b.mission_writes.toPrecision(3))} mission writes${b.endurance ? ` of ${b.endurance}` : ""}`,
+      ].join(" · ");
+    default:
+      return "";
+  }
+}
+
+const blockColumns: Column<DataBlockResult>[] = [
+  { accessorKey: "name", header: "Block" },
+  { accessorKey: "role", header: "Role" },
+  { accessorKey: "state", header: "State" },
+  { accessorKey: "rate_in", header: "In", cell: (c) => byteRate((c.getValue() as number) / 8) },
+  { accessorKey: "rate_out", header: "Out", cell: (c) => byteRate((c.getValue() as number) / 8) },
+  {
+    accessorKey: "util",
+    header: "Busy / used",
+    cell: (c) => busy(c.getValue() as number | null, c.row.original.util_eol),
+  },
+  { id: "detail", header: "Detail", accessorFn: detail },
+  {
+    accessorKey: "mission_avg_in",
+    header: "Mission avg in",
+    cell: (c) => byteRate((c.getValue() as number) / 8),
+  },
+];
+
+/** The checks' settings: the utilisation margin and the longest run the storage must hold. */
+function DataSettings() {
+  const s = useStore((st) => st.project.settings);
+  const edit = useStore((st) => st.edit);
+  const set = (key: string, v: number) =>
+    edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }));
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+      <label
+        className="flex items-center gap-1"
+        title="Warn when a link, memory, storage or RAM is busier than this (100 = only when over capacity)"
+      >
+        Margin: busy ≤
+        <input
+          type="number"
+          min={0}
+          max={100}
+          step="any"
+          className="w-14 rounded border border-slate-300 bg-white px-1 text-right"
+          value={Number((Number(s.data_max_util ?? 0.8) * 100).toPrecision(6))}
+          onChange={(e) =>
+            set("data_max_util", Math.min(Math.max(Number(e.target.value) || 0, 0), 100) / 100)
+          }
+        />
+        %
+      </label>
+      <label
+        className="flex items-center gap-1"
+        title="Longest continuous run (e.g. imaging pass) the storage must hold without offloading (0 = no check)"
+      >
+        Longest run
+        <input
+          type="number"
+          min={0}
+          step="any"
+          className="w-16 rounded border border-slate-300 bg-white px-1 text-right"
+          value={Number(s.data_run_s ?? 0)}
+          onChange={(e) => set("data_run_s", Math.max(Number(e.target.value) || 0, 0))}
+        />
+        s
+      </label>
+      <span className="text-slate-400">
+        Rates for the active system state; mission figures use the mission profile (Reliability
+        tab).
+      </span>
+    </div>
+  );
+}
+
+export function DataPanel({ data }: { data?: DataResult }) {
+  const select = useStore((s) => s.select);
+  const selectEdge = useStore((s) => s.selectEdge);
+  if (!data) return null;
+  if (!data.links.length)
+    return (
+      <div className="space-y-1 p-3 text-xs text-slate-600">
+        <p>
+          No data links yet. To budget data rates: give blocks a <b>Data role</b> (properties panel:
+          producer, processor, memory, storage), draw signal links between them (bottom ◆ to top ◆)
+          and tick <b>Data link</b> on each, with its interface (SpaceWire, CAN, UART, SPI,
+          SERDES…).
+        </p>
+        <p className="text-slate-500">
+          The <i>Data example</i> (toolbar) shows an imager: sensor → FPGA → DDR4 + NAND.
+        </p>
+        <DataSettings />
+      </div>
+    );
+  const rowClass = (r: { severity: string }) =>
+    r.severity === "error" ? "text-red-700" : r.severity === "warn" ? "text-amber-700" : undefined;
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-1 p-2">
+      <DataSettings />
+      <div className="text-[11px] text-slate-700">
+        <b>{data.state ?? "Base"}</b>: produced {byteRate(data.total_produced / 8)} · into storage{" "}
+        {byteRate(data.total_stored / 8)} · stored over the mission {bytes(data.mission_stored)}
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">
+        <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">
+          <DataTable
+            columns={linkColumns}
+            data={data.links}
+            onRowClick={(l) => selectEdge(`link:${l.link_id}`)}
+            rowClass={rowClass}
+          />
+        </div>
+        <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">
+          <DataTable
+            columns={blockColumns}
+            data={data.blocks}
+            onRowClick={(b) => select([b.block_id])}
+            rowClass={rowClass}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

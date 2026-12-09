@@ -172,6 +172,7 @@ export default function App() {
                 schema={schema.data}
                 library={library.data}
                 groupResults={analysis.data?.reliability.redundancy_groups}
+                dataLinks={analysis.data?.data?.links}
               />
             </div>
             {shown.results && (

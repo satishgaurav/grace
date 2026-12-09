@@ -26,9 +26,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__, export
+from .. import __version__, datarate, export
 from ..analysis import analyze as run_analysis
-from ..example import build_example
+from ..example import build_data_example, build_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
 from ..model import Project
 from ..reliability import compute
@@ -91,15 +91,19 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         return serialize.schema()
 
     @app.get("/api/example")
-    def example() -> dict:
-        return build_example().to_dict()
+    def example(name: str = "power") -> dict:
+        """The example project: ``power`` (the power tree) or ``data`` (an imager's data path)."""
+        if name not in ("power", "data"):
+            raise HTTPException(404, "no such example")
+        return (build_data_example() if name == "data" else build_example()).to_dict()
 
     @app.post("/api/analyze")
     def analyze(data: dict) -> dict:
-        """Power/heat analysis, reliability at every success level and the FMECA for one project."""
+        """Power/heat analysis, reliability at every success level, the FMECA and the data-rate budget."""
         project = _project(data)
         a = run_analysis(project)
-        return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a))}
+        return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a)),
+                "data": serialize.data(datarate.compute(project))}
 
     @app.post("/api/export")
     def export_results(data: dict, format: str = "csv") -> Response:

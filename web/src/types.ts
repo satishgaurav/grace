@@ -52,6 +52,14 @@ export interface SignalLink {
   provider: string;
   dependent: string;
   label: string;
+  /** a data link: data flows provider -> dependent over this interface (see datarate.py) */
+  data?: boolean;
+  standard?: string;
+  lane_rate?: number; // bit/s per lane
+  lanes?: number;
+  efficiency?: number;
+  payload?: "auto" | "processed" | "raw";
+  share?: number; // 0..1
 }
 
 export interface Project {
@@ -99,6 +107,24 @@ export interface Schema {
   severity_choices: string[];
   redundancy_choices: string[];
   defaults: Record<Kind, { params: Params; ports: Port[] }>;
+  data: DataSchema;
+}
+
+export type DataRole = "none" | "producer" | "processor" | "memory" | "storage";
+
+export interface DataSchema {
+  roles: DataRole[];
+  block_fields: FieldSpec[];
+  producer_fields: FieldSpec[];
+  channel_fields: FieldSpec[];
+  processor_fields: FieldSpec[];
+  buffer_fields: FieldSpec[];
+  memory_fields: FieldSpec[];
+  storage_fields: FieldSpec[];
+  link_fields: FieldSpec[];
+  link_standards: Record<string, Params & { note: string }>;
+  memory_standards: Record<string, Params>;
+  nand_interfaces: Record<string, number>;
 }
 
 export interface PartTemplate {
@@ -250,9 +276,88 @@ export interface Reliability {
   redundancy_groups: GroupResult[];
 }
 
+export interface DataBuffer {
+  name: string;
+  place: "internal" | "external";
+  bits: number;
+  blocks: number;
+}
+
+/** One block's data budget (datarate.DataBlock): rates in bit/s, sizes in bits / bytes as named. */
+export interface DataBlockResult {
+  block_id: string;
+  name: string;
+  role: DataRole;
+  state: string;
+  rate_in: number;
+  rate_out: number;
+  raw_out: number;
+  mission_avg_in: number;
+  mission_avg_out: number;
+  produced: { name: string; rate: number; line_rate: number | null }[];
+  line_rate: number | null;
+  buffers: DataBuffer[];
+  ram_int_need: number;
+  ram_int: number;
+  ram_blocks_need: number;
+  ram_blocks: number;
+  ram_ext_need: number;
+  comp_cores: number;
+  mem_peak: number; // B/s
+  mem_usable: number;
+  mem_demand: number;
+  mem_packing: number;
+  mem_need: number; // bits
+  mem_size: number;
+  sto_write_typ: number; // B/s per device
+  sto_write_eol: number;
+  devices: number;
+  devices_typ: number;
+  devices_eol: number;
+  capacity: number; // bytes
+  fill_s: number | null;
+  run_need: number; // bytes
+  mission_bytes: number;
+  mission_writes: number;
+  endurance: number;
+  util: number | null;
+  util_eol: number | null;
+  severity: "ok" | "warn" | "error";
+}
+
+export interface DataLinkResult {
+  link_id: string;
+  provider: string;
+  dependent: string;
+  src_name: string;
+  dst_name: string;
+  label: string;
+  standard: string;
+  rate: number; // bit/s
+  capacity: number; // bit/s usable, 0 = checked on the memory / storage block
+  util: number | null;
+  payload: "processed" | "raw";
+  mission_avg: number;
+  severity: "ok" | "warn" | "error";
+}
+
+export interface DataResult {
+  blocks: DataBlockResult[];
+  links: DataLinkResult[];
+  issues: Issue[];
+  state: string | null;
+  max_util: number;
+  run_s: number;
+  mission_h: number;
+  total_produced: number;
+  total_stored: number;
+  mission_stored: number;
+}
+
 export interface AnalyzeResponse {
   analysis: Analysis;
   reliability: Reliability;
+  data?: DataResult;
 }
 
 export interface ImportReport {

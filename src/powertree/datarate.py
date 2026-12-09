@@ -1,0 +1,666 @@
+"""Data-rate budget: how much data each block makes, moves, buffers and stores, and whether the links, RAM,
+external memory and storage keep up.
+
+A block takes a data role (``data_role`` param):
+
+producer   - a sensor / instrument: image channels (pixels x rows x bits at a line rate, the line rate fixed or
+             from the orbit: ground speed / GSD) and fixed-rate channels (telemetry, housekeeping).
+processor  - an FPGA / MCU: passes on what it receives, compressed by ``compression``; sizes its buffers
+             against its internal RAM (rounded up to whole RAM blocks) and counts the compressor cores needed.
+memory     - external RAM (DDR3/4/5, LPDDR4/5, QDR-II+/IV, ...): % of its bandwidth busy with the data written to
+             it (each byte written and read back on a shared bus), with burst packing of the pixels.
+storage    - NAND / eMMC / SSD: write speed (NAND: from the NV-DDR interface and page program timing, typical and
+             end of life), devices needed, time to fill, the longest run, and writes over the mission vs.
+             endurance. ``quantity`` (a load's field) is the number of devices the data is striped over.
+none       - passes on what it receives unchanged (a transmitter, a relay).
+
+Data moves along signal links marked as data links (``data`` true on the link): the link carries the provider's
+output (``payload`` processed, or raw = before compression; auto = raw into a memory, processed otherwise),
+times ``share``. Its capacity is lanes x lane rate x efficiency (line coding, framing, protocol); the standards
+below fill in typical values.
+
+Units: rates are decimal (Mbit/s = 1e6 bit/s, MB/s = 1e6 B/s); RAM and storage sizes are binary (kbit = 1024
+bit, Mbit = 1024^2 bit, GB = 1024^3 B), as FPGA, DRAM and NAND datasheets quote them.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from .model import FieldSpec, Project
+
+KBIT = 1024.0
+MBIT = 1024.0**2
+GBIT = 1024.0**3
+GBYTE = 1024.0**3
+
+G = 9.81  # m/s^2
+R_EARTH = 6378100.0  # m
+
+ROLES = ("none", "producer", "processor", "memory", "storage")
+
+# interface standard -> (lane rate Mbit/s, lanes, efficiency, note). Efficiency = payload share of the line
+# rate: line code (8b/10b 0.8, 64b/66b 0.97, 128b/130b 0.985), framing and protocol overhead.
+LINK_STANDARDS: dict[str, tuple[float, int, float, str]] = {
+    "SpaceWire": (200.0, 1, 0.75, "ECSS-E-ST-50-12C, 2-400 Mbit/s; 10-bit data characters, packet headers/EOP"),
+    "SpaceFibre": (6250.0, 1, 0.76, "ECSS-E-ST-50-11C; 8b/10b, frame and flow-control overhead"),
+    "CAN 2.0": (1.0, 1, 0.45, "1 Mbit/s max; 8 data bytes in a ~130-bit frame with stuffing"),
+    "CAN FD": (5.0, 1, 0.7, "data phase up to 5-8 Mbit/s; 64-byte payloads"),
+    "UART": (0.1152, 1, 0.8, "8N1: 8 data bits per 10; 115.2 kbit/s default, set the baud rate"),
+    "RS-422/485": (10.0, 1, 0.8, "UART framing over a differential pair"),
+    "SPI": (50.0, 1, 0.95, "clock rate x data lines (1, 2 Dual, 4 Quad); small command overhead"),
+    "I2C": (0.4, 1, 0.8, "Fast mode 400 kbit/s; 9 clocks per byte plus addressing"),
+    "MIL-STD-1553B": (1.0, 1, 0.5, "20-bit words for 16 data bits, command/status words and gaps"),
+    "Ethernet 100M": (100.0, 1, 0.95, "UDP payload share of large frames"),
+    "Ethernet 1G": (1000.0, 1, 0.95, "UDP payload share of large frames"),
+    "LVDS (raw)": (1000.0, 1, 1.0, "source-synchronous LVDS, no line code"),
+    "SERDES 8b/10b": (2000.0, 1, 0.8, "e.g. a sensor's 1 GHz DDR outputs: 2 Gbit/s per lane, 8 data bits per 10"),
+    "SERDES 64b/66b": (10312.5, 1, 0.97, "e.g. Aurora 64b/66b"),
+    "PCIe Gen3": (8000.0, 1, 0.9, "128b/130b and TLP overhead"),
+    "Parallel bus": (100.0, 8, 1.0, "lane rate = transfers/s per line, lanes = data lines"),
+    "Memory / NAND bus": (0.0, 1, 1.0, "the FPGA's own DDR or NAND interface: its bandwidth is checked on the "
+                                       "memory or storage block, not on the link"),
+    "Custom": (100.0, 1, 1.0, ""),
+}
+
+# memory standard -> (MT/s, data width bits, burst length, efficiency, accesses per byte, capacity Gbit)
+MEMORY_STANDARDS: dict[str, tuple[float, int, int, float, float, float]] = {
+    "DDR3": (1600.0, 16, 8, 0.85, 2.0, 4.0),
+    "DDR4": (2400.0, 16, 8, 0.9, 2.0, 8.0),
+    "DDR5": (4800.0, 32, 16, 0.9, 2.0, 16.0),
+    "LPDDR4": (3200.0, 32, 16, 0.85, 2.0, 8.0),
+    "LPDDR4X": (4266.0, 32, 16, 0.85, 2.0, 8.0),
+    "LPDDR5": (6400.0, 32, 16, 0.85, 2.0, 16.0),
+    "QDR-II+": (1266.0, 36, 4, 1.0, 1.0, 0.0703125),
+    "QDR-IV": (1866.0, 36, 2, 1.0, 1.0, 0.140625),
+    "SDR SDRAM": (166.0, 16, 1, 0.8, 2.0, 0.5),
+    "Async SRAM": (100.0, 16, 1, 1.0, 2.0, 0.03125),
+    "HyperRAM": (400.0, 8, 1, 0.8, 2.0, 0.125),
+    "MRAM": (100.0, 16, 1, 1.0, 2.0, 0.03125),
+    "Custom": (1000.0, 16, 1, 1.0, 2.0, 1.0),
+}
+
+# NAND interface -> default transfer rate per pin (MT/s)
+NAND_INTERFACES = {"SDR (async)": 50.0, "NV-DDR": 200.0, "NV-DDR2": 533.0, "NV-DDR3": 666.0, "Toggle": 800.0}
+
+STORAGE_TYPES = ("NAND", "eMMC", "SSD", "other")
+
+DATA_FIELDS = [
+    FieldSpec("data_role", "Data role", "choice", "none", choices=ROLES,
+              tip="producer: makes data (sensor, instrument, housekeeping). processor: FPGA/MCU - buffers and "
+                  "compresses what it receives. memory: external RAM. storage: NAND/eMMC/SSD. none: passes data "
+                  "on unchanged. Data moves along signal links ticked as data links."),
+]
+
+PRODUCER_FIELDS = [
+    FieldSpec("line_rate_mode", "Line rate from", "choice", "fixed", choices=("fixed", "orbit"),
+              tip="fixed: enter the line rate. orbit: ground speed at the altitude / GSD (push-broom imager)."),
+    FieldSpec("line_rate", "Line rate", "float", 1000.0, "lines/s", 1.0, 0, 1e9, 1,
+              tip="Lines read out per second (fixed). For a frame camera: frames/s x lines per frame."),
+    FieldSpec("orbit_alt", "Orbit altitude", "float", 500e3, "km", 1e3, 0, 1e8, 1,
+              tip="Orbit only. Ground speed = sqrt(g Re^4 / (Re + h)^3)."),
+    FieldSpec("gsd", "Ground sample distance", "float", 0.5, "m", 1.0, 1e-6, 1e6, 3,
+              tip="Orbit only. Line rate = ground speed / GSD."),
+]
+
+CHANNEL_FIELDS = [
+    FieldSpec("name", "Channel", "str", "PAN"),
+    FieldSpec("type", "Type", "choice", "image", choices=("image", "fixed"),
+              tip="image: pixels x rows x bits per line. fixed: a constant rate (telemetry, housekeeping)."),
+    FieldSpec("pixels", "Pixels per row", "int", 4096, "", 1.0, 0, 1e9, 0, tip="Across-track pixels."),
+    FieldSpec("rows", "Rows read out", "int", 1, "", 1.0, 0, 1e6, 0,
+              tip="Rows (TDI sections, bands) read out each line."),
+    FieldSpec("bits", "Bits per pixel", "int", 12, "bit", 1.0, 1, 64, 0),
+    FieldSpec("line_div", "Line rate ÷", "float", 1.0, "", 1.0, 1e-6, 1e6, 3,
+              tip="This channel reads out at the line rate divided by this (e.g. 2 for a multispectral "
+                  "channel with twice the pixel size)."),
+    FieldSpec("rate", "Fixed rate", "float", 1e6, "Mbit/s", 1e6, 0, 1e15, 4, tip="Fixed channels only."),
+]
+
+PROCESSOR_FIELDS = [
+    FieldSpec("compression", "Compression ratio", "float", 1.0, ":1", 1.0, 1.0, 1000, 2,
+              tip="Output = input / ratio (use the worst case, e.g. 1.5 for lossless imagery). 1 = none."),
+    FieldSpec("comp_rate", "Compressor throughput per core", "float", 0.0, "MB/s", 1e6, 0, 1e13, 1,
+              tip="0 = no limit. Cores needed = input / this, rounded up."),
+    FieldSpec("comp_ram", "RAM per compressor core", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
+              tip="Internal RAM each core uses (e.g. 8 x 36 kbit BRAM = 288 kbit); added to the buffers."),
+    FieldSpec("ram_int", "Internal RAM", "float", 0.0, "Mbit", MBIT, 0, 1e15, 3,
+              tip="Block RAM + UltraRAM / LSRAM available for buffers (0 = no check). 1 Mbit = 1024^2 bit."),
+    FieldSpec("ram_block", "RAM block size", "float", 0.0, "kbit", KBIT, 0, 1e12, 1,
+              tip="Each buffer is rounded up to whole blocks (UltraRAM 288, BRAM 36, PolarFire LSRAM 20). "
+                  "0 = no rounding."),
+]
+
+BUFFER_FIELDS = [
+    FieldSpec("name", "Buffer", "str", "Line buffer"),
+    FieldSpec("size", "Size", "float", 2.0, "", 1.0, 0, 1e15, 3, tip="In the unit beside it."),
+    FieldSpec("unit", "Unit", "choice", "lines", choices=("lines", "kbit", "Mbit"),
+              tip="lines: lines of the incoming image data (of the channel named, or all)."),
+    FieldSpec("channel", "Of channel", "str", "",
+              tip="lines only: the incoming channel whose lines it holds (blank = all channels)."),
+    FieldSpec("copies", "Copies", "int", 1, "", 1.0, 1, 1e6, 0,
+              tip="How many of these (e.g. ping-pong 2, one per sensor section). Each is rounded to RAM blocks."),
+    FieldSpec("place", "Where", "choice", "internal", choices=("internal", "external"),
+              tip="internal: FPGA RAM. external: in the memory this block sends raw data to."),
+]
+
+MEMORY_FIELDS = [
+    FieldSpec("mem_standard", "Standard", "choice", "DDR4", choices=tuple(MEMORY_STANDARDS),
+              tip="Picking one fills in typical values below."),
+    FieldSpec("mem_mts", "Transfer rate", "float", 2400.0, "MT/s", 1.0, 0, 1e6, 1,
+              tip="Data rate per pin (DDR4-2400 = 2400 MT/s). Use the controller's/IP's limit if lower."),
+    FieldSpec("mem_width", "Data width (all devices)", "int", 16, "bit", 1.0, 1, 4096, 0,
+              tip="e.g. two x16 devices side by side = 32. ECC bits not counted."),
+    FieldSpec("mem_burst", "Burst length", "int", 8, "", 1.0, 1, 256, 0,
+              tip="Pixels are packed whole into width x burst bits (DDR4 x16 BL8: 128 bit = 10 x 12-bit pixels)."),
+    FieldSpec("mem_eff", "Efficiency", "float", 0.9, "", 1.0, 0.01, 1.0, 2,
+              tip="Share of the peak rate usable: refresh, bank conflicts, read/write turnaround."),
+    FieldSpec("mem_access", "Accesses per byte", "float", 2.0, "", 1.0, 0.1, 100, 2,
+              tip="2 = every byte written and read back over one bus (DDR). 1 = separate read and write ports "
+                  "(QDR)."),
+    FieldSpec("mem_size", "Capacity (all devices)", "float", 8.0 * GBIT, "Gbit", GBIT, 0, 1e18, 3,
+              tip="Checked against the external buffers sent to it. 1 Gbit = 1024^3 bit."),
+]
+
+STORAGE_FIELDS = [
+    FieldSpec("sto_type", "Storage type", "choice", "NAND", choices=STORAGE_TYPES,
+              tip="NAND: the write speed is worked out from the interface and page timing below. eMMC/SSD/other: "
+                  "enter the sustained write speed. Number of devices = the block's Quantity."),
+    FieldSpec("sto_size", "Capacity per device", "float", 189 * GBYTE, "GB", GBYTE, 0, 1e18, 2,
+              tip="Usable capacity in the mode used (e.g. SLC = TLC / 3). 1 GB = 1024^3 B."),
+    FieldSpec("sto_write", "Write speed per device", "float", 200e6, "MB/s", 1e6, 0, 1e13, 1,
+              tip="Sustained write speed (eMMC, SSD, other). For NAND it is worked out from the timing below."),
+    FieldSpec("sto_endurance", "Endurance (P/E cycles)", "float", 0.0, "cycles", 1.0, 0, 1e9, 0,
+              tip="Program/erase cycles (SLC ~ 50k-100k, MLC ~ 3k-10k, TLC ~ 1k-3k). 0 = no check."),
+    FieldSpec("nand_if", "NAND interface", "choice", "NV-DDR3", choices=tuple(NAND_INTERFACES)),
+    FieldSpec("nand_mts", "Interface rate", "float", 666.0, "MT/s", 1.0, 0, 1e5, 1,
+              tip="Transfers per second per pin (NV-DDR3 at 3 ns clock = 666 MT/s). Lower it to the FPGA's limit."),
+    FieldSpec("nand_width", "Bus width", "int", 8, "bit", 1.0, 1, 64, 0),
+    FieldSpec("nand_page", "Page size (data)", "int", 16384, "B", 1.0, 1, 1e7, 0),
+    FieldSpec("nand_spare", "Spare / ECC bytes", "int", 2208, "B", 1.0, 0, 1e7, 0,
+              tip="Spare area transferred with each page."),
+    FieldSpec("nand_cmd", "Command overhead", "int", 80, "B", 1.0, 0, 1e6, 0,
+              tip="Command and address cycles per page program."),
+    FieldSpec("nand_tprog", "Page program time (typ)", "float", 226e-6, "us", 1e-6, 0, 1, 1,
+              tip="tPROG typical, from the datasheet."),
+    FieldSpec("nand_tprog_eol", "Page program time (max/end of life)", "float", 750e-6, "us", 1e-6, 0, 1, 1,
+              tip="tPROG max: programming slows down as the device wears."),
+    FieldSpec("nand_luns", "LUNs per interface", "int", 4, "", 1.0, 1, 64, 0,
+              tip="Dies interleaved on one interface: data goes to the next LUN while the others program."),
+    FieldSpec("nand_ifs", "Interfaces per device", "int", 2, "", 1.0, 1, 16, 0),
+]
+
+LINK_FIELDS = [
+    FieldSpec("standard", "Standard", "choice", "SpaceWire", choices=tuple(LINK_STANDARDS),
+              tip="Picking one fills in its typical lane rate and efficiency."),
+    FieldSpec("lane_rate", "Lane rate", "float", 200e6, "Mbit/s", 1e6, 0, 1e15, 4,
+              tip="Line rate of one lane (SPI: the clock rate; UART: the baud rate)."),
+    FieldSpec("lanes", "Lanes", "int", 1, "", 1.0, 1, 1024, 0,
+              tip="Lanes / data lines used in parallel (SPI Quad = 4, a sensor's 20 outputs = 20)."),
+    FieldSpec("efficiency", "Efficiency", "float", 0.75, "", 1.0, 0.01, 1.0, 3,
+              tip="Payload share of the line rate: line coding (8b/10b = 0.8), framing, protocol overhead."),
+    FieldSpec("payload", "Carries", "choice", "auto", choices=("auto", "processed", "raw"),
+              tip="processed: the provider's output (after compression). raw: what it receives, uncompressed "
+                  "(e.g. pixels buffered in DDR). auto: raw into a memory, processed otherwise."),
+    FieldSpec("share", "Share of the stream", "float", 1.0, "%", 0.01, 0, 1, 1,
+              tip="Part of the provider's stream this link carries (e.g. 50 % each to two storage banks)."),
+]
+
+ALL_BLOCK_FIELDS = DATA_FIELDS + PRODUCER_FIELDS + PROCESSOR_FIELDS + MEMORY_FIELDS + STORAGE_FIELDS
+
+
+def link_defaults(standard: str = "SpaceWire") -> dict:
+    rate, lanes, eff, _note = LINK_STANDARDS.get(standard, LINK_STANDARDS["Custom"])
+    return {"standard": standard, "lane_rate": rate * 1e6, "lanes": lanes, "efficiency": eff,
+            "payload": "auto", "share": 1.0}
+
+
+def memory_defaults(standard: str) -> dict:
+    mts, width, burst, eff, acc, gbit = MEMORY_STANDARDS.get(standard, MEMORY_STANDARDS["Custom"])
+    return {"mem_standard": standard, "mem_mts": mts, "mem_width": width, "mem_burst": burst, "mem_eff": eff,
+            "mem_access": acc, "mem_size": gbit * GBIT}
+
+
+# --------------------------------------------------------------------------
+# Results
+# --------------------------------------------------------------------------
+@dataclass
+class Stream:
+    """Image data arriving somewhere: one channel's line size and pixel depth (for buffers and packing)."""
+    name: str
+    line_bits: float
+    pixel_bits: int
+
+
+@dataclass
+class BufferRow:
+    name: str
+    place: str
+    bits: float  # as sized
+    blocks: int  # RAM blocks used (0 without a block size)
+
+
+@dataclass
+class DataBlock:
+    block_id: str
+    name: str
+    role: str
+    state: str
+    rate_in: float = 0.0  # bit/s
+    rate_out: float = 0.0  # bit/s (processed)
+    raw_out: float = 0.0  # bit/s, before compression
+    mission_avg_in: float = 0.0  # bit/s averaged over the mission profile
+    mission_avg_out: float = 0.0
+    produced: list[dict] = field(default_factory=list)  # producer: [{name, rate, line_rate}]
+    line_rate: float | None = None
+    # processor
+    buffers: list[BufferRow] = field(default_factory=list)
+    ram_int_need: float = 0.0  # bits (rounded to blocks)
+    ram_int: float = 0.0
+    ram_blocks_need: int = 0
+    ram_blocks: int = 0
+    ram_ext_need: float = 0.0
+    comp_cores: int = 0
+    # memory
+    mem_peak: float = 0.0  # B/s
+    mem_usable: float = 0.0  # B/s after efficiency and packing
+    mem_demand: float = 0.0  # B/s
+    mem_packing: float = 1.0
+    mem_need: float = 0.0  # bits of external buffers sent here
+    mem_size: float = 0.0
+    # storage
+    sto_write_typ: float = 0.0  # B/s per device
+    sto_write_eol: float = 0.0
+    devices: int = 1
+    devices_typ: float = 0.0  # devices needed for the input rate
+    devices_eol: float = 0.0
+    capacity: float = 0.0  # bytes, all devices
+    fill_s: float | None = None
+    run_need: float = 0.0  # bytes for the longest run
+    mission_bytes: float = 0.0
+    mission_writes: float = 0.0  # full-capacity writes over the mission
+    endurance: float = 0.0
+    util: float | None = None  # worst utilisation of this block's resource (0..)
+    util_eol: float | None = None
+    severity: str = "ok"
+
+
+@dataclass
+class DataLink:
+    link_id: str
+    provider: str
+    dependent: str
+    src_name: str
+    dst_name: str
+    label: str
+    standard: str
+    rate: float  # bit/s
+    capacity: float  # bit/s usable
+    util: float | None
+    payload: str
+    mission_avg: float = 0.0
+    severity: str = "ok"
+
+
+@dataclass
+class DataIssue:
+    severity: str
+    block_id: str | None
+    message: str
+
+
+@dataclass
+class DataResult:
+    blocks: list[DataBlock]
+    links: list[DataLink]
+    issues: list[DataIssue]
+    state: str | None  # system state the rates are for (None = Base)
+    max_util: float
+    run_s: float
+    mission_h: float
+    total_produced: float = 0.0  # bit/s now
+    total_stored: float = 0.0  # bit/s into storage now
+    mission_stored: float = 0.0  # bytes over the mission
+
+    @property
+    def active(self) -> bool:
+        """Whether the project moves any data (has a data link)."""
+        return bool(self.links)
+
+
+_DEFAULTS = {f.key: f.default for f in ALL_BLOCK_FIELDS + CHANNEL_FIELDS + BUFFER_FIELDS + LINK_FIELDS
+             if f.type in ("float", "int")}
+
+
+def _f(d: dict, key: str, default: float | None = None) -> float:
+    """A number from a params / channel / buffer / link dict; missing or bad = ``default``, else the field's."""
+    if default is None:
+        default = float(_DEFAULTS.get(key, 0.0))
+    try:
+        v = float(d.get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
+def ground_speed(alt_m: float) -> float:
+    """Ground-track speed of a circular orbit at ``alt_m``, m/s."""
+    return math.sqrt(G * R_EARTH**4 / (R_EARTH + alt_m) ** 3)
+
+
+def line_rate_of(params: dict) -> float:
+    if params.get("line_rate_mode") == "orbit":
+        gsd = _f(params, "gsd")
+        return ground_speed(_f(params, "orbit_alt")) / gsd if gsd > 0 else 0.0
+    return _f(params, "line_rate")
+
+
+def nand_write_speed(params: dict, tprog: float) -> float:
+    """Sustained write speed of one NAND device, B/s: the page goes over the interface, then programs while the
+    controller fills the other LUNs on that interface; a LUN takes its next page once it has programmed and the
+    others have been loaded. Each interface works in parallel."""
+    mts = _f(params, "nand_mts")
+    width = _f(params, "nand_width")
+    page = _f(params, "nand_page")
+    luns = max(int(_f(params, "nand_luns")), 1)
+    ifs = max(int(_f(params, "nand_ifs")), 1)
+    bus = mts * 1e6 * width / 8  # B/s
+    if bus <= 0 or page <= 0:
+        return 0.0
+    t_if = (page + _f(params, "nand_spare") + _f(params, "nand_cmd")) / bus
+    cycle = t_if + max(tprog, (luns - 1) * t_if)  # one LUN: load its page, then program (or wait for the others)
+    return page / (cycle / luns) * ifs
+
+
+def storage_speeds(params: dict) -> tuple[float, float]:
+    """(typical, end-of-life) write speed of one storage device, B/s."""
+    if params.get("sto_type", "NAND") == "NAND" and _f(params, "nand_mts") > 0:
+        return (nand_write_speed(params, _f(params, "nand_tprog")),
+                nand_write_speed(params, _f(params, "nand_tprog_eol")))
+    w = _f(params, "sto_write")
+    return w, w
+
+
+def _state_in(project: Project, bid: str, state: str | None) -> str:
+    b = project.blocks[bid]
+    if state and state in b.state_overrides:
+        return str(b.state_overrides[state])
+    return str(b.get("state", "on"))
+
+
+def _data_links(project: Project) -> list[dict]:
+    return [l for l in project.signal_links if l.get("data")]
+
+
+def _payload(link: dict, project: Project) -> str:
+    p = link.get("payload", "auto")
+    if p in ("raw", "processed"):
+        return p
+    dst = project.blocks.get(link["dependent"])
+    return "raw" if dst is not None and dst.get("data_role", "none") == "memory" else "processed"
+
+
+def _flow(project: Project, state: str | None):
+    """Rates for one system state: block id -> (in, raw out, processed out, streams in, streams out, produced,
+    line rate), link id -> rate, and whether the data links loop."""
+    links = _data_links(project)
+    ins: dict[str, list[dict]] = {}
+    outs: dict[str, list[dict]] = {}
+    for l in links:
+        outs.setdefault(l["provider"], []).append(l)
+        ins.setdefault(l["dependent"], []).append(l)
+    # Kahn's order over the data links; blocks in a loop are taken last, with what has arrived by then
+    pending = {bid: len(ins.get(bid, [])) for bid in project.blocks}
+    order = [bid for bid, n in pending.items() if n == 0]
+    i = 0
+    while i < len(order):
+        for l in outs.get(order[i], []):
+            pending[l["dependent"]] -= 1
+            if pending[l["dependent"]] == 0:
+                order.append(l["dependent"])
+        i += 1
+    looped = [bid for bid in project.blocks if bid not in order]
+    order += looped
+
+    rate_in: dict[str, float] = {}
+    streams_in: dict[str, list[Stream]] = {}
+    link_rate: dict[str, float] = {}
+    res: dict[str, dict] = {}
+    for bid in order:
+        b = project.blocks[bid]
+        on = _state_in(project, bid, state) == "on"
+        role = b.get("data_role", "none")
+        rin = rate_in.get(bid, 0.0) if on else 0.0
+        s_in = streams_in.get(bid, [])
+        produced, s_out = [], list(s_in)
+        lr = None
+        own = 0.0
+        if role == "producer":
+            lr = line_rate_of(b.params)
+            for ch in b.get("data_channels", None) or []:
+                if ch.get("type", "image") == "fixed":
+                    r = _f(ch, "rate")
+                    line_bits, chr_ = 0.0, None
+                else:
+                    line_bits = _f(ch, "pixels") * _f(ch, "rows") * _f(ch, "bits")
+                    div = _f(ch, "line_div") or 1.0
+                    chr_ = lr / div
+                    r = line_bits * chr_
+                    s_out.append(Stream(str(ch.get("name", "")), line_bits, int(_f(ch, "bits"))))
+                r = r if on else 0.0
+                produced.append({"name": str(ch.get("name", "")), "rate": r, "line_rate": chr_})
+                own += r
+        raw = rin + own
+        if role == "processor":
+            out = raw / max(_f(b.params, "compression"), 1.0)
+        elif role in ("memory", "storage"):
+            out = 0.0
+            raw = 0.0
+        else:
+            out = raw
+        res[bid] = {"in": rin, "raw": raw if on else 0.0, "out": out if on else 0.0, "streams_in": s_in,
+                    "produced": produced, "line_rate": lr if any(c["line_rate"] for c in produced) else None}
+        for l in outs.get(bid, []):
+            base = res[bid]["raw"] if _payload(l, project) == "raw" else res[bid]["out"]
+            r = base * min(max(_f(l, "share"), 0.0), 1.0)
+            link_rate[l["id"]] = r
+            rate_in[l["dependent"]] = rate_in.get(l["dependent"], 0.0) + r
+            streams_in.setdefault(l["dependent"], []).extend(s_out)
+    return res, link_rate, looped
+
+
+BLOCK_CHECKED = "Memory / NAND bus"
+
+
+def _link_capacity(link: dict) -> float:
+    d = link_defaults(str(link.get("standard", "Custom")))
+    if link.get("standard") == BLOCK_CHECKED:
+        return 0.0
+    lane = _f(link, "lane_rate", d["lane_rate"])
+    if lane <= 0:
+        lane = d["lane_rate"]
+    return lane * max(int(_f(link, "lanes", d["lanes"])), 1) * min(max(_f(link, "efficiency", d["efficiency"]),
+                                                                     0.0), 1.0)
+
+
+def _buffer_bits(buf: dict, streams: list[Stream]) -> float:
+    unit = buf.get("unit", "lines")
+    size = _f(buf, "size")
+    if unit == "kbit":
+        return size * KBIT
+    if unit == "Mbit":
+        return size * MBIT
+    ch = str(buf.get("channel", "")).strip().casefold()
+    seen, line = set(), 0.0
+    for s in streams:
+        if (not ch or s.name.casefold() == ch) and s.name not in seen:
+            seen.add(s.name)
+            line += s.line_bits
+    return size * line
+
+
+def compute(project: Project) -> DataResult:
+    st = project.settings
+    max_util = min(max(_f(st, "data_max_util", 0.8), 0.0), 1.0)
+    run_s = max(_f(st, "data_run_s", 0.0), 0.0)
+    mission_h = max(_f(st, "mission_h", 8760.0), 0.0)
+    active = st.get("active_system_state") or None
+    res, link_rate, looped = _flow(project, active)
+
+    from .reliability import mission_profile
+    profile = mission_profile(project) or [(active, 1.0)]
+    per_state = [(w, _flow(project, s)) for s, w in profile]
+
+    def avg(get) -> float:
+        return sum(w * get(f) for w, f in per_state)
+
+    issues: list[DataIssue] = []
+    if looped:
+        issues.append(DataIssue("warn", looped[0], "Data links form a loop through "
+                                + ", ".join(project.blocks[b].name for b in looped)
+                                + ": a block in it counts only what reaches it from outside the loop."))
+    links_out: dict[str, list[dict]] = {}
+    for l in _data_links(project):
+        links_out.setdefault(l["provider"], []).append(l)
+
+    def flag(row, util: float | None, what: str, bid: str | None, verb: str = "busy"):
+        if util is None:
+            return
+        if util > 1.0 + 1e-9:
+            row.severity = "error"
+            issues.append(DataIssue("error", bid, f"{what} is over capacity: {util * 100:.0f} % {verb}."))
+        elif max_util > 0 and util > max_util + 1e-9:
+            if row.severity == "ok":
+                row.severity = "warn"
+            issues.append(DataIssue("warn", bid, f"{what} is {util * 100:.0f} % {verb}, above the "
+                                    f"{max_util * 100:.0f} % margin."))
+
+    blocks: list[DataBlock] = []
+    ext_to_mem: dict[str, float] = {}
+    for bid, b in project.blocks.items():
+        role = b.get("data_role", "none")
+        r = res[bid]
+        if role == "none" and not r["in"] and not links_out.get(bid):
+            continue
+        row = DataBlock(bid, b.name, role, _state_in(project, bid, active), rate_in=r["in"], rate_out=r["out"],
+                        raw_out=r["raw"], produced=r["produced"], line_rate=r["line_rate"],
+                        mission_avg_in=avg(lambda f, bid=bid: f[0][bid]["in"]),
+                        mission_avg_out=avg(lambda f, bid=bid: f[0][bid]["out"]))
+        p = b.params
+        if role == "producer" and not (p.get("data_channels") or []):
+            issues.append(DataIssue("warn", bid, f"{b.name}: a data producer with no channels makes no data."))
+        if role == "processor":
+            block = _f(p, "ram_block")
+            cores = 0
+            comp = _f(p, "compression")
+            if _f(p, "comp_rate") > 0 and comp > 1.0:
+                cores = math.ceil(r["in"] / 8 / _f(p, "comp_rate") - 1e-9) if r["in"] > 0 else 0
+            row.comp_cores = cores
+            bufs = [dict(x) for x in (p.get("data_buffers") or [])]
+            if cores and _f(p, "comp_ram") > 0:
+                bufs.append({"name": f"Compressor x{cores}", "unit": "kbit", "size": _f(p, "comp_ram") / KBIT,
+                             "copies": cores, "place": "internal"})
+            # buffers are sized by the data the block gets in any state (the RAM is fixed in the design)
+            streams = r["streams_in"] or next((f[0][bid]["streams_in"] for _w, f in per_state
+                                               if f[0][bid]["streams_in"]), [])
+            for buf in bufs:
+                copies = max(int(_f(buf, "copies")), 1)
+                one = _buffer_bits(buf, streams)
+                nblk = math.ceil(one / block - 1e-9) * copies if block > 0 else 0
+                bits = (nblk * block) if block > 0 else one * copies
+                place = buf.get("place", "internal")
+                row.buffers.append(BufferRow(str(buf.get("name", "")), place, one * copies, nblk))
+                if place == "external":
+                    row.ram_ext_need += one * copies
+                else:
+                    row.ram_int_need += bits
+                    row.ram_blocks_need += nblk
+            row.ram_int = _f(p, "ram_int")
+            row.ram_blocks = int(row.ram_int // block) if block > 0 else 0
+            if row.ram_int > 0:
+                row.util = row.ram_int_need / row.ram_int
+                flag(row, row.util, f"{b.name} internal RAM ({row.ram_int_need / MBIT:.2f} of "
+                     f"{row.ram_int / MBIT:.2f} Mbit)", bid, "used")
+            if row.ram_ext_need > 0:
+                mems = [l for l in links_out.get(bid, [])
+                        if project.blocks[l["dependent"]].get("data_role", "none") == "memory"]
+                if not mems:
+                    issues.append(DataIssue("warn", bid, f"{b.name} has external buffers but no data link to a "
+                                                         "memory block."))
+                for l in mems:
+                    ext_to_mem[l["dependent"]] = ext_to_mem.get(l["dependent"], 0.0) + row.ram_ext_need / len(mems)
+        blocks.append(row)
+
+    for row in blocks:
+        b = project.blocks[row.block_id]
+        p = b.params
+        if row.role == "memory":
+            mts, width, burst = _f(p, "mem_mts"), max(int(_f(p, "mem_width")), 1), \
+                max(int(_f(p, "mem_burst")), 1)
+            row.mem_peak = mts * 1e6 * width / 8
+            word = width * burst
+            depths = {s.pixel_bits for s in res[row.block_id]["streams_in"] if s.pixel_bits > 0}
+            row.mem_packing = min((math.floor(word / d) * d / word for d in depths if d <= word), default=1.0)
+            row.mem_usable = row.mem_peak * min(max(_f(p, "mem_eff"), 0.0), 1.0) * row.mem_packing
+            row.mem_demand = row.rate_in / 8 * _f(p, "mem_access")
+            row.util = row.mem_demand / row.mem_usable if row.mem_usable > 0 else None
+            flag(row, row.util, f"{b.name} bandwidth ({row.mem_demand / 1e6:.0f} of "
+                 f"{row.mem_usable / 1e6:.0f} MB/s usable)", row.block_id)
+            row.mem_need = ext_to_mem.get(row.block_id, 0.0)
+            row.mem_size = _f(p, "mem_size")
+            if row.mem_need > 0 and row.mem_size > 0 and row.mem_need > row.mem_size:
+                row.severity = "error"
+                issues.append(DataIssue("error", row.block_id, f"{b.name}: external buffers need "
+                                        f"{row.mem_need / GBIT:.3g} Gbit, more than its {row.mem_size / GBIT:.3g} Gbit."))
+        elif row.role == "storage":
+            typ, eol = storage_speeds(p)
+            row.devices = max(int(_f(p, "quantity")), 1)
+            row.sto_write_typ, row.sto_write_eol = typ, eol
+            bps = row.rate_in / 8
+            row.devices_typ = bps / typ if typ > 0 else 0.0
+            row.devices_eol = bps / eol if eol > 0 else 0.0
+            row.util = row.devices_typ / row.devices
+            row.util_eol = row.devices_eol / row.devices
+            row.capacity = _f(p, "sto_size") * row.devices
+            row.fill_s = row.capacity / bps if bps > 0 and row.capacity > 0 else None
+            row.run_need = bps * run_s
+            row.mission_bytes = row.mission_avg_in / 8 * mission_h * 3600
+            row.mission_writes = row.mission_bytes / row.capacity if row.capacity > 0 else 0.0
+            row.endurance = _f(p, "sto_endurance")
+            flag(row, row.util, f"{b.name} write speed ({bps / 1e6:.0f} MB/s into {row.devices} x "
+                 f"{typ / 1e6:.0f} MB/s typical)", row.block_id)
+            if row.util_eol is not None and row.util_eol > 1.0 + 1e-9 and row.util <= 1.0 + 1e-9:
+                if row.severity == "ok":
+                    row.severity = "warn"
+                issues.append(DataIssue("warn", row.block_id, f"{b.name} can't keep up at end of life: "
+                                        f"{math.ceil(row.devices_eol - 1e-9)} devices needed at the slowest "
+                                        f"program time, {row.devices} fitted."))
+            if run_s > 0 and row.capacity > 0 and row.run_need > row.capacity:
+                row.severity = "error"
+                issues.append(DataIssue("error", row.block_id, f"{b.name}: the longest run ({run_s:g} s) needs "
+                                        f"{row.run_need / GBYTE:.0f} GB, more than its {row.capacity / GBYTE:.0f} GB."))
+            if row.endurance > 0 and row.mission_writes > row.endurance:
+                row.severity = "error"
+                issues.append(DataIssue("error", row.block_id, f"{b.name} wears out: {row.mission_writes:.0f} full "
+                                        f"writes over the mission, endurance {row.endurance:.0f} P/E cycles."))
+            if row.capacity <= 0:
+                issues.append(DataIssue("warn", row.block_id, f"{b.name}: storage capacity not set."))
+
+    links: list[DataLink] = []
+    for l in _data_links(project):
+        cap = _link_capacity(l)
+        rate = link_rate.get(l["id"], 0.0)
+        src, dst = project.blocks[l["provider"]], project.blocks[l["dependent"]]
+        row = DataLink(l["id"], l["provider"], l["dependent"], src.name, dst.name, str(l.get("label", "")),
+                       str(l.get("standard", "Custom")), rate, cap, rate / cap if cap > 0 else None,
+                       _payload(l, project), mission_avg=avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)))
+        if row.standard != BLOCK_CHECKED:
+            flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, "
+                 f"{rate / 1e6:.4g} of {cap / 1e6:.4g} Mbit/s)", l["dependent"])
+        links.append(row)
+
+    out = DataResult(blocks, links, issues, active, max_util, run_s, mission_h)
+    out.total_produced = sum(sum(c["rate"] for c in r.produced) for r in blocks if r.role == "producer")
+    out.total_stored = sum(r.rate_in for r in blocks if r.role == "storage")
+    out.mission_stored = sum(r.mission_bytes for r in blocks if r.role == "storage")
+    return out

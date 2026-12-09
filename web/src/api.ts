@@ -58,7 +58,8 @@ export const api = {
         used_for: string;
       }[];
     }>("/api/about"),
-  example: () => request<Project>("/api/example"),
+  example: (name: "power" | "data" = "power") =>
+    request<Project>(name === "data" ? "/api/example?name=data" : "/api/example"),
   health: () => request<{ ok: boolean; version: string; lookup: boolean }>("/api/health"),
   exportResults: async (project: Project, format: "csv" | "xlsx") => {
     const res = await fetch(at(`/api/export?format=${format}`), json(project));

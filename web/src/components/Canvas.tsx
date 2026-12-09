@@ -12,7 +12,7 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import { useCallback, useMemo, useState, type DragEvent } from "react";
-import { num } from "../format";
+import { bitRate, num } from "../format";
 import {
   BLOCK_HEADER,
   BLOCK_ROW,
@@ -36,6 +36,7 @@ import { useCompact, useMedia, useMedium } from "../hooks";
 import { edgeId, useStore, useView } from "../store";
 import type {
   Analysis,
+  DataLinkResult,
   Connection,
   EdgeResult,
   GroupResult,
@@ -137,11 +138,13 @@ export function Canvas({
   schema,
   library,
   groupResults,
+  dataLinks,
 }: {
   analysis?: Analysis;
   schema?: Schema;
   library?: PartTemplate[];
   groupResults?: GroupResult[];
+  dataLinks?: DataLinkResult[];
 }) {
   const project = useStore((s) => s.project);
   const selected = useStore((s) => s.selected);
@@ -363,9 +366,10 @@ export function Canvas({
       })
       .concat(joined);
   }, [project.connections, analysis, selectedEdge, junctions, busWires, busPick]);
-  const linkEdges: Edge[] = useMemo(
-    () =>
-      linksOf(project).map((l) => ({
+  const linkEdges: Edge[] = useMemo(() => {
+    const rates = new Map((dataLinks ?? []).map((d) => [d.link_id, d]));
+    return linksOf(project).map((l) => {
+      const base = {
         id: linkEdgeId(l),
         type: "smoothstep", // right-angled: distinct from the curved power wires, and routed around the ends
         source: l.provider,
@@ -373,13 +377,34 @@ export function Canvas({
         target: l.dependent,
         targetHandle: "sig-in",
         selected: selectedEdge === linkEdgeId(l),
-        label: l.label || undefined,
-        labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
-        labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
-        style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
-      })),
-    [project, selectedEdge],
-  );
+      };
+      if (!l.data)
+        return {
+          ...base,
+          label: l.label || undefined,
+          labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
+          labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
+          style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
+        };
+      // a data link: solid sky blue, with the rate it carries and how busy the interface is
+      const r = rates.get(l.id);
+      const color = r?.severity === "error" ? "red" : r?.severity === "warn" ? "amber" : "sky";
+      const label = [
+        l.label,
+        r && bitRate(r.rate),
+        r && r.util !== null ? `${Math.round(r.util * 100)} %` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        ...base,
+        label: label || undefined,
+        labelStyle: { fontSize: 10, fill: `var(--color-${color}-700)` },
+        labelBgStyle: { fill: `var(--color-${color}-50)`, fillOpacity: 0.9 },
+        style: { strokeWidth: 2, stroke: `var(--color-${color}-500)` },
+      };
+    });
+  }, [project, selectedEdge, dataLinks]);
   // Wires view (WireView): the kind not being worked on fades - no labels, and it can't be clicked or deleted
   const wires = useView((s) => s.wires);
   const allEdges = useMemo(() => {

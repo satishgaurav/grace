@@ -1,10 +1,11 @@
-"""Results export: power, connections, reliability, FMECA and issues as CSV (one file, a section per table) or
+"""Results export: power, connections, reliability, FMECA, data rates and issues as CSV (one file, a section per table) or
 an Excel workbook (a sheet per table). Used by the web app (/api/export) and the CLI (--export)."""
 from __future__ import annotations
 
 import csv
 import io
 
+from . import datarate
 from .analysis import AnalysisResult, analyze
 from .model import Project
 from .reliability import ReliabilityResult, compute
@@ -50,9 +51,50 @@ def tables(project: Project, a: AnalysisResult, rel: ReliabilityResult) -> list[
     ]
 
 
+def data_tables(d: datarate.DataResult) -> list[tuple[str, list[str], list[list]]]:
+    """The data-rate budget: one row per data link and per block that makes, moves or stores data."""
+    def mb(bits_s: float) -> float:
+        return bits_s / 8e6
+    links = [[l.src_name, l.dst_name, l.label, l.standard, l.payload, l.rate / 1e6, l.capacity / 1e6, l.util,
+              l.mission_avg / 1e6, l.severity] for l in d.links]
+    blocks = []
+    for b in d.blocks:
+        if b.role == "processor":
+            detail = (f"internal RAM {b.ram_int_need / datarate.MBIT:.3f} of {b.ram_int / datarate.MBIT:.3f} Mbit"
+                      f"{f' ({b.ram_blocks_need} of {b.ram_blocks} blocks)' if b.ram_blocks else ''}; external "
+                      f"{b.ram_ext_need / datarate.MBIT:.3f} Mbit; compressor cores {b.comp_cores}")
+        elif b.role == "memory":
+            detail = (f"{b.mem_demand / 1e6:.0f} of {b.mem_usable / 1e6:.0f} MB/s usable (peak {b.mem_peak / 1e6:.0f},"
+                      f" packing {b.mem_packing:.3f}); buffers {b.mem_need / datarate.GBIT:.4g} of "
+                      f"{b.mem_size / datarate.GBIT:.4g} Gbit")
+        elif b.role == "storage":
+            detail = (f"{b.devices} devices, {b.sto_write_typ / 1e6:.0f} (EOL {b.sto_write_eol / 1e6:.0f}) MB/s each; "
+                      f"needed {b.devices_typ:.2f} (EOL {b.devices_eol:.2f}); fill "
+                      f"{'-' if b.fill_s is None else f'{b.fill_s:.0f} s'}; mission writes {b.mission_writes:.0f}"
+                      f"{f' of {b.endurance:.0f}' if b.endurance else ''}")
+        elif b.role == "producer":
+            detail = "; ".join(f"{c['name']} {c['rate'] / 1e6:.4g} Mbit/s" for c in b.produced)
+        else:
+            detail = ""
+        blocks.append([b.name, b.role, b.state, mb(b.rate_in), mb(b.rate_out), mb(b.mission_avg_in), b.util,
+                       b.util_eol, detail, b.severity])
+    return [
+        ("Data links", ["from", "to", "label", "standard", "carries", "rate_Mbit_s", "capacity_Mbit_s",
+                        "utilisation", "mission_avg_Mbit_s", "status"], links),
+        ("Data blocks", ["block", "role", "state", "in_MB_s", "out_MB_s", "mission_avg_in_MB_s", "utilisation",
+                         "utilisation_eol", "detail", "status"], blocks),
+    ]
+
+
 def results(project: Project) -> list[tuple[str, list[str], list[list]]]:
     a = analyze(project)
-    return tables(project, a, compute(project, a))
+    out = tables(project, a, compute(project, a))
+    d = datarate.compute(project)
+    if d.active:
+        issues = out.pop()
+        issues[2].extend([i.severity, i.message] for i in d.issues)
+        out += [*data_tables(d), issues]
+    return out
 
 
 def to_csv(project: Project) -> str:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from . import datarate
 from .analysis import analyze, status_label
 from .model import Project
 from .reliability import compute, fmt_fit
@@ -63,9 +64,23 @@ def report(project: Project, fmeca: bool = False) -> str:
             out.append(f"{m.block_name:<14}{m.mode[:27]:<28}{m.share * 100:>6.3g}%{fmt_fit(m.fit):>10}  "
                        f"{m.severity_label + ('!' if m.critical_item else ''):<5}{m.probability:>11.2e}{m.pn:>4}"
                        f"{m.cn:>4}  {m.end_effect}")
-    if a.issues or rel.notes:
+    d = datarate.compute(project)
+    if d.active:
         out.append("")
-        for i in a.issues:
+        out.append(f"Data rates ({d.state or 'Base'}; busy = share of usable capacity, EOL = storage at end of life)")
+        out.append(f"{'Link':<30}{'Interface':<20}{'Mbit/s':>12}{'Busy':>10}")
+        for l in d.links:
+            busy = "on block" if l.util is None else f"{l.util * 100:.0f}%"
+            out.append(f"{(l.src_name + ' -> ' + l.dst_name)[:29]:<30}{l.standard[:19]:<20}{l.rate / 1e6:>12,.2f}"
+                       f"{busy:>10}")
+        for b in d.blocks:
+            if b.util is not None:
+                eol = f" (EOL {b.util_eol * 100:.0f}%)" if b.util_eol is not None and b.util_eol != b.util else ""
+                out.append(f"{b.name:<14}{b.role:<10} {b.util * 100:.0f}% {'used' if b.role == 'processor' else 'busy'}"
+                           f"{eol}")
+    if a.issues or rel.notes or (d.active and d.issues):
+        out.append("")
+        for i in a.issues + (d.issues if d.active else []):
             out.append(f"[{i.severity.upper()}] {i.message}")
         for n in rel.notes:
             out.append(f"[NOTE] {n}")

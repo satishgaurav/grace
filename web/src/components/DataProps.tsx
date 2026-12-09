@@ -1,0 +1,300 @@
+import { Plus, Trash2 } from "lucide-react";
+import { bitRate, bits, byteRate, bytes, duration, pct, text } from "../format";
+import { linksOf, updateBlock, updateLink } from "../project";
+import { useAnalysis } from "../hooks";
+import { useStore } from "../store";
+import type { Block, DataSchema, FieldSpec, Params, SignalLink } from "../types";
+import { FieldRows } from "./Field";
+import { Section } from "./Section";
+
+type Item = Record<string, unknown>;
+
+/** Which of a role's fields apply, given the values already chosen (e.g. NAND timing only for NAND). */
+function shown(specs: FieldSpec[], v: Params): FieldSpec[] {
+  const hide = new Set<string>();
+  if (v.line_rate_mode === "orbit") hide.add("line_rate");
+  else ["orbit_alt", "gsd"].forEach((k) => hide.add(k));
+  if ((v.sto_type ?? "NAND") === "NAND") hide.add("sto_write");
+  else specs.filter((f) => f.key.startsWith("nand_")).forEach((f) => hide.add(f.key));
+  return specs.filter((f) => !hide.has(f.key));
+}
+
+function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
+  if (specs.some((f) => f.key === "pixels")) {
+    const image = (it.type ?? "image") === "image";
+    return specs.filter((f) =>
+      image ? f.key !== "rate" : !["pixels", "rows", "bits", "line_div"].includes(f.key),
+    );
+  }
+  return specs.filter((f) => f.key !== "channel" || (it.unit ?? "lines") === "lines");
+}
+
+/** An editable list of small records (a producer's channels, a processor's buffers). */
+function ItemList({
+  title,
+  specs,
+  items,
+  onChange,
+  addLabel,
+}: {
+  title: string;
+  specs: FieldSpec[];
+  items: Item[];
+  onChange: (items: Item[]) => void;
+  addLabel: string;
+}) {
+  const defaults = Object.fromEntries(specs.map((f) => [f.key, f.default]));
+  return (
+    <div className="mt-2">
+      <div className="mb-1 text-[11px] font-medium text-slate-600">{title}</div>
+      <div className="space-y-1">
+        {items.map((it, i) => (
+          <div key={i} className="relative rounded border border-slate-200 bg-slate-50 p-1 pr-5">
+            <FieldRows
+              specs={itemFields(specs, it)}
+              values={it}
+              onChange={(k, v) => onChange(items.map((x, j) => (j === i ? { ...x, [k]: v } : x)))}
+            />
+            <button
+              className="absolute top-1 right-0.5 rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+              title="Remove"
+              aria-label={`Remove ${text(it.name)}`}
+              onClick={() => onChange(items.filter((_, j) => j !== i))}
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        className="mt-1 flex items-center gap-1 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] hover:bg-slate-50"
+        onClick={() => onChange([...items, { ...defaults }])}
+      >
+        <Plus size={12} /> {addLabel}
+      </button>
+    </div>
+  );
+}
+
+const Line = ({ k, v, bad }: { k: string; v: string; bad?: boolean }) => (
+  <>
+    <span className="text-slate-500">{k}</span>
+    <span className={bad ? "font-medium text-red-700" : "text-slate-800"}>{v}</span>
+  </>
+);
+
+/** The block's results from the data-rate budget, under its settings. */
+function DataSummary({ id }: { id: string }) {
+  const d = useAnalysis().data?.data;
+  const r = d?.blocks.find((x) => x.block_id === id);
+  if (!r) return null;
+  const over = (u: number | null) => u !== null && u > 1;
+  const rows: [string, string, boolean?][] = [];
+  if (r.role === "producer")
+    rows.push(...r.produced.map((c): [string, string] => [c.name || "channel", bitRate(c.rate)]), [
+      "Line rate",
+      r.line_rate ? `${Number(r.line_rate.toPrecision(5))} lines/s` : "–",
+    ]);
+  if (r.rate_in > 0 || r.role !== "producer") rows.push(["In", byteRate(r.rate_in / 8)]);
+  if (r.role === "producer" || r.role === "processor" || r.role === "none")
+    rows.push(["Out", byteRate(r.rate_out / 8)]);
+  if (r.role === "processor") {
+    rows.push([
+      "Internal RAM",
+      `${bits(r.ram_int_need)} of ${r.ram_int ? bits(r.ram_int) : "–"}${r.ram_blocks ? ` (${r.ram_blocks_need}/${r.ram_blocks} blocks)` : ""}`,
+      over(r.util),
+    ]);
+    if (r.ram_ext_need) rows.push(["External buffers", bits(r.ram_ext_need)]);
+    if (r.comp_cores) rows.push(["Compressor cores", String(r.comp_cores)]);
+  }
+  if (r.role === "memory")
+    rows.push(
+      ["Bandwidth", `${byteRate(r.mem_demand)} of ${byteRate(r.mem_usable)}`, over(r.util)],
+      ["Busy", pct(r.util), over(r.util)],
+      ["Pixel packing", pct(r.mem_packing)],
+      ["Buffers", `${bits(r.mem_need)} of ${bits(r.mem_size)}`, r.mem_need > r.mem_size],
+    );
+  if (r.role === "storage")
+    rows.push(
+      [
+        "Write speed",
+        `${r.devices} × ${byteRate(r.sto_write_typ)}${r.sto_write_eol !== r.sto_write_typ ? ` (EOL ${byteRate(r.sto_write_eol)})` : ""}`,
+      ],
+      [
+        "Busy",
+        `${pct(r.util)}${r.util_eol !== r.util ? ` (EOL ${pct(r.util_eol)})` : ""}`,
+        over(r.util),
+      ],
+      [
+        "Devices needed",
+        `${Number(r.devices_typ.toPrecision(3))}${r.devices_eol !== r.devices_typ ? ` (EOL ${Number(r.devices_eol.toPrecision(3))})` : ""}`,
+        r.devices_eol > r.devices,
+      ],
+      ["Capacity", bytes(r.capacity)],
+      ["Time to fill", duration(r.fill_s)],
+      ...(d!.run_s > 0
+        ? [
+            [`Longest run (${duration(d!.run_s)})`, bytes(r.run_need), r.run_need > r.capacity] as [
+              string,
+              string,
+              boolean,
+            ],
+          ]
+        : []),
+      [
+        "Mission writes",
+        `${Number(r.mission_writes.toPrecision(3))}${r.endurance ? ` of ${r.endurance} P/E` : ""}`,
+        r.endurance > 0 && r.mission_writes > r.endurance,
+      ],
+    );
+  return (
+    <div
+      className={`mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 rounded border px-1.5 py-1 text-[11px] ${
+        r.severity === "error"
+          ? "border-red-200 bg-red-50"
+          : r.severity === "warn"
+            ? "border-amber-200 bg-amber-50"
+            : "border-sky-200 bg-sky-50"
+      }`}
+    >
+      {rows.map(([k, v, bad]) => (
+        <Line key={k} k={k} v={v} bad={bad} />
+      ))}
+      {r.state !== "on" && (
+        <span className="col-span-2 text-slate-500">{r.state}: no data in this state</span>
+      )}
+    </div>
+  );
+}
+
+/** A block's part in the data-rate budget: its role and the figures that role needs. */
+export function DataSection({ schema, block: b }: { schema: DataSchema; block: Block }) {
+  const edit = useStore((s) => s.edit);
+  const project = useStore((s) => s.project);
+  const set = (patch: Params) =>
+    edit((p) => updateBlock(p, b.id, (x) => ({ ...x, params: { ...x.params, ...patch } })));
+  const role = text(b.params.data_role, "none");
+  const v = b.params;
+  const onRoleField = (k: string, val: unknown) => {
+    if (k === "mem_standard") set({ ...schema.memory_standards[String(val)] });
+    else if (k === "nand_if") set({ nand_if: val, nand_mts: schema.nand_interfaces[String(val)] });
+    else set({ [k]: val });
+  };
+  const nLinks = linksOf(project).filter(
+    (l) => l.data && (l.provider === b.id || l.dependent === b.id),
+  ).length;
+  const specs = {
+    producer: schema.producer_fields,
+    processor: schema.processor_fields,
+    memory: schema.memory_fields,
+    storage: schema.storage_fields,
+  }[role];
+  return (
+    <Section title="Data">
+      <FieldRows specs={schema.block_fields} values={v} onChange={(k, val) => set({ [k]: val })} />
+      {specs && (
+        <div className="mt-1">
+          <FieldRows specs={shown(specs, v)} values={v} onChange={onRoleField} />
+        </div>
+      )}
+      {role === "producer" && (
+        <ItemList
+          title="Channels"
+          specs={schema.channel_fields}
+          items={(v.data_channels as Item[]) ?? []}
+          onChange={(items) => set({ data_channels: items })}
+          addLabel="Add channel"
+        />
+      )}
+      {role === "processor" && (
+        <ItemList
+          title="Buffers"
+          specs={schema.buffer_fields}
+          items={(v.data_buffers as Item[]) ?? []}
+          onChange={(items) => set({ data_buffers: items })}
+          addLabel="Add buffer"
+        />
+      )}
+      {role === "storage" && (
+        <p className="mt-1 text-[11px] text-slate-500">
+          Devices = Quantity (Electrical / thermal); the data is striped across them.
+        </p>
+      )}
+      {role !== "none" && <DataSummary id={b.id} />}
+      {role !== "none" && !nLinks && (
+        <p className="mt-1 text-[11px] text-slate-500">
+          No data links yet: draw a signal link (bottom ◆ to top ◆) and tick <i>Data link</i> on it.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/** A selected signal link's data side: whether data flows on it, over what interface, and how busy it is. */
+export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: SignalLink }) {
+  const edit = useStore((s) => s.edit);
+  const r = useAnalysis().data?.data?.links.find((x) => x.link_id === l.id);
+  const std = (name: string) => {
+    const { note: _note, payload: _p, share: _s, ...rest } = schema.link_standards[name] ?? {};
+    return rest;
+  };
+  const set = (patch: Partial<SignalLink>) => edit((p) => updateLink(p, l.id, patch));
+  const values = { ...schema.link_standards.SpaceWire, ...l } as Params;
+  const note = schema.link_standards[String(values.standard)]?.note;
+  return (
+    <div className="mb-2 text-xs">
+      <label className="mb-1 flex items-center gap-1.5 text-slate-700">
+        <input
+          type="checkbox"
+          checked={!!l.data}
+          onChange={(e) =>
+            set(
+              e.target.checked
+                ? {
+                    data: true,
+                    ...std(l.standard ?? "SpaceWire"),
+                    payload: l.payload ?? "auto",
+                    share: l.share ?? 1,
+                  }
+                : { data: false },
+            )
+          }
+        />
+        Data link - data flows from the provider to the dependent
+      </label>
+      {l.data && (
+        <>
+          <FieldRows
+            specs={schema.link_fields.filter(
+              // a memory / NAND bus is checked on the block it feeds: its lane figures don't apply
+              (f) =>
+                values.standard !== "Memory / NAND bus" ||
+                !["lane_rate", "lanes", "efficiency"].includes(f.key),
+            )}
+            values={values}
+            onChange={(k, val) =>
+              set(k === "standard" ? { standard: String(val), ...std(String(val)) } : { [k]: val })
+            }
+          />
+          {note && <p className="mt-1 text-[11px] text-slate-500">{note}</p>}
+          {r && (
+            <div
+              className={`mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 rounded border px-1.5 py-1 text-[11px] ${
+                r.severity === "error"
+                  ? "border-red-200 bg-red-50"
+                  : r.severity === "warn"
+                    ? "border-amber-200 bg-amber-50"
+                    : "border-sky-200 bg-sky-50"
+              }`}
+            >
+              <Line k={`Carries (${r.payload})`} v={bitRate(r.rate)} />
+              <Line k="Usable capacity" v={r.capacity ? bitRate(r.capacity) : "on the block"} />
+              <Line k="Busy" v={pct(r.util)} bad={r.util !== null && r.util > 1} />
+              <Line k="Mission average" v={bitRate(r.mission_avg)} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
