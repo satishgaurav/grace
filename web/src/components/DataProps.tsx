@@ -33,6 +33,7 @@ function shown(specs: FieldSpec[], v: Params): FieldSpec[] {
   if (!lineScan) ["line_rate_mode", "line_rate", "orbit_alt", "gsd"].forEach((k) => hide.add(k));
   else if (v.line_rate_mode === "orbit") hide.add("line_rate");
   else ["orbit_alt", "gsd"].forEach((k) => hide.add(k));
+  if (v.mem_drain_mode !== "a set rate") hide.add("mem_drain");
   if (v.dl_mode === "modcod") hide.add("dl_rate");
   else ["dl_symrate", "dl_mod", "dl_code"].forEach((k) => hide.add(k));
   if (v.dl_contacts !== "passes") ["dl_passes", "dl_pass_min"].forEach((k) => hide.add(k));
@@ -250,6 +251,33 @@ function DataSummary({ id }: { id: string }) {
       ["Busy", pct(r.util), over(r.util)],
       ["Pixel packing", pct(r.mem_packing)],
       ["Buffers", `${bits(r.mem_need)} of ${bits(r.mem_size)}`, r.mem_need > r.mem_size],
+      ...(r.drain !== null || r.drain_eol !== null
+        ? ([
+            [
+              "Read back at most",
+              `${r.drain === null ? "as written" : byteRate(r.drain / 8)} (EOL ${r.drain_eol === null ? "as written" : byteRate(r.drain_eol / 8)})`,
+            ],
+            [
+              "Fills at",
+              `${byteRate(r.fill_rate / 8)} (EOL ${byteRate(r.fill_rate_eol / 8)})`,
+              r.fill_rate > 0,
+            ],
+            [
+              "Full after",
+              `${r.overflow_s === null ? "never" : duration(r.overflow_s)} (EOL ${r.overflow_eol_s === null ? "never" : duration(r.overflow_eol_s)})`,
+              r.overflow_s !== null,
+            ],
+            ...(d!.run_s > 0
+              ? [
+                  [
+                    `Held after the ${duration(d!.run_s)} run`,
+                    `${bytes(r.run_fill)} (EOL ${bytes(r.run_fill_eol)}) of ${bytes(r.mem_free)}`,
+                    r.run_fill > r.mem_free,
+                  ],
+                ]
+              : []),
+          ] as [string, string, boolean?][])
+        : []),
     );
   if (r.role === "downlink")
     rows.push(
@@ -484,6 +512,9 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
                 if (std.startsWith("Ethernet")) return f.key !== "efficiency";
                 // leaving from a named function, it carries that function's output
                 if (f.key === "payload" && l.src_fn) return false;
+                // two-way only into a memory
+                if (f.key === "read_back") return dependent?.params.data_role === "memory";
+                if (f.key === "back_share") return !!l.read_back;
                 return !f.key.startsWith("eth_");
               })
               .map(carries)}
@@ -539,6 +570,7 @@ export function DataLinkFields({ schema, link: l }: { schema: DataSchema; link: 
               />
               <Line k="Usable capacity" v={r.capacity ? bitRate(r.capacity) : "on the block"} />
               <Line k="Busy" v={pct(r.util)} bad={r.util !== null && r.util > 1} />
+              {l.read_back && <Line k="Read back" v={bitRate(r.back_rate)} />}
               <Line k="Mission average" v={bitRate(r.mission_avg)} />
             </div>
           )}

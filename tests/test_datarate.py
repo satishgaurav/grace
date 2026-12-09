@@ -432,3 +432,66 @@ def test_parallel_paths_inside_the_fpga():
                            {"from": "pre", "to": "nc", "share": 0.1}])
     st = {x["id"]: x for x in rows(compute(p))["F"].stages}
     assert st["nc"]["rate_in"] == pytest.approx(3000e6 + 600e6)
+
+
+# -- a memory as a buffer: two-way links, read back no faster than what follows takes ----------------------
+def _buffered(nand_write=1000e6, run_s=10.0, mem_gbit=8.0, mode="what follows", ratio=2.0):
+    p = _project(
+        ("S", {"data_role": "producer", "data_channels": [{"type": "fixed", "rate": 8 * 3000e6}]}),  # 3 GB/s
+        ("F", {"data_role": "processor", "data_stages": [
+            {"id": "ram", "name": "RAM controller", "kind": "pass"},
+            {"id": "cmp", "name": "Compression", "kind": "reduce", "ratio": ratio}],
+            "data_routes": [{"from": "ram", "to": "cmp"}]}),
+        ("DDR", {"data_role": "memory", "mem_mts": 3200, "mem_width": 64, "mem_burst": 8, "mem_eff": 1.0,
+                 "mem_size": mem_gbit * 1024**3, "mem_drain_mode": mode}),
+        ("N", {"data_role": "storage", "sto_type": "SSD", "sto_write": nand_write, "sto_size": 100 * GBYTE}),
+        links=[("S", "F", {"dst_fn": "ram"}),
+               ("F", "DDR", {"standard": "Memory / NAND bus", "src_fn": "ram", "read_back": True}),
+               ("F", "N", {"standard": "Memory / NAND bus", "src_fn": "cmp"})])
+    p.settings["data_run_s"] = run_s
+    return p
+
+
+def test_two_way_link_sends_the_data_through_the_memory():
+    d = compute(_buffered(nand_write=5000e6))  # the NAND keeps up: nothing builds up
+    r = rows(d)
+    link = next(l for l in d.links if l.dst_name == "DDR")
+    assert link.rate == pytest.approx(24e9) and link.back_rate == pytest.approx(24e9)  # written and read back
+    assert r["DDR"].mem_demand == pytest.approx(6000e6)  # 3 GB/s each way
+    assert r["N"].rate_in == pytest.approx(24e9 / 2)  # what was read back, compressed - not read twice
+    assert r["DDR"].fill_rate == 0 and r["DDR"].overflow_s is None
+    names = [[h["name"] for h in path] for path in d.paths]
+    assert ["S", "F · RAM controller", "DDR", "F · Compression", "N"] in names
+
+
+def test_memory_fills_when_what_follows_is_slower():
+    # the NAND takes 1 GB/s of compressed data = 2 GB/s through the 2:1 compression, but 3 GB/s comes in
+    d = compute(_buffered(nand_write=1000e6, run_s=10, mem_gbit=64))
+    ddr = rows(d)["DDR"]
+    assert ddr.drain == pytest.approx(2000e6 * 8)
+    assert ddr.fill_rate == pytest.approx(1000e6 * 8)  # 1 GB/s builds up
+    assert ddr.run_fill == pytest.approx(10 * 1000e6)  # 10 GB after the 10 s run
+    assert ddr.mem_free == pytest.approx(64 * 1024**3 / 8)
+    assert ddr.overflow_s == pytest.approx(64 * 1024**3 / 8 / 1000e6)
+    assert ddr.empty_s == pytest.approx(10 * 1000e6 / 2000e6)  # read empty at 2 GB/s afterwards
+    assert rows(d)["N"].rate_in == pytest.approx(1000e6 * 8)  # the NAND writes as fast as it can
+    assert any("fills at 1000 MB/s" in i.message for i in d.issues)
+
+
+def test_memory_overflowing_in_a_run_is_an_error():
+    d = compute(_buffered(nand_write=1000e6, run_s=60, mem_gbit=8))  # 60 GB to hold, 1 GB fits
+    assert rows(d)["DDR"].severity == "error"
+    assert any("overflows after" in i.message for i in d.issues)
+
+
+def test_fitted_controllers_also_limit_the_read_back():
+    p = _buffered(nand_write=5000e6, ratio=1.0)
+    f = next(b for b in p.blocks.values() if b.name == "F")
+    f.params["data_stages"][1].update({"kind": "pass", "count": 2, "core_rate": 1000e6})  # 2 x 1 GB/s
+    ddr = rows(compute(p))["DDR"]
+    assert ddr.drain == pytest.approx(2000e6 * 8) and ddr.fill_rate == pytest.approx(1000e6 * 8)
+
+
+def test_memory_read_back_as_fast_as_written_never_fills():
+    ddr = rows(compute(_buffered(nand_write=1000e6, mode="it is written")))["DDR"]
+    assert ddr.fill_rate == 0 and ddr.drain is None

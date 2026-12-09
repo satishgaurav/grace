@@ -59,6 +59,9 @@ export interface SignalLink {
   lanes?: number;
   efficiency?: number;
   payload?: "auto" | "processed" | "raw" | `stage:${number}`; // stage:N = the data after pipeline stage N
+  /** into a memory: what is written is read back over the same link (one bus, both ways) */
+  read_back?: boolean;
+  back_share?: number;
   /** the function inside a processor the link starts from / ends on (a stage id; see project.stagesOf) */
   src_fn?: string;
   dst_fn?: string;
@@ -364,6 +367,17 @@ export interface DataBlockResult {
   controllers: { what: string; to: string; count: number; detail: string }[];
   routes: { from: string; to: string; share: number; rate: number }[];
   mem_read: number; // bit/s read back along a memory's outgoing links
+  // a memory as a buffer (datarate.DataBlock): read back no faster than what follows takes
+  drain: number | null; // bit/s, null = as fast as written
+  drain_eol: number | null;
+  fill_rate: number; // bit/s it fills at
+  fill_rate_eol: number;
+  mem_free: number; // bytes
+  run_fill: number; // bytes held at the end of the longest run
+  run_fill_eol: number;
+  overflow_s: number | null;
+  overflow_eol_s: number | null;
+  empty_s: number | null;
   proc_capacity: number; // bit/s, 0 = not set
   proc_util: number | null;
   xcvr_need: number;
@@ -418,6 +432,7 @@ export interface DataLinkResult {
   util: number | null;
   payload: "processed" | "raw";
   mission_avg: number;
+  back_rate: number; // two-way: bit/s read back over it
   severity: "ok" | "warn" | "error";
 }
 

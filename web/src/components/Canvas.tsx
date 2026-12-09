@@ -660,7 +660,8 @@ export function Canvas({
             : "sky";
       const label = [
         l.label,
-        r && bitRate(r.rate),
+        // both ways: what is written, and what is read back
+        r && (l.read_back ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(r.back_rate)} ←` : bitRate(r.rate)),
         r && r.util !== null ? `${Math.round(r.util * 100)} %` : null,
       ]
         .filter(Boolean)
@@ -676,6 +677,17 @@ export function Canvas({
           height: 14,
           color: `var(--color-${color}-500)`,
         },
+        // a two-way link (written and read back over one bus): an arrow at each end
+        ...(l.read_back
+          ? {
+              markerStart: {
+                type: MarkerType.ArrowClosed,
+                width: 14,
+                height: 14,
+                color: `var(--color-${color}-500)`,
+              },
+            }
+          : {}),
         style: {
           strokeWidth: 2,
           stroke: `var(--color-${color}-500)`,

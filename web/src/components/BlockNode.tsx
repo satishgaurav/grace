@@ -203,6 +203,29 @@ function DataBody({
             u={d.mem_size ? d.mem_need / d.mem_size : null}
             margin={margin}
           />
+          {/* as a buffer: read back no faster than what follows takes, it fills during a run */}
+          {(d.drain !== null || d.drain_eol !== null) && (
+            <>
+              <Line
+                k="Fills at"
+                v={`${byteRate(d.fill_rate / 8)} · EOL ${byteRate(d.fill_rate_eol / 8)}`}
+              />
+              <Use
+                label={d.fill_rate > 0 ? "Run fill" : "Run fill (EOL)"}
+                value={`${bytes(d.fill_rate > 0 ? d.run_fill : d.run_fill_eol)} / ${bytes(d.mem_free)}${
+                  (d.fill_rate > 0 ? d.overflow_s : d.overflow_eol_s) !== null
+                    ? ` · full ${duration(d.fill_rate > 0 ? d.overflow_s : d.overflow_eol_s)}`
+                    : ""
+                }`}
+                u={
+                  d.mem_free > 0
+                    ? (d.fill_rate > 0 ? d.run_fill : d.run_fill_eol) / d.mem_free
+                    : null
+                }
+                margin={d.fill_rate > 0 ? margin : 1}
+              />
+            </>
+          )}
         </>
       )}
       {d.role === "storage" && (

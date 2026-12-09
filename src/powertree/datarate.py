@@ -374,6 +374,14 @@ MEMORY_FIELDS = [
     FieldSpec("mem_access", "Accesses per byte", "float", 2.0, "", 1.0, 0.1, 100, 2,
               tip="2 = every byte written and read back over one bus (DDR). 1 = separate read and write ports "
                   "(QDR)."),
+    FieldSpec("mem_drain_mode", "Read back as fast as", "choice", "what follows",
+              choices=("what follows", "it is written", "a set rate"),
+              tip="what follows: as fast as the path behind it can take - the NAND / eMMC write speed, a link, a "
+                  "downlink, through the functions on the way (a 2:1 compression lets twice as much through). When "
+                  "that is slower than the data coming in, the memory fills during a run. it is written: never "
+                  "builds up. a set rate: the rate below."),
+    FieldSpec("mem_drain", "Read-back rate", "float", 0.0, "MB/s", 1e6, 0, 1e14, 2,
+              tip="a set rate only.", units=BYTE_RATE_UNITS),
     FieldSpec("mem_size", "Capacity (all devices)", "float", 8.0 * GBIT, "Gbit", GBIT, 0, 1e18, 3,
               tip="Checked against the external buffers sent to it. 1 Gbit = 1024^3 bit.",
               units=BIT_SIZE_UNITS),
@@ -451,6 +459,12 @@ LINK_FIELDS = [
                   "counted), raw 0."),
     FieldSpec("eth_mtu", "MTU", "int", 1500, "B", 1.0, 64, 65535, 0,
               tip="Ethernet only: bytes per frame payload (1500 standard, 9000 jumbo frames)."),
+    FieldSpec("read_back", "Two-way: read back", "bool", False,
+              tip="Into a memory: the data written is fetched back over the same link (one bus, an arrow each way). "
+                  "What the function / block at this end passes on is then what it reads back - the data goes "
+                  "through the memory."),
+    FieldSpec("back_share", "Read back", "float", 1.0, "%", 0.01, 0, 1, 1,
+              tip="Two-way only: the share of what is written that is read back."),
     FieldSpec("payload", "Carries", "choice", "auto", choices=("auto", "processed", "raw"),
               tip="processed: the provider's output (after compression). raw: what it receives, uncompressed "
                   "(e.g. pixels buffered in DDR). auto: raw into a memory, processed otherwise."),
@@ -527,6 +541,17 @@ class DataBlock:
     stages: list[dict] = field(default_factory=list)  # [{id, name, kind, factor, rate_in, rate_out, cores, ...}]
     routes: list[dict] = field(default_factory=list)  # processor: internal routes [{from, to, share, rate}]
     mem_read: float = 0.0  # memory: bit/s read back along its outgoing links
+    # memory as a buffer: read back no faster than what follows takes, it fills during a run
+    drain: float | None = None  # bit/s it can be read back at (None = as fast as written), typical / end of life
+    drain_eol: float | None = None
+    fill_rate: float = 0.0  # bit/s it fills at now (in - read back)
+    fill_rate_eol: float = 0.0
+    mem_free: float = 0.0  # bytes left for that after the fixed external buffers
+    run_fill: float = 0.0  # bytes it holds at the end of the longest run
+    run_fill_eol: float = 0.0
+    overflow_s: float | None = None  # seconds of input until it is full (None: it never fills)
+    overflow_eol_s: float | None = None
+    empty_s: float | None = None  # seconds to read it empty after the run
     controllers: list[dict] = field(default_factory=list)  # [{what, to, count, detail}]
     proc_capacity: float = 0.0  # bit/s the datapath handles (0 = not set)
     proc_util: float | None = None
@@ -586,6 +611,7 @@ class DataLink:
     util: float | None
     payload: str
     mission_avg: float = 0.0
+    back_rate: float = 0.0  # two-way: bit/s read back over it
     severity: str = "ok"
 
 
@@ -920,7 +946,79 @@ def _graph(project: Project) -> tuple[dict[str, dict], list[dict]]:
 
     for l in links:
         edges.append({"src": src_of(l), "dst": dst_of(l), "link": l["id"], "share": _share(l)})
+    # a two-way link into a memory: the end that writes is split in two - it writes the memory, and what it
+    # passes on is what it reads back, so the data goes through the memory
+    for l in links:
+        if not l.get("read_back") or project.blocks[l["dependent"]].get("data_role", "none") != "memory":
+            continue
+        w = src_of(l)
+        rb = f"{w}~rb"
+        if rb not in nodes:
+            nodes[rb] = {**nodes[w], "fn": f"{nodes[w]['fn'] or ''}~rb", "name": f"{nodes[w]['name']} (read back)",
+                         "readback": w}
+            for e in edges:
+                to_mem = "link" in e and project.blocks[nodes[e["dst"]]["block"]].get("data_role", "none") == "memory"
+                if e["src"] == w and not to_mem:
+                    e["src"] = rb  # its routes and links onward leave from the read-back side
+        edges.append({"src": dst_of(l), "dst": rb, "back": l["id"], "share": min(max(_f(l, "back_share"), 0.0),
+                                                                                  1.0)})
     return nodes, edges
+
+
+def _limit_in(project: Project, nodes: dict, outs: dict, n: str, eol: bool, seen: frozenset) -> float:
+    """The most data (bit/s) node ``n`` can take in and get rid of, through what follows it: a storage's write
+    speed, a downlink, a link's capacity, scaled back through the functions on the way. inf when nothing limits it
+    (no way out, or another memory, which buffers in turn)."""
+    if n in seen:
+        return math.inf
+    node = nodes[n]
+    b = project.blocks[node["block"]]
+    role = b.get("data_role", "none")
+    if not node["fn"]:
+        if role == "storage":
+            typ, end = storage_speeds(b.params)
+            return max(int(_f(b.params, "quantity", 1)), 1) * (end if eol else typ) * 8
+        if role == "downlink":
+            return downlink_capacity(b.params)
+        if role == "memory":
+            return math.inf
+    factor = stage_factor(node["stage"]) if node.get("stage") and not node.get("readback") else 1.0
+    out = math.inf
+    for e in outs.get(n, []):
+        if "back" in e:
+            continue
+        share = e["share"] or 1e-12
+        lim = _limit_in(project, nodes, outs, e["dst"], eol, seen | {n}) / share
+        if "link" in e:
+            l = next((x for x in project.signal_links if x["id"] == e["link"]), None)
+            cap = _link_capacity(l) if l else 0.0
+            if cap > 0:
+                lim = min(lim, cap / share)
+        out = min(out, lim)
+    lim = out / factor if factor > 0 else math.inf
+    st = node.get("stage") if not node.get("readback") else None
+    if st and int(_f(st, "count")) and _f(st, "core_rate") > 0:  # the instances fitted take no more than this
+        lim = min(lim, int(_f(st, "count")) * _f(st, "core_rate") * 8)
+    return lim
+
+
+def memory_drain(project: Project, graph: tuple[dict, list], mid: str, eol: bool = False) -> float:
+    """How fast memory ``mid`` is read back (bit/s, inf = as fast as written), per its read-back setting."""
+    p = project.blocks[mid].params
+    mode = p.get("mem_drain_mode", "what follows")
+    if mode == "it is written":
+        return math.inf
+    if mode == "a set rate":
+        return _f(p, "mem_drain") * 8 or math.inf
+    nodes, edges = graph
+    outs: dict[str, list[dict]] = {}
+    for e in edges:
+        outs.setdefault(e["src"], []).append(e)
+    lim = math.inf
+    for e in outs.get(mid, []):
+        share = e["share"] or 1e-12
+        lim = min(lim, _limit_in(project, nodes, outs, e["dst"], eol, frozenset({mid})) / share)
+    return lim
 
 
 def _pass(project: Project, state: str | None, pulls: dict[str, float]):
@@ -928,6 +1026,8 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
     read, streams_in, produced, line_rate, taps, stages: {fn: {in, out}}}, link id -> rate, the blocks in a loop,
     and the graph with each edge's rate. ``pulls``: link id -> rate a storage plays back along it."""
     nodes, edges = _graph(project)
+    drain = {bid: memory_drain(project, (nodes, edges), bid) for bid, b in project.blocks.items()
+             if b.get("data_role", "none") == "memory"}
     ins: dict[str, list[dict]] = {}
     outs: dict[str, list[dict]] = {}
     for e in edges:
@@ -963,7 +1063,12 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
         s_in = streams_in.get(n, [])
         s_out = list(s_in)
         r = res[bid]
-        if node["fn"] == "in":  # a processor's input point: everything arriving from outside
+        if node.get("readback"):  # what a function / block reads back from a memory, passed on
+            out = rin
+            base = nodes[node["readback"]]
+            if base["fn"] and base["fn"] in r["stages"]:
+                r["stages"][base["fn"]]["out"] = rin  # it passes on what it reads back
+        elif node["fn"] == "in":  # a processor's input point: everything arriving from outside
             r["in"] += rin
             r["streams_in"] = r["streams_in"] + s_in
             out = rin
@@ -987,7 +1092,8 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
             if role == "storage":
                 out = raw = sum(pulls.get(e["link"], 0.0) for e in outs.get(n, []) if "link" in e)
             elif role == "memory":
-                out = rin if outs.get(n) else 0.0  # read back along its outgoing links, if it has any
+                # read back along its outgoing links, if it has any - no faster than what follows can take
+                out = min(rin, drain.get(bid, math.inf)) if outs.get(n) else 0.0
                 raw = 0.0
             elif role == "downlink":
                 out = raw = 0.0
@@ -1006,8 +1112,10 @@ def _pass(project: Project, state: str | None, pulls: dict[str, float]):
             e["rate"] = er
             if "link" in e:
                 link_rate[e["link"]] = er
-                if role == "memory" and not node["fn"]:
-                    r["read"] += er
+            if ("link" in e or "back" in e) and role == "memory" and not node["fn"]:
+                r["read"] += er
+            if "back" in e:
+                link_rate[f"{e['back']}~back"] = er
             rate_in[e["dst"]] = rate_in.get(e["dst"], 0.0) + er
             streams_in.setdefault(e["dst"], []).extend(s_out)
     # a processor with functions: what goes through it, and the data after each function (in list order)
@@ -1166,7 +1274,7 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
         for e in nxt:
             d = e["dst"]
             # a processor's input point is only a junction: step through it
-            step = [] if nodes[d]["fn"] == "in" else [hop(d, e.get("rate", 0.0), e)]
+            step = [] if nodes[d]["fn"] == "in" or nodes[d].get("readback") else [hop(d, e.get("rate", 0.0), e)]
             walk(path + step, d, seen | {d})
 
     for n, node in nodes.items():
@@ -1391,6 +1499,45 @@ def compute(project: Project) -> DataResult:
                  f"{row.mem_usable / 1e6:.0f} MB/s usable)", row.block_id)
             row.mem_need = ext_to_mem.get(row.block_id, 0.0)
             row.mem_size = _f(p, "mem_size")
+            # as a buffer: written faster than what follows can take, it fills during a run
+            if links_out.get(row.block_id) or any(e.get("back") and e["src"] == row.block_id for e in graph[1]):
+                d_typ = memory_drain(project, graph, row.block_id)
+                d_eol = memory_drain(project, graph, row.block_id, eol=True)
+                row.drain = None if math.isinf(d_typ) else d_typ
+                row.drain_eol = None if math.isinf(d_eol) else d_eol
+                row.fill_rate = max(row.rate_in - min(row.rate_in, d_typ), 0.0)
+                row.fill_rate_eol = max(row.rate_in - min(row.rate_in, d_eol), 0.0)
+                row.mem_free = max(row.mem_size - row.mem_need, 0.0) / 8
+                row.run_fill = row.fill_rate / 8 * run_s
+                row.run_fill_eol = row.fill_rate_eol / 8 * run_s
+                row.overflow_s = row.mem_free / (row.fill_rate / 8) if row.fill_rate > 0 else None
+                row.overflow_eol_s = row.mem_free / (row.fill_rate_eol / 8) if row.fill_rate_eol > 0 else None
+                row.empty_s = row.run_fill / (min(row.rate_in, d_typ) / 8) if row.run_fill and d_typ > 0 else None
+                why = (f"read back at {min(row.rate_in, d_typ) / 8e6:.0f} MB/s, what follows it can take, while "
+                       f"{row.rate_in / 8e6:.0f} MB/s comes in")
+                if row.fill_rate > 0 and run_s > 0 and row.run_fill > row.mem_free:
+                    row.severity = "error"
+                    issues.append(DataIssue("error", row.block_id, f"{b.name} overflows after "
+                                            f"{row.overflow_s:.3g} s of a {run_s:g} s run: it fills at "
+                                            f"{row.fill_rate / 8e6:.0f} MB/s ({why}) and would need "
+                                            f"{row.run_fill / GBYTE:.3g} GB, {row.mem_free / GBYTE:.3g} GB free."))
+                elif row.fill_rate > 0:
+                    if row.severity == "ok":
+                        row.severity = "warn"
+                    issues.append(DataIssue("warn", row.block_id, f"{b.name} fills at "
+                                            f"{row.fill_rate / 8e6:.0f} MB/s ({why}): full after "
+                                            f"{row.overflow_s:.3g} s" + (f"; {row.run_fill / GBYTE:.3g} GB at the "
+                                                                         f"end of the {run_s:g} s run" if run_s else
+                                                                         "") + "."))
+                elif row.fill_rate_eol > 0 and run_s > 0 and row.run_fill_eol > row.mem_free:
+                    if row.severity == "ok":
+                        row.severity = "warn"
+                    issues.append(DataIssue("warn", row.block_id, f"{b.name} overflows at end of life: what follows "
+                                            f"slows to {row.drain_eol / 8e6:.0f} MB/s, so it fills at "
+                                            f"{row.fill_rate_eol / 8e6:.0f} MB/s and is full after "
+                                            f"{row.overflow_eol_s:.3g} s of the {run_s:g} s run "
+                                            f"(needs {row.run_fill_eol / GBYTE:.3g} GB, {row.mem_free / GBYTE:.3g} GB "
+                                            "free)."))
             if row.mem_need > 0 and row.mem_size > 0 and row.mem_need > row.mem_size:
                 row.severity = "error"
                 issues.append(DataIssue("error", row.block_id, f"{b.name}: external buffers need "
@@ -1483,7 +1630,8 @@ def compute(project: Project) -> DataResult:
         src, dst = project.blocks[l["provider"]], project.blocks[l["dependent"]]
         row = DataLink(l["id"], l["provider"], l["dependent"], src.name, dst.name, str(l.get("label", "")),
                        str(l.get("standard", "Custom")), rate, cap, rate / cap if cap > 0 else None,
-                       _payload(l, project), mission_avg=avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)))
+                       _payload(l, project), mission_avg=avg(lambda f, lid=l["id"]: f[1].get(lid, 0.0)),
+                       back_rate=link_rate.get(f"{l['id']}~back", 0.0))
         if row.standard != BLOCK_CHECKED:
             flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, "
                  f"{rate / 1e6:.4g} of {cap / 1e6:.4g} Mbit/s)", l["dependent"])

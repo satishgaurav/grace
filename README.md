@@ -409,6 +409,15 @@ during ground contacts).
   there keeps its place for that view only, and the layout button puts them all back. Blocks off the data path
   are hidden. Data in both directions between two blocks (written and read back) is two links, an arrow each
   way; every link has its own connection point, and lines leaving one side turn at different points.
+* **RAM as a buffer**: tick *Two-way: read back* on a link into a memory and it is one bus both ways (an arrow at
+  each end): the function writing it passes on what it reads back, so the data really goes through the memory.
+  The memory is read back no faster than *what follows* can take - the NAND / eMMC write speed, fitted
+  controllers, links and downlinks behind it, scaled through the functions on the way (2:1 compression lets
+  twice as much through) - or as fast as it is written, or at a set rate. When more comes in than can be read
+  back, it fills: the Data view and the calculation sheet show the fill rate, the volume held at the end of the
+  longest run against the free capacity, the seconds until it overflows and the time to read it empty - typical
+  and with the storage at end of life. The imager example keeps up typically but, at end of life, its DDR4 would
+  need 395 GB for a 6-minute run.
 * **Blocks outside the budget**: untick *In the data budget* to keep a block on the diagram (the OBC at the end
   of its Ethernet link, in a payload-only study) but leave it and its data out of the numbers; its links are
   drawn grey and dashed, and their pins still count at the FPGA.

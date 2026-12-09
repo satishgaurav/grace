@@ -56,8 +56,9 @@ export function linkPorts(
       Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "bottom" : "top";
     const hs = hint(l.provider, l.dependent, "source");
     const ht = hint(l.dependent, l.provider, "target");
-    const side = hs ?? (ht ? OPPOSITE[ht] : facing);
-    const tside = ht ?? (hs ? OPPOSITE[hs] : OPPOSITE[facing]);
+    // a hinted end takes its side; the other end still faces it
+    const side = hs ?? facing;
+    const tside = ht ?? OPPOSITE[facing];
     add(l.provider, { id: sourceHandle(l), type: "source", side, at: 0.5 }, cb);
     add(l.dependent, { id: targetHandle(l), type: "target", side: tside, at: 0.5 }, ca);
   }

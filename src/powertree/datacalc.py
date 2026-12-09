@@ -343,6 +343,7 @@ def _memory(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
           [_row("Accesses per byte", acc, "", note="2 = written and read back on one bus; QDR: 1 (separate ports)"),
            _row("Demand", b.mem_demand / 1e6, "MB/s", "data in x accesses")]),
         _row("Busy", (b.util or 0) * 100, "%", "demand / usable", status=_busy(b.util, margin)),
+        *_buffering(b, p, margin),
         _head("Capacity"),
         _row("Capacity", b.mem_size / dr.GBIT, "Gbit"),
         _row("External buffers", b.mem_need / dr.GBIT, "Gbit", "from the processor's external buffers",
@@ -362,6 +363,39 @@ def _memory(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
     items += [_head("Alternatives (one device at typical speed)"),
               _table(["Standard", "MT/s", "Width", "BL", "Packing [%]", "Efficiency [%]", "Accesses",
                       "Usable per byte stored [MB/s]", "Busy [%]", "Devices in parallel"], rows, status, info=True)]
+    return items
+
+
+def _buffering(b: dr.DataBlock, p: dict, margin: float) -> list[dict]:
+    """A memory as a buffer: read back no faster than what follows takes, it fills while more comes in."""
+    if b.drain is None and b.drain_eol is None and not b.mem_read:
+        return []
+    mode = p.get("mem_drain_mode", "what follows")
+    items = [
+        _head("As a buffer (in the longest run)"),
+        _row("Read back as fast as", mode, note="what follows: the NAND / eMMC write speed, links and fitted "
+                                                "instances behind it, through the functions on the way"),
+        _row("Comes in", b.rate_in / 8e6, "MB/s"),
+        _row("Can be read back, typical", b.drain / 8e6 if b.drain is not None else "as fast as written",
+             "MB/s" if b.drain is not None else ""),
+        _row("Can be read back, end of life", b.drain_eol / 8e6 if b.drain_eol is not None else "as fast as written",
+             "MB/s" if b.drain_eol is not None else "", note="storage at its slowest program time"),
+        _row("Fills at, typical", b.fill_rate / 8e6, "MB/s", "comes in − read back"),
+        _row("Fills at, end of life", b.fill_rate_eol / 8e6, "MB/s"),
+        _row("Free for it", b.mem_free / dr.GBYTE, "GB", "capacity − fixed external buffers"),
+    ]
+    items += [
+        _row("Full after, typical", b.overflow_s if b.overflow_s is not None else "never", "s" if b.overflow_s else "",
+             "free / fills at", status="ok" if b.overflow_s is None else None),
+        _row("Full after, end of life", b.overflow_eol_s if b.overflow_eol_s is not None else "never",
+             "s" if b.overflow_eol_s else "", "free / fills at"),
+        _row("Held at the end of the run, typical", b.run_fill / dr.GBYTE, "GB", "fills at x longest run",
+             status=("error" if b.run_fill > b.mem_free else "ok") if b.fill_rate else None),
+        _row("Held at the end of the run, end of life", b.run_fill_eol / dr.GBYTE, "GB",
+             status=("warn" if b.run_fill_eol > b.mem_free else "ok") if b.fill_rate_eol else None),
+        _row("Read empty after the run", b.empty_s if b.empty_s is not None else "–", "s" if b.empty_s else "",
+             "held / read-back rate"),
+    ]
     return items
 
 

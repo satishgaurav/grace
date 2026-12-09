@@ -86,7 +86,8 @@ def build_data_example() -> Project:
              "core_ram": 288 * KBIT},
             # NAND sheet: one controller per interface, 258 MB/s each at the typical program time
             {"id": "nandc", "name": "NAND controller", "kind": "pass", "count": 6, "core_rate": 258e6}],
-        "data_routes": [{"from": "drop", "to": "ramc"}, {"from": "comp", "to": "nandc"}],
+        "data_routes": [{"from": "drop", "to": "ramc"}, {"from": "ramc", "to": "comp"},
+                        {"from": "comp", "to": "nandc"}],
         # sensor control (reset, 7 LVDS pairs: trigger, clocks, SPI), power sequencing 6, monitoring 6, PWM DACs 11
         "io_other": 1 + 14 + 6 + 6 + 11,
         "data_buffers": [
@@ -133,8 +134,8 @@ def build_data_example() -> Project:
         link.update({"data": True, **link_defaults(standard), **kw})
 
     data_link(sensor, fpga, "pixels", "SERDES 8b/10b", lanes=20, dst_fn="drop")
-    data_link(fpga, ddr, "write", BLOCK_CHECKED, src_fn="ramc")
-    data_link(ddr, fpga, "read back", BLOCK_CHECKED, dst_fn="comp")
+    # one bus both ways: the RAM controller writes the pixels to the DDR4 and passes on what it reads back
+    data_link(fpga, ddr, "frame store", BLOCK_CHECKED, src_fn="ramc", read_back=True)
     data_link(fpga, nand, "compressed", BLOCK_CHECKED, src_fn="nandc")
     data_link(nand, tx, "playback", "SERDES 8b/10b", lanes=4, lane_rate=2500e6)
     data_link(mcu, fpga, "TC/HK", "Ethernet 100M")
@@ -196,7 +197,8 @@ def build_smallsat_data_example() -> Project:
             {"id": "ddc", "name": "Decimation (DDC)", "kind": "reduce", "ratio": 4.0},
             {"id": "pkt", "name": "CCSDS packets", "kind": "add", "pct": 0.05},
             {"id": "host", "name": "eMMC host", "kind": "pass", "count": 2, "core_rate": 150e6}],
-        "data_routes": [{"from": "comp", "to": "pkt"}, {"from": "ddc", "to": "pkt"}, {"from": "pkt", "to": "host"}],
+        "data_routes": [{"from": "grab", "to": "comp"}, {"from": "comp", "to": "pkt"}, {"from": "ddc", "to": "pkt"},
+                        {"from": "pkt", "to": "host"}],
         "data_buffers": [
             {"name": "Frame buffer", "size": 2, "unit": "frames", "channel": "Frames", "copies": 1,
              "place": "external"},
@@ -236,8 +238,7 @@ def build_smallsat_data_example() -> Project:
     data_link(cam, fpga, "frames", "Camera Link", dst_fn="grab")
     data_link(sdr, fpga, "IQ", "JESD204B", lane_rate=6250e6, dst_fn="ddc")
     data_link(obc, fpga, "TC/HK", "Ethernet 100M", dst_fn="pkt")
-    data_link(fpga, ddr, "frame write", BLOCK_CHECKED, src_fn="grab")
-    data_link(ddr, fpga, "frame read", BLOCK_CHECKED, dst_fn="comp")
+    data_link(fpga, ddr, "frame buffer", BLOCK_CHECKED, src_fn="grab", read_back=True)
     data_link(fpga, emmc, "packets", BLOCK_CHECKED, src_fn="host")
     data_link(emmc, tx, "playback", "LVDS (raw)", lanes=4, lane_rate=200e6)
     return p
