@@ -1632,6 +1632,20 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
     return out
 
 
+def _bps(x: float) -> str:
+    """A bit rate the way people read it: 10.3 Gbit/s, 150 Mbit/s, 200 kbit/s."""
+    for unit, f in (("Tbit/s", 1e12), ("Gbit/s", 1e9), ("Mbit/s", 1e6), ("kbit/s", 1e3)):
+        if abs(x) >= f:
+            return f"{x / f:.3g} {unit}"
+    return f"{x:.3g} bit/s"
+
+
+def _of(x: float, cap: float) -> str:
+    """"10.3 of 9.57 Gbit/s" (one unit when both read well in it), else both with their own."""
+    a, b = _bps(x).split(" "), _bps(cap).split(" ")
+    return f"{a[0]} of {_bps(cap)}" if a[1] == b[1] else f"{_bps(x)} of {_bps(cap)}"
+
+
 def _wiring(project: Project, graph: tuple[dict, list]) -> list[DataIssue]:
     """Wiring that is probably not what was meant: a memory / storage nothing writes, a function nothing feeds,
     a route out of a control IP (it carries no data)."""
@@ -2130,8 +2144,7 @@ def compute(project: Project) -> DataResult:
             row.dl_playback, row.dl_live = max(row.rate_in - live, 0.0), min(live, row.rate_in)
             # playback takes whatever live data leaves, so only live data can overload it
             row.util = row.dl_live / row.dl_capacity if row.dl_capacity > 0 else None
-            flag(row, row.util, f"{b.name} live data ({row.dl_live / 1e6:.4g} of {row.dl_capacity / 1e6:.4g} "
-                 "Mbit/s)", row.block_id)
+            flag(row, row.util, f"{b.name} live data ({_of(row.dl_live, row.dl_capacity)})", row.block_id)
 
     links: list[DataLink] = []
     for l in _data_links(project):
@@ -2149,10 +2162,9 @@ def compute(project: Project) -> DataResult:
                        back_rate=link_rate.get(f"{l['id']}~back", 0.0), own_fwd=own, own_back=own_back,
                        half_duplex=half, bus=str(l.get("bus", "") or "").strip(), standby=bool(l.get("standby")))
         if row.standard != BLOCK_CHECKED and not row.bus:
-            ways = (f"{rate / 1e6:.4g} → + {back / 1e6:.4g} ← (half duplex)" if half and back else
-                    f"{rate / 1e6:.4g} → / {back / 1e6:.4g} ←" if back else f"{rate / 1e6:.4g}")
-            flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, {ways} of "
-                 f"{cap / 1e6:.4g} Mbit/s)", l["dependent"])
+            ways = (f"{_bps(rate)} → + {_bps(back)} ← (half duplex) of {_bps(cap)}" if half and back else
+                    f"{_bps(rate)} → / {_bps(back)} ← of {_bps(cap)}" if back else _of(rate, cap))
+            flag(row, row.util, f"Data link {src.name} → {dst.name} ({row.standard}, {ways})", l["dependent"])
         links.append(row)
     # redundant links: each must carry alone what the active links between the same two blocks carry
     for row in links:
@@ -2166,8 +2178,8 @@ def compute(project: Project) -> DataResult:
         row.failover_util = load / row.capacity if row.capacity > 0 else None
         if row.standard != BLOCK_CHECKED and mains:
             flag(row, row.failover_util, f"Redundant link {row.src_name} → {row.dst_name} ({row.standard}) taking "
-                 f"over from {len(mains)} active link{'s' if len(mains) > 1 else ''} ({load / 1e6:.4g} of "
-                 f"{row.capacity / 1e6:.4g} Mbit/s)", row.dependent)
+                 f"over from {len(mains)} active link{'s' if len(mains) > 1 else ''} ({_of(load, row.capacity)})",
+                 row.dependent)
     # a shared bus: every link on it takes turns on one line - its traffic both ways against the smallest capacity
     buses: dict[str, list[DataLink]] = {}
     for row in links:
@@ -2180,7 +2192,7 @@ def compute(project: Project) -> DataResult:
         util = total / cap if cap > 0 else None
         for x in rows:
             x.bus_rate, x.bus_links, x.util = total, len(rows), util
-        flag(rows[0], util, f"Bus {rows[0].bus} ({len(rows)} links, {total / 1e6:.4g} of {cap / 1e6:.4g} Mbit/s)",
+        flag(rows[0], util, f"Bus {rows[0].bus} ({len(rows)} links, {_of(total, cap)})",
              rows[0].dependent)
         for x in rows[1:]:
             x.severity = rows[0].severity

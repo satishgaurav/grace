@@ -93,7 +93,7 @@ def sheet(project: Project, d: dr.DataResult) -> list[dict]:
                 while (k < min(len(prev), len(path)) - 1 and prev[k]["block_id"] == path[k]["block_id"]
                        and prev[k]["name"] == path[k]["name"]):
                     k += 1
-            rows.append([path[0]["name"] if not k else "", ("⋯  →  " if k else "")
+            rows.append([path[0]["name"] if not k else "", (f"⋯ {path[k - 1]['name']}  →  " if k else "")
                          + "  →  ".join(step(h) for h in path[k:])])
         items += [_head("Data lifecycle (rate arriving at each step, now)"),
                   {**_table(["From", "Path"], rows), "wrap": True}]

@@ -238,6 +238,7 @@ function Lifecycle({ data }: { data: DataResult }) {
         return (
           <div key={i} className="flex flex-wrap items-center gap-0.5">
             {k > 0 && (
+              // the shared beginning, down to the step it branches from
               <span
                 className="px-1 text-slate-400"
                 title={path
@@ -245,7 +246,7 @@ function Lifecycle({ data }: { data: DataResult }) {
                   .map((h) => h.name)
                   .join(" → ")}
               >
-                ⋯
+                ⋯ {path[k - 1].name}
               </span>
             )}
             {path.slice(k).map((h, j) => (
@@ -275,6 +276,57 @@ function Lifecycle({ data }: { data: DataResult }) {
         <button className="text-sky-700 hover:underline" onClick={() => setAll(!all)}>
           {all ? "show fewer" : `show all ${data.paths.length} paths`}
         </button>
+      )}
+    </div>
+  );
+}
+
+/** The data budget's findings - over capacity, over the margin, wiring that is probably not meant - in one
+ * line that opens into the list; a finding selects its block. */
+function Findings({ data }: { data: DataResult }) {
+  const select = useStore((s) => s.select);
+  const [open, setOpen] = useState(false);
+  if (!data.issues.length)
+    return <div className="text-[11px] text-emerald-700">✓ All data checks pass</div>;
+  const order = { error: 0, warn: 1, info: 2 } as const;
+  const list = [...data.issues].sort((a, b) => order[a.severity] - order[b.severity]);
+  const n = (sev: string) => data.issues.filter((i) => i.severity === sev).length;
+  const parts = [
+    n("error") && <span className="font-medium text-red-700">{n("error")} errors</span>,
+    n("warn") && <span className="text-amber-700">{n("warn")} warnings</span>,
+    n("info") && <span className="text-slate-500">{n("info")} notes</span>,
+  ].filter(Boolean);
+  return (
+    <div className="shrink-0 text-[11px]">
+      <button className="flex items-center gap-1.5 hover:underline" onClick={() => setOpen(!open)}>
+        <span className="text-slate-500">{open ? "▾" : "▸"} Findings:</span>
+        {parts.map((p, i) => (
+          <span key={i}>
+            {i > 0 && <span className="text-slate-400">· </span>}
+            {p}
+          </span>
+        ))}
+      </button>
+      {open && (
+        <ul className="mt-0.5 max-h-40 space-y-px overflow-auto rounded border border-slate-200 bg-white p-1">
+          {list.map((i, k) => (
+            <li key={k}>
+              <button
+                className={clsx(
+                  "w-full rounded px-1 text-left hover:bg-slate-50",
+                  i.severity === "error"
+                    ? "text-red-700"
+                    : i.severity === "warn"
+                      ? "text-amber-800"
+                      : "text-slate-600",
+                )}
+                onClick={() => i.block_id && select([i.block_id])}
+              >
+                {i.severity === "error" ? "✕" : i.severity === "warn" ? "!" : "i"} {i.message}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -320,7 +372,8 @@ export function DataPanel({ data }: { data?: DataResult }) {
   const rowClass = (r: { severity: string }) =>
     r.severity === "error" ? "text-red-700" : r.severity === "warn" ? "text-amber-700" : undefined;
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1 p-2">
+    // the whole panel scrolls when it is short, so the tables never shrink to nothing
+    <div className="flex h-full min-h-0 flex-col gap-1 overflow-auto p-2">
       <DataSettings />
       <div className="flex items-center gap-2 text-[11px] text-slate-700">
         <button
@@ -336,9 +389,10 @@ export function DataPanel({ data }: { data?: DataResult }) {
           mission {bytes(data.mission_stored)}
         </span>
       </div>
+      <Findings data={data} />
       <Lifecycle data={data} />
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">
-        <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">
+      <div className="grid min-h-[16rem] flex-1 grid-cols-1 gap-1 min-[1800px]:grid-cols-2">
+        <div className="min-h-[8rem] min-w-0 rounded border border-slate-200 bg-white">
           <DataTable
             columns={linkColumns}
             data={data.links}
@@ -346,7 +400,7 @@ export function DataPanel({ data }: { data?: DataResult }) {
             rowClass={rowClass}
           />
         </div>
-        <div className="min-h-0 min-w-0 rounded border border-slate-200 bg-white">
+        <div className="min-h-[8rem] min-w-0 rounded border border-slate-200 bg-white">
           <DataTable
             columns={blockColumns}
             data={data.blocks}

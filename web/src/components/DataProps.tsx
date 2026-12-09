@@ -64,7 +64,9 @@ function itemFields(specs: FieldSpec[], it: Item): FieldSpec[] {
         ? kind === "reduce"
         : f.key === "pct"
           ? kind === "discard" || kind === "add"
-          : true,
+          : f.key === "split"
+            ? kind !== "control" // a control IP passes no data to split
+            : true,
     );
   }
   if (specs.some((f) => f.key === "pixels")) {
@@ -769,6 +771,14 @@ export function FunctionProps({
           </li>
         )}
       </ul>
+      {st.kind !== "control" &&
+        out.length + links.filter((l) => l.provider === b.id).length > 1 &&
+        text(st.split, "copy to each") === "copy to each" && (
+          <p className="mt-0.5 text-[11px] text-amber-700">
+            Each of these gets a full copy of its output. To share it between them (two NAND
+            controllers, two ports), set <i>Out</i> to split evenly or by capacity.
+          </p>
+        )}
       {others.length > 0 && (
         <select
           className="mt-1 w-full rounded border border-slate-300 px-1 py-0.5 text-[11px]"
