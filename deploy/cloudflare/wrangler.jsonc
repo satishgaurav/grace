@@ -2,6 +2,7 @@
 // (with the /grace prefix taken off) to the Grace container built from the repo's Dockerfile.
 // The old PowerTree Worker (tag powertree-final) keeps https://satishgaurav.com/tool/powertree and the home page.
 //   cd deploy/cloudflare && npx wrangler deploy      (Docker must be running)
+// The site asks for a password (any username): set or change it with  npx wrangler secret put GRACE_PASSWORD
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "grace",
