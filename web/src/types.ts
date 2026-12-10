@@ -97,19 +97,41 @@ export interface SystemItem {
   id: string;
   parent: string | null;
   name: string;
-  /** power-tree blocks this item stands for (their failure rate and power count for it) */
-  blocks?: string[];
+  /** where it sits on its parent's diagram */
+  x?: number;
+  y?: number;
+  /** its own board (absent while the project shows it, see SystemData.board_item) */
+  board?: Board;
   [key: string]: unknown;
 }
 
-/** What a development model keeps of the project while another one is shown. */
-export interface ModelSnapshot {
+/** What the Board editor works on: one power tree with its links and states. */
+export interface Board {
   system_states: string[];
   blocks: Block[];
   connections: Connection[];
   redundancy_groups: RedundancyGroup[];
   signal_links: SignalLink[];
+}
+
+export type InterfaceType = "power" | "data" | "mechanical" | "thermal";
+
+/** A line between two items of the product tree. */
+export interface SystemInterface {
+  id: string;
+  a: string;
+  b: string;
+  type: InterfaceType;
+  label?: string;
+  [key: string]: unknown;
+}
+
+/** What a development model keeps of the project while another one is shown. */
+export interface ModelSnapshot extends Board {
   items: SystemItem[];
+  board_item?: string | null;
+  root_board?: Board | null;
+  interfaces?: SystemInterface[] | null;
 }
 
 /** A development model (BBM, EM, QM, FM ...) at one revision. */
@@ -128,6 +150,11 @@ export interface SystemData {
   items: SystemItem[];
   models?: SystemModel[];
   active_model?: string | null;
+  /** the item whose board the project shows at its top level (null: the project's own board) */
+  board_item?: string | null;
+  /** the project's own board while an item's is shown */
+  root_board?: Board | null;
+  interfaces?: SystemInterface[];
 }
 
 export interface SystemItemResult {
@@ -147,6 +174,19 @@ export interface SystemItemResult {
   t_env: [number, number] | null;
   t_margin: number | null;
   n_parts: number;
+  n_blocks: number;
+  power_in: number;
+  power_out: number;
+}
+
+export interface InterfaceResult {
+  id: string;
+  a: string;
+  b: string;
+  type: InterfaceType;
+  label: string;
+  power: number;
+  rate: number;
 }
 
 export interface SystemResult {
@@ -164,6 +204,7 @@ export interface SystemResult {
     string,
     { mass: number; mass_margin: number; power: number; n_parts: number }
   >;
+  interfaces: InterfaceResult[];
 }
 
 export interface ModelSummary {
@@ -189,6 +230,7 @@ export interface ModelComparison {
     fields: { key: string; label: string; a: unknown; b: unknown }[];
   }[];
   blocks: { added: string[]; removed: string[]; changed: string[] };
+  interfaces: { added: string[]; removed: string[]; changed: string[] };
   /** items whose status alone changed */
   status_only: number;
 }
@@ -234,6 +276,8 @@ export interface Schema {
     item_fields: Record<string, FieldSpec[]>;
     model_fields: FieldSpec[];
     model_names: Record<string, string>;
+    interface_fields: FieldSpec[];
+    interface_type_fields: Record<InterfaceType, string[]>;
   };
 }
 

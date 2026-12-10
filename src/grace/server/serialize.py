@@ -34,6 +34,8 @@ def schema() -> dict:
         "system": {
             "item_fields": {g: [field_spec(f) for f in fs] for g, fs in system.ITEM_FIELDS.items()},
             "model_fields": [field_spec(f) for f in system.MODEL_FIELDS],
+            "interface_fields": [field_spec(f) for f in system.INTERFACE_FIELDS],
+            "interface_type_fields": {k: list(v) for k, v in system.INTERFACE_TYPE_FIELDS.items()},
             "model_names": system.MODEL_NAMES,
         },
         "data": {

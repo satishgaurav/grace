@@ -516,10 +516,34 @@ during ground contacts).
 
 ## The whole satellite
 
-The **Satellite** workspace (toolbar switch beside the logo; *File > Satellite example* opens a whole
-Earth-observation satellite with a Ritchey-Chrétien telescope) describes the spacecraft as a **product tree**:
-system > subsystem > assembly > part, each item in a discipline (electronics, mechanical, optics, thermal,
-propulsion, harness, software, other). The project file keeps it under `system` (see `src/grace/system.py`).
+Grace describes the spacecraft as a **product tree**: system > subsystem > assembly > part, each item in a
+discipline (electronics, mechanical, optics, thermal, propulsion, harness, software, other). *File > Satellite
+example* opens a whole Earth-observation satellite with a Ritchey-Chrétien telescope. The project file keeps
+it under `system` (see `src/grace/system.py`).
+
+**Finding your way.** The bar under the toolbar shows where you are (Grace EO-1 › RC telescope; click a step
+to go back up) and what you see of that item:
+
+* **Diagram**: the items inside it as boxes, with their mass, power, R(mission), what's inside and their
+  board, and a dot when something in them has an issue. Double-click a box to go inside it (a part with
+  nothing inside opens its board if it is electronics). **+ Item** adds one; drag a box to place it.
+* **Board**: the item's own power tree, edited exactly as a project's board (reliability, FMECA and data rates
+  included). Each item keeps its own; the one shown is the project's top-level board while it is shown. A
+  project without a product tree is just its board, as before, and the first item made takes it over.
+* **Table**: the item's product tree as a table, with every item's figures.
+
+**Lines** join two items anywhere in the tree: *power* (voltage, and the power it carries: what the item it
+feeds uses unless given), *data* (standard, rate), *mechanical* (fasteners) and *thermal* (conductance). Pick
+the type under *Draw* and drag from the edge of one box to another. A diagram shows each line between the
+children holding its two ends, so the focal plane's video to the data handling unit shows as RC telescope -
+PDHU at the top; a line to an item outside the one shown ends at a **port** on the left. Lines between the
+same two boxes are drawn as one; click it to edit them in the panel on the right, and use *Show* and *labels*
+to thin a busy diagram out. The **Lines** tab lists every line reaching the item shown, and how much power
+each item supplies.
+
+Checks: a power line's voltage against the supply drawn on the board of the item it feeds, and - once any
+power line is drawn - every item that uses power (or has a board) needs a line into it or into something
+holding it.
 
 Each item has a quantity, part/drawing number, manufacturer, material, status (planned ... integrated) and:
 
@@ -536,36 +560,39 @@ Each item has a quantity, part/drawing number, manufacturer, material, status (p
 * **Reliability**: a constant *failure rate* (MTBF or FIT; scaled by the operating share - no failures while
   off) for wear-out-free parts such as electronics, heaters and bearings over their design life, or a
   *one-shot* chance of success for events: a hold-down release, a deployment, a mirror surviving launch.
-  The unit's survival is its own figure × its children's (in series) × its linked board blocks'. Then `k` of
+  The unit's survival is its own figure × its children's (in series) × its board's. Then `k` of
   its `qty` units must work:
   * hot: `R = Σ_{i≥k} C(n,i) R_u^i (1−R_u)^(n−i)`;
   * cold (spares off until needed, perfect switching): `R = R_k Σ_{i=0}^{n−k} x^i / i!` with `R_k = R_u^k` and
     `x = −ln R_k` - exact for constant failure rates.
-* **Power-tree blocks**: an electronics item can stand for blocks drawn on the board (tick them under
-  *Power-tree blocks*). Their reliability - temperature-derated, with their redundancy groups and failure
-  propagation, as on the Board's Reliability tab for that selection - counts for the item, and so does their
-  input power unless the item has its own. In the example, the payload data handling unit is the data
-  example's board and the CMOS detector is its sensor block.
+* **Board**: an item's own board counts for it: its reliability at loss of mission (temperature-derated,
+  with its redundancy groups and failure propagation, as on its Reliability tab), and the power its sources
+  deliver unless the item has a power of its own. Blocks that are items of their own elsewhere in the tree
+  (the example's detector, OBC and X-band transmitter on the PDHU board) can be left out of the board's
+  reliability with *Include in reliability*, so they count once.
 
-The results below the tree: **Budgets** (each subsystem's mass, with margin, allocation, power, R(mission) and
-share of the satellite's chance of failing; mass and power by discipline), **Reliability** (R(t) over twice
-the mission and the parts most likely to fail), **Issues** and **Models**. The toolbar shows the mass with all
-margins, the orbit-average power and R(mission). Excel/CSV export adds a *Product tree* sheet.
+The results below the diagram or table are for the item shown: **Budgets** (its mass, with margin, allocation,
+power, R(mission) and each item inside's share of the chance of failing; mass and power by discipline),
+**Reliability** (the satellite's R(t) over twice the mission and the parts most likely to fail), **Issues**,
+**Lines** and **Models**. With nothing selected, the panel on the right shows the item you're in (at the top,
+with the satellite's margins). The toolbar shows the satellite's mass with all margins, orbit-average power
+and R(mission) - or the board's own figures on the Board. Excel/CSV export adds *Product tree* and *Interfaces*
+sheets.
 
 ### Development models
 
 A satellite comes to life through models - breadboard (BBM), engineering (EM), structural-thermal (STM),
 engineering qualification (EQM), qualification (QM), protoflight (PFM), flight (FM) and flight spare (FS) -
-each with revisions. **Start model** (bar above the tree) calls what is there now the first model. **New
+each with revisions. **Start model** (navigation bar, right) calls what is there now the first model. **New
 revision** freezes the model shown and carries on in its next revision (EM rev A → EM rev B); **New model**
-does the same into another level (EM → QM). Each model keeps its own product tree *and* board (blocks, wiring,
-states, redundancy groups, links); the settings (mission, ambient, margins) are the project's.
+does the same into another level (EM → QM). Each model keeps its own product tree, every item's board and the
+lines; the settings (mission, ambient, margins) are the project's.
 
-Pick a model in the bar to show it: the one shown before is frozen as it is, the other comes back, so the
-Board shows that model's electronics too. The **Models** tab lists them with their status (planned, in build,
+Pick a model in the bar to show it: the one shown before is frozen as it is, the other comes back, boards and
+lines included. The **Models** tab lists them with their status (planned, in build,
 in test, complete, retired), date and what changed, and **compares** two: their mass, power, R(mission),
-item and part counts, and every item added, removed or changed field by field, plus the board blocks added,
-removed or changed (moving a block is not a change). Items whose status alone changed are counted, not
+item and part counts, and every item added, removed or changed field by field, plus the lines and every board's
+blocks added, removed or changed (moving a block or a box is not a change). Items whose status alone changed are counted, not
 listed. Every step can be undone.
 
 ## Limits to be aware of

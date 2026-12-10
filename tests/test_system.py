@@ -104,18 +104,58 @@ def test_missing_data_is_listed_once():
     assert by_id(r)["a"].rel_missing
 
 
-def test_linked_blocks_bring_their_failure_rate_and_power():
+def test_an_items_board_brings_its_failure_rate_and_power():
     p = build_satellite_example()
     a = analyze(p)
-    pdhu = next(i for i in p.system["items"] if i["name"] == "Payload data handling unit")
+    pdhu = p.system["board_item"]
     r = system.compute(p, a)
-    res = by_id(r)[pdhu["id"]]
-    ids = set(pdhu["blocks"])
-    sub = rel.compute(p, a, block_ids=ids)
-    s = subset_summary(a, p, ids)
-    assert res.r_mission == pytest.approx(sub.reliability(p.settings["mission_h"]))
-    assert res.power == pytest.approx(s.p_in_external + s.p_in_internal)
-    assert res.has_rel and not res.rel_missing
+    res = by_id(r)[pdhu]
+    whole = rel.compute(p, a)
+    assert res.r_mission == pytest.approx(whole.reliability(p.settings["mission_h"]))
+    assert res.power == pytest.approx(a.summary.p_source)
+    assert res.has_rel and not res.rel_missing and res.n_blocks == len(p.blocks)
+
+
+def test_boards_stored_in_items_count_the_same():
+    """The board shown and a board kept in its item give the same roll-up."""
+    p = build_satellite_example()
+    before = system.compute(p)
+    d = p.to_dict()
+    pdhu = d["system"]["board_item"]
+    board = {k: d.pop(k) for k in system.BOARD_KEYS}
+    next(i for i in d["system"]["items"] if i["id"] == pdhu)["board"] = board
+    d["system"]["board_item"] = None
+    q = Project.from_dict(d)
+    assert not q.blocks
+    after = system.compute(q)
+    assert after.r_mission == pytest.approx(before.r_mission)
+    assert after.power == pytest.approx(before.power)
+    assert set(system.board_dicts(d)) == {pdhu, None}
+
+
+def test_power_lines_carry_what_they_feed_and_check_the_supply():
+    p = build_satellite_example()
+    r = system.compute(p)
+    res = by_id(r)
+    eps = next(i["id"] for i in p.system["items"] if i["name"] == "Electrical power")
+    pdhu = p.system["board_item"]
+    line = next(x for x in r.interfaces if x.b == pdhu and x.type == "power")
+    assert line.power == pytest.approx(res[pdhu].power)
+    assert res[eps].power_out == pytest.approx(sum(x.power for x in r.interfaces if x.a == eps and x.type == "power"))
+    assert not [x for x in r.issues if "power line" in x.message]
+    # a 28 V line into the 12 V board, and a unit left without power
+    p.system["interfaces"] = [dict(x, v=28.0) if x["b"] == pdhu and x["type"] == "power" else x
+                              for x in p.system["interfaces"]
+                              if not (x["type"] == "power" and res[x["b"]].name == "AOCS")]
+    msgs = [x.message for x in system.compute(p).issues]
+    assert any("28 V but its board's supply is 12 V" in m for m in msgs)
+    assert any(m.startswith("No power line into") and "Reaction wheel" in m for m in msgs)
+
+
+def test_data_lines_keep_their_rate():
+    r = system.compute(build_satellite_example())
+    video = next(x for x in r.interfaces if x.label == "video")
+    assert video.type == "data" and video.rate == 1.2e9
 
 
 def test_example_rolls_up_and_flags_the_detector():
@@ -167,11 +207,15 @@ def test_compare_sees_power_tree_changes_but_not_moves():
     m0 = d["system"]["models"][0]
     m0["snapshot"]["blocks"][0]["x"] += 100  # moved on the canvas: no design change
     m0["snapshot"]["blocks"][1]["name"] = "BUCK old"
+    m0["snapshot"]["interfaces"].pop()
+    m0["snapshot"]["items"][1]["x"] = 999  # moved on its diagram: no design change
     gone = m0["snapshot"]["blocks"].pop()["id"]
     m0["snapshot"]["connections"] = [c for c in m0["snapshot"]["connections"] if gone not in (c["src"], c["dst"])]
     c = system.compare(d, m0["id"], d["system"]["active_model"])
-    assert c["blocks"]["changed"] == ["BUCK"]
+    assert c["blocks"]["changed"] == ["Payload data handling unit: BUCK"]
     assert len(c["blocks"]["added"]) == 1 and not c["blocks"]["removed"]
+    assert c["interfaces"]["added"] == ["mechanical Baffle - Metering structure (baffle ring)"]
+    assert m0["snapshot"]["items"][1]["name"] not in {x["name"] for x in c["items"]}
 
 
 @pytest.fixture
@@ -194,6 +238,7 @@ def test_api_system(api):
     assert api.post("/api/system/compare", json={"project": d, "a": "x", "b": ms[1]["id"]}).status_code == 404
     schema = api.get("/api/schema").json()["system"]
     assert "Reliability" in schema["item_fields"] and schema["model_names"]["STM"]
+    assert schema["interface_type_fields"]["power"] == ["v", "p"]
     maturity = next(f for f in schema["item_fields"]["Mass"] if f["key"] == "maturity")
     assert len(maturity["labels"]) == len(maturity["choices"])
 
@@ -207,3 +252,6 @@ def test_export_has_the_product_tree():
     assert rows[-1][0].startswith("TOTAL with 20%")
     assert any("CMOS detector" in m for _, m in tabs["Issues"][1])
     assert "Product tree" in export.to_csv(p)
+    header, rows = tabs["Interfaces"]
+    assert ["data", "Focal plane assembly", "Payload data handling unit", "video"] == rows[next(
+        n for n, r in enumerate(rows) if r[3] == "video")][:4]

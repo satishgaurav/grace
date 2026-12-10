@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { newProject } from "./project";
 import {
+  addInterface,
   addItem,
+  boardSize,
+  diagramLines,
+  interfacesOf,
+  removeInterface,
+  showBoard,
   duplicateItem,
   itemsOf,
   moveItem,
@@ -119,5 +125,83 @@ describe("development models", () => {
 
     expect(removeModel(p, emB)).toBe(p); // the one shown stays
     expect(removeModel(p, em).system?.models).toHaveLength(1);
+  });
+});
+
+describe("boards", () => {
+  it("swaps an item's board into the editor and back, losing nothing", () => {
+    let { p, eps, rw } = tree();
+    p = { ...p, blocks: [block("root")] }; // the project's own board
+    p = showBoard(p, eps);
+    expect(p.blocks).toEqual([]);
+    expect(p.system?.board_item).toBe(eps);
+    expect(p.system?.root_board?.blocks.map((b) => b.id)).toEqual(["root"]);
+    p = { ...p, blocks: [block("pcdu")] }; // drawn on EPS's board
+    p = showBoard(p, rw);
+    expect(
+      itemsOf(p)
+        .find((i) => i.id === eps)
+        ?.board?.blocks.map((b) => b.id),
+    ).toEqual(["pcdu"]);
+    expect(boardSize(p, eps)).toBe(1);
+    p = showBoard(p, eps);
+    expect(p.blocks.map((b) => b.id)).toEqual(["pcdu"]);
+    expect(itemsOf(p).find((i) => i.id === eps)?.board).toBeUndefined();
+    p = showBoard(p, null);
+    expect(p.blocks.map((b) => b.id)).toEqual(["root"]);
+    expect(showBoard(p, "nope")).toBe(p);
+  });
+
+  it("gives a project's board to its first item", () => {
+    const p = { ...newProject(), blocks: [block("fpga")] };
+    const [q, id] = addItem(p, null);
+    expect(q.system?.board_item).toBe(id);
+    expect(q.blocks).toHaveLength(1);
+  });
+
+  it("removing the item whose board is shown puts the project's board back", () => {
+    let { p, eps } = tree();
+    p = showBoard(p, eps);
+    p = { ...p, blocks: [block("pcdu")] };
+    p = removeItem(p, eps);
+    expect(p.system?.board_item).toBeNull();
+    expect(p.blocks).toEqual([]);
+  });
+
+  it("models keep every board and the lines", () => {
+    let { p, eps, aocs } = tree();
+    let a: string;
+    [p, a] = newModel(p, "EM");
+    p = showBoard(p, eps);
+    p = { ...p, blocks: [block("pcdu")] };
+    p = addInterface(p, eps, aocs, "power")[0];
+    [p] = newModel(p, "EM");
+    p = removeInterface(p, interfacesOf(p)[0].id);
+    p = { ...p, blocks: [] };
+    p = switchModel(p, a);
+    expect(interfacesOf(p)).toHaveLength(1);
+    expect(boardSize(p, eps)).toBe(1);
+  });
+});
+
+describe("diagram lines", () => {
+  it("draws lines between the children holding their ends, and ports for items outside", () => {
+    let { p, sat, eps, aocs, rw } = tree();
+    let wheel: string;
+    [p, wheel] = addItem(p, rw);
+    p = addInterface(p, eps, wheel, "power")[0]; // reaches deep into AOCS
+    p = addInterface(p, eps, aocs, "data")[0];
+    p = addInterface(p, rw, wheel, "mechanical")[0]; // inside AOCS only
+    const items = itemsOf(p);
+    const top = diagramLines(items, interfacesOf(p), sat);
+    expect(top.pairs).toHaveLength(1);
+    expect(top.pairs[0].lines.map((x) => x.type)).toEqual(["power", "data"]);
+    expect(top.ports.size).toBe(0);
+    const inside = diagramLines(items, interfacesOf(p), aocs);
+    expect(inside.pairs.map((x) => [x.a, x.b])).toEqual([[`port:${eps}`, rw]]);
+    expect([...inside.ports.keys()]).toEqual([eps]);
+    // a duplicate keeps its lines among what it copied
+    const [q] = duplicateItem(p, rw);
+    expect(interfacesOf(q)).toHaveLength(4);
   });
 });

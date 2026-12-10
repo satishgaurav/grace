@@ -1,8 +1,9 @@
 """Example spacecraft: a small Earth-observation satellite with a Ritchey-Chretien telescope, its product tree
 across disciplines and its development models (BBM -> EM rev A -> EM rev B -> QM -> FM).
 
-The payload electronics are the data example's board (sensor, FPGA, DDR4, NAND ...): the product tree links
-them, so their failure rates and power come from the power tree. All figures are placeholders.
+The payload data handling unit owns the data example's board (sensor, FPGA, DDR4, NAND ...), so its failure
+rate and power come from what is drawn there. The subsystems are joined by power, data, mechanical and thermal
+lines, some of them reaching inside (the focal plane's video to the PDHU). All figures are placeholders.
 """
 from __future__ import annotations
 
@@ -55,16 +56,17 @@ def build_satellite_example() -> Project:
     fpa = add(tel, "Focal plane assembly", "assembly", "electronics", t_pred_min=18.0, t_pred_max=22.0,
               mass=0.4, maturity="new")
     add(fpa, "CMOS detector", "part", "electronics", mass=0.05, maturity="off-the-shelf", part_no="CIS125",
-        t_op_min=-10.0, t_op_max=30.0, blocks=[block["CIS125"]])
+        t_op_min=-10.0, t_op_max=30.0, **rate(15.0, rel_source="the CIS125 on the PDHU board is left out there"))
     add(fpa, "FPA heater", "part", "thermal", qty=2, k_required=1, mass=0.01, maturity="off-the-shelf",
         power=1.5, duty=0.5, t_op_min=-50.0, t_op_max=120.0, **rate(100.0))
     add(fpa, "Thermistor", "part", "thermal", qty=4, k_required=2, mass=0.002, maturity="off-the-shelf",
         t_op_min=-55.0, t_op_max=125.0, **rate(5.0))
-    pdhu = ("BUCK", "PMIC", "LDO", "FPGA", "DDR4", "NAND", "Ethernet PHY A", "Ethernet PHY B", "HK ADC 1",
-            "HK ADC 2", "Level shifter", "Config flash")
-    add(sat, "Payload data handling unit", "subsystem", "electronics", mass=2.1, maturity="modified",
-        t_pred_min=-5.0, t_pred_max=35.0, t_op_min=-30.0, t_op_max=60.0, blocks=[block[n] for n in pdhu],
-        notes="The board drawn in the power tree")
+    pdhu = add(sat, "Payload data handling unit", "subsystem", "electronics", mass=2.1, maturity="modified",
+               t_pred_min=-5.0, t_pred_max=35.0, t_op_min=-30.0, t_op_max=60.0,
+               notes="Its board: the data example's sensor, FPGA, DDR4 and NAND")
+    # the detector, the OBC and the X-band transmitter drawn on that board are items of their own: count them there
+    for name in ("CIS125", "OBC", "X-band TX"):
+        p.blocks[block[name]].params["in_rel"] = False
 
     # -- platform -----------------------------------------------------------------------------------------
     st = add(sat, "Structure", "subsystem", "mechanical", t_pred_min=-15.0, t_pred_max=40.0, mass_alloc=36.0)
@@ -99,7 +101,7 @@ def build_satellite_example() -> Project:
     add(ttc, "S-band patch antenna", "part", "electronics", qty=2, k_required=1, mass=0.1,
         maturity="off-the-shelf", t_pred_min=-70.0, t_pred_max=70.0, t_op_min=-100.0, t_op_max=100.0, **rate(10.0))
     add(ttc, "X-band transmitter", "part", "electronics", mass=1.2, maturity="modified", power=25.0, duty=0.05,
-        t_op_min=-20.0, t_op_max=50.0, blocks=[block["X-band TX"]], **rate(1200.0))
+        t_op_min=-20.0, t_op_max=50.0, **rate(1200.0))
 
     aocs = add(sat, "AOCS", "subsystem", "electronics", t_pred_min=-5.0, t_pred_max=35.0)
     add(aocs, "Reaction wheel", "part", "mechanical", qty=4, k_required=3, mass=0.95, maturity="off-the-shelf",
@@ -124,9 +126,53 @@ def build_satellite_example() -> Project:
 
     add(sat, "Harness", "subsystem", "harness", mass=4.5, maturity="new", **rate(50.0))
 
+    # -- where each sits on its parent's diagram, and the lines between them ---------------------------------
+    named = {i["name"]: i for i in items}
+    for row, names in enumerate((("Mechanisms", "RC telescope", "Payload data handling unit", "TT&C"),
+                                 ("Electrical power", None, "On-board computer", "AOCS"),
+                                 ("Harness", "Structure", None, "Thermal control"))):
+        for col, name in enumerate(names):
+            if name:
+                named[name].update(x=col * 300, y=row * 190)
+    for row, names in enumerate((("Baffle", "Primary mirror M1", "M1 bipod flexure"),
+                                 ("Secondary mirror M2", "Metering structure", "Focal plane assembly"),
+                                 ("M2 focus mechanism",))):
+        for col, name in enumerate(names):
+            named[name].update(x=col * 300, y=row * 190)
+    lines: list[dict] = []
+
+    def line(kind: str, a: str, b: str, label: str = "", **kw) -> None:
+        lines.append({"id": uuid.uuid4().hex[:12], "type": kind, "a": named[a]["id"], "b": named[b]["id"],
+                      "label": label, **kw})
+
+    eps = "Electrical power"
+    line("power", eps, "Payload data handling unit", "12 V regulated", v=12.0)
+    for name in ("On-board computer", "TT&C", "AOCS", "Thermal control", "Focal plane assembly",
+                 "M2 focus mechanism"):
+        line("power", eps, name, "28 V bus", v=28.0)
+    line("data", "Focal plane assembly", "Payload data handling unit", "video", standard="LVDS", rate=1.2e9)
+    line("data", "Payload data handling unit", "TT&C", "payload data", standard="LVDS to X-band", rate=300e6)
+    line("data", "On-board computer", "Payload data handling unit", "TC/HK", standard="Ethernet 100M", rate=0.2e6)
+    line("data", "On-board computer", "TT&C", "TM/TC", standard="UART", rate=0.1e6)
+    line("data", "On-board computer", "AOCS", "AOCS bus", standard="CAN", rate=0.5e6)
+    line("data", "On-board computer", eps, "EPS control", standard="CAN", rate=0.05e6)
+    line("mechanical", "Structure", "RC telescope", "telescope mount", fasteners=12, fastener="M6 A286, 9 Nm")
+    line("mechanical", "Structure", "Mechanisms", "hold-downs and hinges", fasteners=32, fastener="M5 A286")
+    for name in ("Payload data handling unit", "On-board computer", "TT&C", "AOCS", eps):
+        line("mechanical", "Structure", name, "unit mounting", fasteners=4 if name != "AOCS" else 24,
+             fastener="M5 A286, 5.5 Nm")
+    line("thermal", "Payload data handling unit", "Thermal control", "to the radiator", g=1.5)
+    line("thermal", "RC telescope", "Thermal control", "isolated mount", g=0.05)
+    line("mechanical", "Primary mirror M1", "M1 bipod flexure", "bonded pads")
+    line("mechanical", "M1 bipod flexure", "Metering structure", "bipod feet", fasteners=6, fastener="M4 A286")
+    line("mechanical", "Metering structure", "M2 focus mechanism", "spider", fasteners=4, fastener="M4 A286")
+    line("mechanical", "M2 focus mechanism", "Secondary mirror M2", "M2 mount")
+    line("mechanical", "Metering structure", "Focal plane assembly", "FPA bracket", fasteners=4, fastener="M4 A286")
+    line("mechanical", "Baffle", "Metering structure", "baffle ring", fasteners=8, fastener="M3 A286")
+
     # -- the development models ---------------------------------------------------------------------------
     p.settings.update({"thermal_margin_c": 10.0, "system_mass_margin": 0.20})
-    p.system = {"items": items}
+    p.system = {"items": items, "board_item": pdhu, "interfaces": lines}
     now = snapshot(p.to_dict())
 
     def variant(**changes: dict) -> list[dict]:
@@ -162,7 +208,7 @@ def build_satellite_example() -> Project:
                                            "t_op_max": 60.0},
                       "M2 focus mechanism": {"rel_value": 800.0, "mass": 0.55}})
     p.system = {
-        "items": items,
+        **p.system,
         "models": [
             model("BBM", "A", "complete", "2026-03", "Breadboard: single string, aluminium M1", bbm),
             model("EM", "A", "complete", "2026-07", "First engineering model", em_a),

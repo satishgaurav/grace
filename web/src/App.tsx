@@ -5,7 +5,9 @@ import { KpiBar, SystemKpis } from "./components/KpiBar";
 import { Palette } from "./components/Palette";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { CalcSheet } from "./components/CalcSheet";
+import { NavBar } from "./components/NavBar";
 import { SatelliteView } from "./components/SatelliteView";
+import { boardItem, currentItem } from "./system";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
 import { X } from "lucide-react";
@@ -68,7 +70,15 @@ export default function App() {
   const [right, startRight] = useResizable(medium ? 280 : 340, 240, "x", true);
   const [bottom, startBottom] = useResizable(260, 120, "y", true);
   const shown = useView((s) => s.shown);
-  const workspace = useView((s) => s.workspace);
+  const nav = useView((s) => s.nav);
+  const project = useStore((s) => s.project);
+  const here = currentItem(project, nav.item);
+  const boardShown = boardItem(project);
+  const onBoard = nav.tab === "board";
+  useEffect(() => {
+    // the Board tab edits the board of the item navigated to: bring it up to the project's top level
+    if (onBoard && boardShown !== here) useStore.getState().swapBoard(here);
+  }, [onBoard, boardShown, here]);
   const notice = useNotice();
   const suggestions = useStore((s) => s.project.link_suggestions);
   const review = useLinkReview();
@@ -97,8 +107,8 @@ export default function App() {
       }
       if ((e.target as HTMLElement).closest("input, textarea, select")) return; // normal text editing there
       const key = e.key.toLowerCase();
-      // copy and paste act on the board's blocks: not while the satellite is shown
-      const board = useView.getState().workspace === "board";
+      // copy and paste act on the board's blocks: only while a board is shown
+      const board = useView.getState().nav.tab === "board";
       const action = board ? { c: copy, x: cut, v: paste, d: duplicate }[key] : undefined;
       if (action && !e.shiftKey && !e.altKey) {
         if (action()) e.preventDefault(); // nothing selected / nothing copied: leave the key to the browser
@@ -123,10 +133,10 @@ export default function App() {
           onAbout={() => setAboutOpen(true)}
           canvasLeft={shown.palette && !compact ? left + 4 : 0} // palette width + its resize handle
           summary={
-            workspace === "satellite" ? (
-              <SystemKpis data={analysis.data?.system} loading={analysis.isFetching} />
-            ) : (
+            onBoard ? (
               <KpiBar data={analysis.data} loading={analysis.isFetching} />
+            ) : (
+              <SystemKpis data={analysis.data?.system} loading={analysis.isFetching} />
             )
           }
         />
@@ -136,9 +146,15 @@ export default function App() {
             <code>uv run grace-web</code>.
           </div>
         )}
-        {workspace === "satellite" ? (
+        <NavBar />
+        {!onBoard ? (
           <div className="min-h-0 flex-1">
-            <SatelliteView schema={schema.data} result={analysis.data?.system} />
+            <SatelliteView
+              tab={nav.tab === "table" ? "table" : "diagram"}
+              container={here}
+              schema={schema.data}
+              result={analysis.data?.system}
+            />
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1">

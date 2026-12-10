@@ -6,7 +6,11 @@ import { num, rPct, text } from "../format";
 import { useSatellite, useStore } from "../store";
 import {
   DISCIPLINE_COLOR,
+  LINE_DOT,
   childrenOf,
+  interfacesOf,
+  lineText,
+  subtreeIds,
   itemsOf,
   modelLabel,
   modelsOf,
@@ -20,22 +24,29 @@ const ReliabilityChart = lazy(() =>
   import("./ReliabilityChart").then((m) => ({ default: m.ReliabilityChart })),
 );
 
-const TABS = ["Budgets", "Reliability", "Issues", "Models"] as const;
+const TABS = ["Budgets", "Reliability", "Issues", "Lines", "Models"] as const;
 type Tab = (typeof TABS)[number];
 
 const th = "px-2 py-1 font-medium";
 const cell = "rounded border border-slate-300 bg-white px-1 py-0.5 text-xs";
 
-/** Results of the whole satellite: mass and power budgets, reliability, issues, and the models. */
+/** Results of the item navigated to (and what is inside it): mass and power budgets, reliability, issues,
+ * the lines reaching it, and the satellite's models. */
 export function SystemResults({
   result,
   schema,
+  container,
 }: {
   result?: SystemResult | null;
   schema?: Schema;
+  container: string | null;
 }) {
   const [tab, setTab] = useState<Tab>("Budgets");
-  const problems = result?.issues.filter((i) => i.severity !== "info").length ?? 0;
+  const items = itemsOf(useStore((s) => s.project));
+  const scope = container === null ? null : subtreeIds(items, container);
+  const inScope = (id: string | null) => id === null || scope === null || scope.has(id);
+  const problems =
+    result?.issues.filter((i) => i.severity !== "info" && inScope(i.item_id)).length ?? 0;
   return (
     <div className="flex h-full flex-col text-xs">
       <div
@@ -66,11 +77,13 @@ export function SystemResults({
         {!result ? (
           <p className="p-3 text-slate-400">Working…</p>
         ) : tab === "Budgets" ? (
-          <Budgets result={result} />
+          <Budgets result={result} container={container} />
         ) : tab === "Reliability" ? (
-          <ReliabilityTab result={result} />
+          <ReliabilityTab result={result} inScope={inScope} />
         ) : tab === "Issues" ? (
-          <Issues result={result} />
+          <Issues result={result} inScope={inScope} />
+        ) : tab === "Lines" ? (
+          <Lines result={result} scope={scope} />
         ) : (
           <Models schema={schema} />
         )}
@@ -79,11 +92,15 @@ export function SystemResults({
   );
 }
 
-function Budgets({ result }: { result: SystemResult }) {
+function Budgets({ result, container }: { result: SystemResult; container: string | null }) {
   const project = useStore((s) => s.project);
   const select = useSatellite((s) => s.select);
   const items = new Map(itemsOf(project).map((i) => [i.id, i]));
-  const rows = result.items.filter((r) => r.depth <= 1);
+  // the item navigated to and what is directly inside it (at the top: the satellite and its subsystems)
+  const parents = new Map(itemsOf(project).map((i) => [i.id, i.parent]));
+  const rows = result.items.filter((r) =>
+    container === null ? r.depth <= 1 : r.id === container || parents.get(r.id) === container,
+  );
   const unrel = 1 - result.r_mission;
   const disciplines = Object.entries(result.by_discipline)
     .filter(([, d]) => d.n_parts > 0 || d.mass > 0)
@@ -140,14 +157,16 @@ function Budgets({ result }: { result: SystemResult }) {
               </tr>
             );
           })}
-          <tr className="border-t border-slate-300 font-semibold">
-            <td className="px-2 py-0.5">
-              With {(result.system_margin * 100).toFixed(0)} % system margin
-            </td>
-            <td />
-            <td className="px-2 text-right">{num(result.mass_total, 4)}</td>
-            <td colSpan={4} />
-          </tr>
+          {rows.some((r) => r.depth === 0) && (
+            <tr className="border-t border-slate-300 font-semibold">
+              <td className="px-2 py-0.5">
+                With {(result.system_margin * 100).toFixed(0)} % system margin
+              </td>
+              <td />
+              <td className="px-2 text-right">{num(result.mass_total, 4)}</td>
+              <td colSpan={4} />
+            </tr>
+          )}
         </tbody>
       </table>
       <div className="min-w-56">
@@ -178,13 +197,19 @@ function Budgets({ result }: { result: SystemResult }) {
   );
 }
 
-function ReliabilityTab({ result }: { result: SystemResult }) {
+function ReliabilityTab({
+  result,
+  inScope,
+}: {
+  result: SystemResult;
+  inScope: (id: string) => boolean;
+}) {
   const project = useStore((s) => s.project);
   const select = useSatellite((s) => s.select);
   const kids = childrenOf(itemsOf(project));
   // what fails most: the items with no children (the parts and the units linked to the board)
   const worst = result.items
-    .filter((r) => !(kids.get(r.id) ?? []).length && r.unrel > 0)
+    .filter((r) => !(kids.get(r.id) ?? []).length && r.unrel > 0 && inScope(r.id))
     .sort((a, b) => b.unrel - a.unrel)
     .slice(0, 12);
   const years = result.mission_h / 8760;
@@ -226,12 +251,19 @@ function ReliabilityTab({ result }: { result: SystemResult }) {
   );
 }
 
-function Issues({ result }: { result: SystemResult }) {
+function Issues({
+  result,
+  inScope,
+}: {
+  result: SystemResult;
+  inScope: (id: string | null) => boolean;
+}) {
   const select = useSatellite((s) => s.select);
-  if (!result.issues.length) return <p className="p-3 text-emerald-700">No issues.</p>;
+  const issues = result.issues.filter((x) => inScope(x.item_id));
+  if (!issues.length) return <p className="p-3 text-emerald-700">No issues.</p>;
   return (
     <ul className="divide-y divide-slate-100">
-      {result.issues.map((x, n) => (
+      {issues.map((x, n) => (
         <li
           key={n}
           className={clsx("flex gap-2 px-3 py-1", x.item_id && "cursor-default hover:bg-slate-50")}
@@ -253,6 +285,66 @@ function Issues({ result }: { result: SystemResult }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Every line with an end in the item navigated to: what it joins and carries; power totals by source. */
+function Lines({ result, scope }: { result: SystemResult; scope: Set<string> | null }) {
+  const project = useStore((s) => s.project);
+  const names = new Map(itemsOf(project).map((i) => [i.id, i.name]));
+  const byId = new Map(interfacesOf(project).map((x) => [x.id, x]));
+  const rows = result.interfaces.filter((r) => !scope || scope.has(r.a) || scope.has(r.b));
+  if (!rows.length)
+    return (
+      <p className="p-3 text-slate-500">
+        No lines yet. On the Diagram, pick a type (power, data, mechanical, thermal) and drag from
+        the edge of one box to another.
+      </p>
+    );
+  const sources = result.items.filter((r) => r.power_out > 0);
+  return (
+    <div className="flex flex-wrap items-start gap-6 p-2">
+      <table className="tabular-nums">
+        <thead className="text-left text-[11px] text-slate-500">
+          <tr>
+            <th className={th}>Type</th>
+            <th className={th}>From</th>
+            <th className={th}>To</th>
+            <th className={th}>Carries</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const x = byId.get(r.id);
+            return (
+              <tr key={r.id} className="border-t border-slate-100">
+                <td className="px-2 py-0.5">
+                  <span className="flex items-center gap-1">
+                    <span className={clsx("h-2 w-2 rounded-full", LINE_DOT[r.type])} />
+                    {r.type}
+                  </span>
+                </td>
+                <td className="px-2">{names.get(r.a)}</td>
+                <td className="px-2">{names.get(r.b)}</td>
+                <td className="px-2 text-slate-600">{x ? lineText(x, r) : ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {sources.length > 0 && (
+        <div>
+          <h4 className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+            Power supplied
+          </h4>
+          {sources.map((r) => (
+            <p key={r.id} className="tabular-nums">
+              {r.name}: {num(r.power_out, 3)} W
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -419,6 +511,9 @@ function Comparison({ a, b }: { a: string; b: string }) {
     ["Errors and warnings", (s) => String(s.issues), (s) => s.issues],
   ];
   const blockChanges = (["changed", "added", "removed"] as const).filter((k) => c.blocks[k].length);
+  const lineChanges = (["changed", "added", "removed"] as const).filter(
+    (k) => c.interfaces[k].length,
+  );
   return (
     <div className="space-y-2">
       <table className="tabular-nums">
@@ -447,7 +542,7 @@ function Comparison({ a, b }: { a: string; b: string }) {
           {c.status_only === 1 ? "it is" : "they are"} in the build).
         </p>
       )}
-      {c.items.length === 0 && blockChanges.length === 0 ? (
+      {c.items.length === 0 && blockChanges.length === 0 && lineChanges.length === 0 ? (
         <p className="text-slate-500">No design changes between them.</p>
       ) : (
         <ul className="space-y-0.5">
@@ -472,6 +567,11 @@ function Comparison({ a, b }: { a: string; b: string }) {
                   · {f.label}: {show(f.a)} → {show(f.b)}
                 </span>
               ))}
+            </li>
+          ))}
+          {lineChanges.map((k) => (
+            <li key={`l${k}`} className="text-slate-600">
+              Lines {k}: {c.interfaces[k].join(", ")}
             </li>
           ))}
           {blockChanges.map((k) => (

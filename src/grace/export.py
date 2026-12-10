@@ -123,9 +123,18 @@ def system_tables(project: Project, s: system.SystemResult) -> list[tuple[str, l
                  None, None])
     rows.append([f"TOTAL with {s.system_margin:.0%} system margin", None, None, None, None, None, None, None,
                  s.mass_total, None, None, None, None, None])
+    lines = {x.get("id"): x for x in project.system.get("interfaces", []) or [] if isinstance(x, dict)}
+    names = {i.id: i.name for i in s.items}
+    iface_rows = [[r.type, names.get(r.a), names.get(r.b), r.label, lines.get(r.id, {}).get("v") or None,
+                   r.power if r.type == "power" else None, lines.get(r.id, {}).get("standard") or None,
+                   r.rate / 1e6 if r.rate else None, lines.get(r.id, {}).get("fasteners") or None,
+                   lines.get(r.id, {}).get("fastener") or None, lines.get(r.id, {}).get("g") or None]
+                  for r in s.interfaces]
     return [("Product tree", ["item", "level", "discipline", "qty", "part_no", "material", "status", "mass_kg",
                               "mass_with_margin_kg", "power_W", "r_mission", "t_pred_min_C", "t_pred_max_C",
-                              "t_margin_C"], rows)]
+                              "t_margin_C"], rows),
+            ("Interfaces", ["type", "from", "to", "name", "v_V", "power_W", "standard", "rate_Mbit_s", "fasteners",
+                            "fastener", "conductance_W_K"], iface_rows)]
 
 
 def sheet_rows(sections: list[dict]) -> list[list]:

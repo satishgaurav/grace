@@ -1,6 +1,17 @@
 import { num, rPct, text } from "../format";
-import { useSatellite, useStore } from "../store";
-import { itemsOf, parentChoices, updateItem } from "../system";
+import { CircuitBoard, Trash2 } from "lucide-react";
+import { useSatellite, useStore, useView } from "../store";
+import {
+  LINE_DOT,
+  diagramLines,
+  interfacesOf,
+  itemsOf,
+  lineText,
+  parentChoices,
+  removeInterface,
+  updateInterface,
+  updateItem,
+} from "../system";
 import type { FieldSpec, Schema, SystemItem, SystemResult } from "../types";
 import { FieldRows } from "./Field";
 import { Section } from "./Section";
@@ -62,34 +73,38 @@ function shown(f: FieldSpec, item: SystemItem): boolean {
 
 /** The selected item's properties, the power-tree blocks it stands for and its roll-up; with nothing
  * selected, the satellite-wide settings. */
-export function ItemPanel({ schema, result }: { schema?: Schema; result?: SystemResult | null }) {
+export function ItemPanel({
+  schema,
+  result,
+  fallback = null,
+}: {
+  schema?: Schema;
+  result?: SystemResult | null;
+  /** the item to show with nothing selected (the one navigated to) */
+  fallback?: string | null;
+}) {
   const project = useStore((s) => s.project);
   const edit = useStore((s) => s.edit);
   const selected = useSatellite((s) => s.selected);
   const items = itemsOf(project);
-  const item = items.find((i) => i.id === selected);
+  const item = items.find((i) => i.id === (selected ?? fallback));
+  const settings = (
+    <Section title="Satellite">
+      <FieldRows
+        specs={SETTINGS}
+        values={project.settings}
+        onChange={(key, v) => edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }))}
+      />
+      <p className="mt-2 text-slate-500">The mission time is the toolbar&apos;s.</p>
+    </Section>
+  );
   const set = (key: string, v: unknown) =>
     item && edit((p) => updateItem(p, item.id, { [key]: v }));
 
-  if (!item)
-    return (
-      <div className="text-xs">
-        <Section title="Satellite">
-          <FieldRows
-            specs={SETTINGS}
-            values={project.settings}
-            onChange={(key, v) => edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }))}
-          />
-          <p className="mt-2 text-slate-500">
-            The mission time is the toolbar&apos;s. Select an item in the tree to edit it.
-          </p>
-        </Section>
-      </div>
-    );
+  if (!item) return <div className="text-xs">{settings}</div>;
 
   const r = result?.items.find((x) => x.id === item.id);
   const groups = schema?.system.item_fields ?? {};
-  const linked = new Set(item.blocks ?? []);
   return (
     <div className="text-xs">
       <Section title={String(item.name || "Item")}>
@@ -138,34 +153,93 @@ export function ItemPanel({ schema, result }: { schema?: Schema; result?: System
             <FieldRows specs={specs.filter((f) => shown(f, item))} values={item} onChange={set} />
           </Section>
         ))}
-      <Section title="Power-tree blocks">
-        <p className="mb-1 text-slate-500">
-          Blocks on the board this item stands for: their failure rates (at their computed
-          temperatures) count for it, and so does their input power unless Power is set above.
+      <Section title="Board">
+        <p className="mb-1.5 text-slate-500">
+          {r?.n_blocks
+            ? `${r.n_blocks} blocks. Their failure rates (at their computed temperatures) count for this item, and so does the power they draw unless Power is set above.`
+            : "No board yet: draw this item's electronics on its board and they count for it."}
         </p>
-        {project.blocks.length ? (
-          <div className="max-h-48 space-y-0.5 overflow-y-auto">
-            {project.blocks.map((b) => (
-              <label key={b.id} className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={linked.has(b.id)}
-                  onChange={(e) =>
-                    set(
-                      "blocks",
-                      e.target.checked ? [...linked, b.id] : [...linked].filter((x) => x !== b.id),
-                    )
-                  }
-                />
-                <span className="truncate">{b.name}</span>
-                <span className="text-slate-400">{b.kind}</span>
-              </label>
-            ))}
-          </div>
-        ) : (
-          <p className="text-slate-400">The board is empty.</p>
-        )}
+        <button
+          className="flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 hover:bg-slate-100"
+          onClick={() => useView.getState().go(item.id, "board")}
+        >
+          <CircuitBoard size={13} /> Open its board
+        </button>
       </Section>
+      {!item.parent && settings}
+    </div>
+  );
+}
+
+/** The lines between the two boxes picked on a diagram: what each carries, its type and its figures. */
+export function InterfacePanel({
+  schema,
+  result,
+  container,
+}: {
+  schema?: Schema;
+  result?: SystemResult | null;
+  container: string | null;
+}) {
+  const project = useStore((s) => s.project);
+  const edit = useStore((s) => s.edit);
+  const key = useSatellite((s) => s.pair);
+  const items = itemsOf(project);
+  const name = (id: string) => items.find((i) => i.id === id)?.name ?? "?";
+  const pair = diagramLines(items, interfacesOf(project), container).pairs.find(
+    (p) => p.key === key,
+  );
+  if (!pair) return <p className="p-3 text-xs text-slate-500">Select a line or a box.</p>;
+  const res = new Map(result?.interfaces.map((r) => [r.id, r]));
+  const all = schema?.system.interface_fields ?? [];
+  const own = schema?.system.interface_type_fields;
+  const strip = (id: string) => (id.startsWith("port:") ? id.slice(5) : id);
+  return (
+    <div className="text-xs">
+      <Section title={`${name(strip(pair.a))} - ${name(strip(pair.b))}`}>
+        <p className="text-slate-500">
+          {pair.lines.length} line{pair.lines.length === 1 ? "" : "s"}. A line drawn deeper inside
+          either side shows here between the boxes that hold its ends.
+        </p>
+      </Section>
+      {pair.lines.map((x) => {
+        const specs = all.filter(
+          (f) => ["type", "label", "notes"].includes(f.key) || own?.[x.type]?.includes(f.key),
+        );
+        const r = res.get(x.id);
+        return (
+          <Section
+            key={x.id}
+            title={lineText(x, r)}
+            right={
+              <button
+                className="rounded p-0.5 text-slate-500 hover:bg-red-50 hover:text-red-700"
+                aria-label="Delete line"
+                title="Delete this line"
+                onClick={() => edit((p) => removeInterface(p, x.id))}
+              >
+                <Trash2 size={12} />
+              </button>
+            }
+          >
+            <p className="mb-1 flex items-center gap-1 text-slate-600">
+              <span className={`h-2 w-2 rounded-full ${LINE_DOT[x.type]}`} />
+              {name(x.a)} → {name(x.b)}
+            </p>
+            <FieldRows
+              specs={specs}
+              values={x}
+              onChange={(k, v) => edit((p) => updateInterface(p, x.id, { [k]: v }))}
+            />
+            {x.type === "power" && r && (
+              <p className="mt-1 text-slate-500">
+                Carries {num(r.power, 3)} W
+                {Number(x.p) ? " (as given)" : ` - what ${name(x.b)} uses`}.
+              </p>
+            )}
+          </Section>
+        );
+      })}
     </div>
   );
 }

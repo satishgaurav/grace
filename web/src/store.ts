@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { newProject } from "./project";
 import type { FileHandle } from "./files";
 import { setRateUnit } from "./format";
+import { itemsOf, rootItem, showBoard } from "./system";
 import type { Project } from "./types";
 
 const HISTORY = 100;
@@ -32,6 +33,8 @@ interface State {
   loads: number;
   /** Apply an edit (undoable). */
   edit: (fn: (p: Project) => Project) => void;
+  /** Show another item's board in the editor (see system.showBoard): not an edit, so no undo step. */
+  swapBoard: (item: string | null) => void;
   /** Replace the whole project (new / open / import) - clears history. */
   load: (p: Project, fileName?: string | null, handle?: FileHandle | null) => void;
   markSaved: (fileName: string, handle: FileHandle | null) => void;
@@ -67,7 +70,16 @@ export const useStore = create<State>()(
           future: [],
         });
       },
-      load: (p, fileName = null, handle = null) =>
+      swapBoard: (item) => {
+        const p = get().project;
+        const q = showBoard(p, item);
+        if (q !== p) set({ project: q, selected: [], selectedEdge: null, loads: get().loads + 1 });
+      },
+      load: (p, fileName = null, handle = null) => {
+        // a project opens at its top: the satellite's diagram, or the board when it has no product tree
+        const items = itemsOf(p);
+        useView.getState().go(rootItem(items), items.length ? "diagram" : "board");
+        useSatellite.getState().select(null);
         set({
           project: p,
           fileName,
@@ -78,7 +90,8 @@ export const useStore = create<State>()(
           selected: [],
           selectedEdge: null,
           loads: get().loads + 1,
-        }),
+        });
+      },
       markSaved: (fileName, handle) => set({ fileName, fileHandle: handle, dirty: false }),
       undo: () => {
         const { past, project, future } = get();
@@ -116,8 +129,9 @@ export type WireMode = "both" | "power" | "signal" | "data";
 
 export type Theme = "system" | "light" | "dark";
 
-/** The board (power tree, reliability, data) or the whole satellite (product tree, models). */
-export type Workspace = "board" | "satellite";
+/** What the main area shows of the item navigated to: its diagram (its parts and the lines between them),
+ * its board (power tree, reliability, data rates) or its product tree as a table. */
+export type Tab = "diagram" | "board" | "table";
 
 interface ViewState {
   shown: Record<Pane, boolean>;
@@ -127,8 +141,9 @@ interface ViewState {
   /** which wires the canvas shows in full; the others fade (see WireView) */
   wires: WireMode;
   setWires: (w: WireMode) => void;
-  workspace: Workspace;
-  setWorkspace: (w: Workspace) => void;
+  /** the item navigated to (null: the top) and what is shown of it */
+  nav: { item: string | null; tab: Tab };
+  go: (item: string | null, tab?: Tab) => void;
   toggle: (pane: Pane) => void;
   toggleTheme: () => void;
   toggleFoldToolbar: () => void;
@@ -143,8 +158,8 @@ export const useView = create<ViewState>()(
       foldToolbar: false,
       wires: "both",
       setWires: (wires) => set({ wires }),
-      workspace: "board",
-      setWorkspace: (workspace) => set({ workspace }),
+      nav: { item: null, tab: "board" },
+      go: (item, tab) => set((v) => ({ nav: { item, tab: tab ?? v.nav.tab } })),
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
       toggleTheme: () =>
         set((v) => ({
@@ -202,13 +217,18 @@ export const useCalcSheet = create<{
   close: () => set({ open: false }),
 }));
 
-/** The product-tree item selected in the satellite workspace (not persisted). */
+/** The product-tree item, or the pair of items' lines, selected on a diagram or in the table (not persisted). */
 export const useSatellite = create<{
   selected: string | null;
+  /** the line pair selected on a diagram (see system.diagramLines) */
+  pair: string | null;
   select: (id: string | null) => void;
+  selectPair: (key: string | null) => void;
 }>()((set) => ({
   selected: null,
-  select: (selected) => set({ selected }),
+  pair: null,
+  select: (selected) => set({ selected, pair: null }),
+  selectPair: (pair) => set({ pair, selected: null }),
 }));
 
 /** Whether the review of a KiCad import's signal-link suggestions is open (see LinkSuggestionsDialog). */

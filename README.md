@@ -80,21 +80,27 @@ Rates show in Gbit/s or MB/s - your choice. A **Calculation sheet** shows every 
 
 ### The whole satellite
 
-Switch the toolbar to **Satellite** to describe the spacecraft as a product tree: the satellite, its
-subsystems (payload, structure, power, on-board computer, TT&C, AOCS, thermal ...), their assemblies and parts,
-down to the fasteners. Give each item its quantity, material, mass, power, temperature limits and reliability -
-a failure rate, or a chance of success for one-off events such as a hold-down release or a deployment - and
-say how many of its units it needs (3 of 4 reaction wheels, hot or cold spares). Electronics can link to the
-blocks on the board, so they bring their own failure rates and power.
+Describe the spacecraft as a product tree: the satellite, its subsystems (payload, structure, power, on-board
+computer, TT&C, AOCS, thermal ...), their assemblies and parts, down to the fasteners. Every item has its own
+**diagram** of what it is made of: the satellite's shows its subsystems, double-click one to go inside, and
+the bar on top shows where you are. Join items with **power, data, mechanical and thermal lines**; a line to
+something outside the item you're in shows as a port on the left, so the telescope's diagram shows its focal
+plane sending video to the data handling unit next door.
 
-![The satellite workspace: the product tree of an Earth-observation satellite with mass, power, reliability and temperature margins, and the budgets below](docs/images/satellite.png)
+Give each item its quantity, material, mass, power, temperature limits and reliability - a failure rate, or a
+chance of success for one-off events such as a hold-down release or a deployment - and say how many of its
+units it needs (3 of 4 reaction wheels, hot or cold spares). An electronics unit also has its own **board**:
+the power tree you draw there brings its failure rates and power to the unit, and its supply is checked
+against the power line feeding it. The **Table** view lists the whole product tree with its figures.
+
+![The satellite's diagram: subsystems joined by power, data, mechanical and thermal lines, each with its mass, power and reliability, and the budgets below](docs/images/satellite.png)
 
 Grace adds it all up as you edit: mass with maturity and system margins against allocations, orbit-average
 power, the chance the satellite lasts the mission and which parts are most likely to end it, and every
 predicted temperature against its limits.
 
 A satellite is built more than once - breadboard, engineering, qualification and flight models, each with
-revisions. Grace keeps each **model** with its own product tree and board: freeze one and carry on in the next
+revisions. Grace keeps each **model** with its own product tree, boards and lines: freeze one and carry on in the next
 revision, switch between them, and compare any two to see what changed and what it did to mass, power and
 reliability. **Satellite example** (File menu) is a small Earth-observation satellite with a
 Ritchey-Chrétien telescope, from its breadboard to its flight model.

@@ -7,7 +7,6 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
-  GitBranch,
   Plus,
   Satellite,
   Sparkles,
@@ -16,188 +15,119 @@ import {
 import { useState } from "react";
 import { api } from "../api";
 import { num, rPct, text } from "../format";
-import { useStore, useSatellite } from "../store";
+import { useSatellite, useStore, useView } from "../store";
 import {
   DISCIPLINE_COLOR,
-  activeModel,
   addItem,
   duplicateItem,
   itemsOf,
-  modelLabel,
-  modelsOf,
   moveItem,
-  newModel,
-  nextRev,
   removeItem,
-  switchModel,
+  rootItem,
   treeRows,
 } from "../system";
 import type { Schema, SystemResult } from "../types";
-import { ItemPanel } from "./ItemPanel";
+import { InterfacePanel, ItemPanel } from "./ItemPanel";
+import { SystemCanvas } from "./SystemCanvas";
 import { SystemResults } from "./SystemResults";
 
 const iconBtn =
   "rounded p-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent";
 
-/** The whole spacecraft: its development models on top, the product tree with its roll-ups, the selected
- * item's properties on the right and the budgets, reliability, issues and models below. */
+/** The item navigated to, as a diagram of what's inside it or as a table of its product tree; its results
+ * below and the selected item's (or line's) properties on the right. */
 export function SatelliteView({
+  tab,
+  container,
   schema,
   result,
 }: {
+  tab: "diagram" | "table";
+  container: string | null;
   schema?: Schema;
   result?: SystemResult | null;
 }) {
   const items = itemsOf(useStore((s) => s.project));
-  const edit = useStore((s) => s.edit);
-  const select = useSatellite((s) => s.select);
-  if (!items.length)
-    return (
-      <div className="flex h-full flex-col">
-        <ModelBar />
-        <div className="flex flex-1 items-center justify-center p-6">
-          <div className="max-w-md space-y-3 text-center text-sm text-slate-600">
-            <Satellite className="mx-auto text-slate-400" size={36} />
-            <p className="text-base font-semibold text-slate-800">The whole satellite</p>
-            <p>
-              Break the spacecraft down into subsystems, assemblies and parts - electronics,
-              mechanical, optics, thermal - and Grace adds up its mass, power and reliability,
-              checks every temperature against its limits and keeps each development model (BBM, EM,
-              QM, FM) and its revisions.
-            </p>
-            <div className="flex justify-center gap-2">
-              <button
-                className="flex items-center gap-1 rounded bg-slate-800 px-3 py-1.5 text-xs text-white hover:bg-slate-700"
-                onClick={() =>
-                  void api.example("satellite").then((p) => {
-                    useStore.getState().load(p, "satellite-example.json");
-                    select(null);
-                  })
-                }
-              >
-                <Sparkles size={13} /> Open the example satellite
-              </button>
-              <button
-                className="flex items-center gap-1 rounded border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100"
-                onClick={() => {
-                  let id = "";
-                  edit((p) => {
-                    const [q, i] = addItem(p, null);
-                    id = i;
-                    return q;
-                  });
-                  select(id);
-                }}
-              >
-                <Plus size={13} /> Start a product tree
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+  const pair = useSatellite((s) => s.pair);
+  if (!items.length) return <Empty />;
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ModelBar />
-      <div className="flex min-h-0 flex-1">
-        <main className="flex min-w-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-auto">
-            <ProductTree result={result} />
-          </div>
-          <div className="h-72 shrink-0 overflow-hidden border-t border-slate-200">
-            <SystemResults result={result} schema={schema} />
-          </div>
-        </main>
-        <aside className="w-80 shrink-0 overflow-y-auto border-l border-slate-200">
-          <ItemPanel schema={schema} result={result} />
-        </aside>
-      </div>
+    <div className="flex h-full min-h-0">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-auto">
+          {tab === "diagram" ? (
+            <SystemCanvas container={container} result={result} />
+          ) : (
+            <ProductTree root={container} result={result} />
+          )}
+        </div>
+        <div className="h-64 shrink-0 overflow-hidden border-t border-slate-200">
+          <SystemResults result={result} schema={schema} container={container} />
+        </div>
+      </main>
+      <aside className="w-80 shrink-0 overflow-y-auto border-l border-slate-200">
+        {tab === "diagram" && pair ? (
+          <InterfacePanel schema={schema} result={result} container={container} />
+        ) : (
+          <ItemPanel schema={schema} result={result} fallback={container} />
+        )}
+      </aside>
     </div>
   );
 }
 
-/** Which development model the project shows, and starting the next one. */
-function ModelBar() {
-  const project = useStore((s) => s.project);
+/** No product tree yet: what it is for, the example, or a first item. */
+function Empty() {
   const edit = useStore((s) => s.edit);
-  const models = modelsOf(project);
-  const active = activeModel(project);
-  const [level, setLevel] = useState(models.length ? "QM" : "BBM");
-  const levels = ["BBM", "EM", "STM", "EQM", "QM", "PFM", "FM", "FS"];
+  const select = useSatellite((s) => s.select);
+  const go = useView((s) => s.go);
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
-      <GitBranch size={14} className="text-slate-500" />
-      {active ? (
-        <>
-          <label className="flex items-center gap-1 text-slate-600">
-            Model
-            <select
-              className="rounded border border-slate-300 bg-white px-1 py-0.5 font-semibold text-slate-900"
-              value={active.id}
-              title="Show another model: the one shown now keeps its state, the other's comes back (board included)"
-              onChange={(e) => edit((p) => switchModel(p, e.target.value))}
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {modelLabel(m)} · {m.status}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="max-w-md truncate text-slate-500" title={active.notes}>
-            {active.notes}
-          </span>
-          <span className="ml-auto flex items-center gap-1">
-            <button
-              className="rounded border border-slate-300 bg-white px-2 py-0.5 hover:bg-slate-100"
-              title={`Freeze ${modelLabel(active)} as it is and carry on in a new revision`}
-              onClick={() => edit((p) => newModel(p, active.level)[0])}
-            >
-              New revision ({active.level} rev {nextRev(models, active.level)})
-            </button>
-          </span>
-        </>
-      ) : (
-        <span className="text-slate-500">
-          No development models yet - start one to keep each model and revision apart.
-        </span>
-      )}
-      <span className={clsx("flex items-center gap-1", !active && "ml-auto")}>
-        <select
-          className="rounded border border-slate-300 bg-white px-1 py-0.5"
-          value={level}
-          aria-label="Model level"
-          onChange={(e) => setLevel(e.target.value)}
-        >
-          {levels.map((l) => (
-            <option key={l}>{l}</option>
-          ))}
-        </select>
-        <button
-          className="rounded border border-slate-300 bg-white px-2 py-0.5 hover:bg-slate-100"
-          title={
-            active
-              ? `Freeze ${modelLabel(active)} and start a ${level} from what it is now`
-              : `Call what is here the ${level}`
-          }
-          onClick={() => edit((p) => newModel(p, level)[0])}
-        >
-          {active ? "New model" : "Start model"}
-        </button>
-      </span>
+    <div className="flex h-full items-center justify-center p-6">
+      <div className="max-w-md space-y-3 text-center text-sm text-slate-600">
+        <Satellite className="mx-auto text-slate-400" size={36} />
+        <p className="text-base font-semibold text-slate-800">The whole satellite</p>
+        <p>
+          Break the spacecraft down into subsystems, assemblies and parts - electronics, mechanical,
+          optics, thermal - each with its own diagram, and join them with power, data, mechanical
+          and thermal lines. Grace adds up mass, power and reliability, checks every temperature
+          against its limits and keeps each development model (BBM, EM, QM, FM) and its revisions.
+        </p>
+        <div className="flex justify-center gap-2">
+          <button
+            className="flex items-center gap-1 rounded bg-slate-800 px-3 py-1.5 text-xs text-white hover:bg-slate-700"
+            onClick={() =>
+              void api
+                .example("satellite")
+                .then((p) => useStore.getState().load(p, "satellite-example.json"))
+            }
+          >
+            <Sparkles size={13} /> Open the example satellite
+          </button>
+          <button
+            className="flex items-center gap-1 rounded border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100"
+            onClick={() => {
+              edit((p) => addItem(p, null)[0]);
+              const items = itemsOf(useStore.getState().project);
+              go(rootItem(items), "diagram");
+              select(null);
+            }}
+          >
+            <Plus size={13} /> Start a product tree
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 /** The product tree as a table: each item with its rolled-up mass, power, reliability and temperature. */
-function ProductTree({ result }: { result?: SystemResult | null }) {
+function ProductTree({ root, result }: { root: string | null; result?: SystemResult | null }) {
   const project = useStore((s) => s.project);
   const edit = useStore((s) => s.edit);
   const selected = useSatellite((s) => s.selected);
   const select = useSatellite((s) => s.select);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const items = itemsOf(project);
-  const rows = treeRows(items, collapsed);
+  const rows = treeRows(items, collapsed, root);
   const res = new Map(result?.items.map((r) => [r.id, r]));
   const sel = items.find((i) => i.id === selected);
   const toggle = (id: string) =>
@@ -299,7 +229,7 @@ function ProductTree({ result }: { result?: SystemResult | null }) {
           onClick={() =>
             setCollapsed(
               new Set(
-                treeRows(items)
+                treeRows(items, new Set(), root)
                   .filter((r) => r.depth >= 1 && r.hasChildren)
                   .map((r) => r.item.id),
               ),
@@ -398,13 +328,17 @@ function ProductTree({ result }: { result?: SystemResult | null }) {
                     >
                       {item.name}
                     </span>
-                    {(item.blocks?.length ?? 0) > 0 && (
-                      <span
-                        className="rounded bg-sky-100 px-1 text-[10px] text-sky-800"
-                        title="Takes failure rate and power from power-tree blocks"
+                    {(r?.n_blocks ?? 0) > 0 && (
+                      <button
+                        className="rounded bg-sky-100 px-1 text-[10px] text-sky-800 hover:bg-sky-200"
+                        title="Its board's failure rate and power count for it: click to open the board"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          useView.getState().go(item.id, "board");
+                        }}
                       >
                         board
-                      </span>
+                      </button>
                     )}
                   </span>
                 </td>

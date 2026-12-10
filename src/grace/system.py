@@ -4,23 +4,33 @@ through (BBM, EM, STM, QM, PFM, FM ...).
 A project's ``system`` holds
 
 items         the product tree - system > subsystem > assembly > part - one dict per item (see ITEM_FIELDS)
-              with ``id``, ``parent`` (None at the top) and ``blocks``: the power-tree blocks the item stands
-              for, so an electronics unit drawn on the board takes its failure rate and power from there
+              with ``id``, ``parent`` (None at the top), ``x``/``y`` (where it sits on its parent's diagram)
+              and ``board``: its own power tree (BOARD_KEYS), so an electronics unit takes its failure rate and
+              power from what is drawn on it
+board_item    the item whose board the project shows at its top level (``blocks``, ``connections`` ...: what
+              the Board editor and the board analyses work on); its own ``board`` is then empty. None: the
+              project's board belongs to no item and the product tree's boards are all in their items
+root_board    the project's own board while an item's board is shown instead
+interfaces    lines between items: power, data, mechanical, thermal (see INTERFACE_FIELDS), each between two
+              items ``a`` and ``b`` anywhere in the tree; a diagram shows it between the children that hold them
 models        the development models and their revisions, oldest first. The project shows the active one;
-              every other model keeps a frozen copy of what it was (``snapshot``: the product tree and the
-              power tree, see SNAPSHOT_KEYS)
+              every other model keeps a frozen copy of what it was (``snapshot``: the product tree with its
+              boards and interfaces, and the board shown, see snapshot())
 active_model  the id of the model shown, or None before the first one
 
 Roll-ups (``compute``), per item and for the whole spacecraft:
 
 mass          unit mass x quantity, children included; "with margin" adds the maturity margin of each item
               (off-the-shelf 5 %, modified 10 %, new 20 %), and the system margin is added on top at the end
-power         orbit-average: power while operating x operating share x the units powered (a cold spare is off)
+power         orbit-average: power while operating x operating share x the units powered (a cold spare is off);
+              an item with a board and no power of its own takes what its board draws from its sources
 reliability   R(t) of each item: its own part (failure rate or one-shot success), its children in series and
-              its linked power-tree blocks, then k-of-n over its quantity (hot: binomial; cold: standby, as for
+              its board (loss of mission, as the Board's reliability), then k-of-n over its quantity (hot: binomial; cold: standby, as for
               a constant failure rate, switching assumed perfect)
 temperature   each item's predicted range (or its nearest parent's) against its operating limits, with the
               project's thermal margin
+interfaces    a power line carries what the item it feeds uses (unless given); its voltage is checked against
+              the supply on that item's board, and anything that uses power should have a line into it
 """
 from __future__ import annotations
 
@@ -29,7 +39,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import reliability as rel
-from .analysis import AnalysisResult, analyze, subset_summary
+from .analysis import AnalysisResult, analyze
 from .model import FieldSpec, Project
 
 LEVELS = ("system", "subsystem", "assembly", "part")
@@ -44,8 +54,12 @@ MODEL_NAMES = {"BBM": "Breadboard model", "EM": "Engineering model", "STM": "Str
                "EQM": "Engineering qualification model", "QM": "Qualification model", "PFM": "Protoflight model",
                "FM": "Flight model", "FS": "Flight spare"}
 MODEL_STATUS = ("planned", "in build", "in test", "complete", "retired")
-# what a model keeps of the project; settings (mission, ambient ...) belong to the project, not a model
-SNAPSHOT_KEYS = ("system_states", "blocks", "connections", "redundancy_groups", "signal_links")
+# a board: what the Board editor works on (the project's top level holds the one shown)
+BOARD_KEYS = ("system_states", "blocks", "connections", "redundancy_groups", "signal_links")
+# what a model keeps besides the boards; settings (mission, ambient ...) belong to the project, not a model
+SNAPSHOT_KEYS = BOARD_KEYS
+SYSTEM_SNAPSHOT_KEYS = ("items", "board_item", "root_board", "interfaces")
+INTERFACE_TYPES = ("power", "data", "mechanical", "thermal")
 
 KG = (("g", 1e-3), ("kg", 1.0))
 
@@ -106,6 +120,24 @@ ITEM_FIELDS: dict[str, list[FieldSpec]] = {
     ],
 }
 
+INTERFACE_FIELDS = [
+    FieldSpec("type", "Type", "choice", "power", choices=INTERFACE_TYPES),
+    FieldSpec("label", "Name", "str", "", tip="e.g. 28 V bus, SpaceWire, bolted interface, radiator strap."),
+    FieldSpec("v", "Voltage", "float", 0.0, "V", 1.0, -1000, 1000, 3,
+              tip="Power lines: checked against the supply drawn on the board of the item it feeds."),
+    FieldSpec("p", "Power (0 = what it feeds uses)", "float", 0.0, "W", 1.0, 0, 1e6, 3),
+    FieldSpec("standard", "Standard", "str", "", tip="Data lines: SpaceWire, CAN, LVDS, X-band ..."),
+    FieldSpec("rate", "Data rate", "float", 0.0, "Mbit/s", 1e6, 0, 1e13, 3,
+              units=(("kbit/s", 1e3), ("Mbit/s", 1e6), ("Gbit/s", 1e9))),
+    FieldSpec("fasteners", "Fasteners", "int", 0, "", 1.0, 0, 100000, 0, tip="Mechanical: how many."),
+    FieldSpec("fastener", "Fastener", "str", "", tip="e.g. M5 A286, 5.5 Nm."),
+    FieldSpec("g", "Conductance", "float", 0.0, "W/K", 1.0, 0, 1e6, 3, tip="Thermal: conductive coupling."),
+    FieldSpec("notes", "Notes", "str", ""),
+]
+# the fields each type of line uses
+INTERFACE_TYPE_FIELDS = {"power": ("v", "p"), "data": ("standard", "rate"), "mechanical": ("fasteners", "fastener"),
+                         "thermal": ("g",)}
+
 MODEL_FIELDS = [
     FieldSpec("level", "Model", "choice", "EM", choices=MODEL_LEVELS),
     FieldSpec("rev", "Revision", "str", "A"),
@@ -138,9 +170,10 @@ def model_label(m: dict) -> str:
 # models
 # ----------------------------------------------------------------------------------------------------------
 def snapshot(d: dict) -> dict:
-    """What a model keeps of a project dict: its power tree and product tree."""
+    """What a model keeps of a project dict: the board shown, the product tree with its boards, the interfaces."""
+    sysd = d.get("system") or {}
     return copy.deepcopy({**{k: d.get(k, []) for k in SNAPSHOT_KEYS},
-                          "items": (d.get("system") or {}).get("items", [])})
+                          **{k: sysd.get(k) for k in SYSTEM_SNAPSHOT_KEYS}, "items": sysd.get("items", [])})
 
 
 def model_view(d: dict, model_id: str | None) -> dict:
@@ -153,7 +186,22 @@ def model_view(d: dict, model_id: str | None) -> dict:
         raise KeyError(model_id)
     snap = m.get("snapshot") or {}
     out = {**d, **{k: copy.deepcopy(snap.get(k, [])) for k in SNAPSHOT_KEYS}}
-    out["system"] = {**sysd, "items": copy.deepcopy(snap.get("items", []))}
+    out["system"] = {**sysd, **{k: copy.deepcopy(snap.get(k)) for k in SYSTEM_SNAPSHOT_KEYS},
+                     "items": copy.deepcopy(snap.get("items", []))}
+    return out
+
+
+def board_dicts(d: dict) -> dict[str | None, dict]:
+    """Every board of a project dict by the item it belongs to (None: the project's own)."""
+    sysd = d.get("system") or {}
+    shown = sysd.get("board_item")
+    top = {k: d.get(k, []) for k in BOARD_KEYS}
+    out: dict[str | None, dict] = {shown: top}
+    if shown is not None and sysd.get("root_board"):
+        out[None] = sysd["root_board"]
+    for i in sysd.get("items", []):
+        if isinstance(i, dict) and i.get("id") != shown and isinstance(i.get("board"), dict):
+            out[i["id"]] = i["board"]
     return out
 
 
@@ -178,6 +226,9 @@ class ItemResult:
     t_env: list[float] | None = None  # predicted range it sees
     t_margin: float | None = None  # smallest distance to its operating limits
     n_parts: int = 0  # leaf units, quantities multiplied
+    n_blocks: int = 0  # blocks on its own board
+    power_in: float = 0.0  # W over power lines into it
+    power_out: float = 0.0  # W over power lines out of it
 
 
 @dataclass
@@ -185,6 +236,17 @@ class SystemIssue:
     item_id: str | None
     severity: str  # error | warn | info
     message: str
+
+
+@dataclass
+class InterfaceResult:
+    id: str
+    a: str
+    b: str
+    type: str
+    label: str
+    power: float = 0.0  # power lines: given, or what the item fed uses
+    rate: float = 0.0  # data lines, bit/s
 
 
 @dataclass
@@ -200,6 +262,7 @@ class SystemResult:
     curve: list[list[float]] = field(default_factory=list)
     issues: list[SystemIssue] = field(default_factory=list)
     by_discipline: dict[str, dict] = field(default_factory=dict)
+    interfaces: list[InterfaceResult] = field(default_factory=list)
 
 
 def _combine(r_unit: float, qty: int, k: int, cold: bool) -> float:
@@ -234,15 +297,21 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
         parent = i.get("parent") if i.get("parent") in by_id else None
         kids.setdefault(parent, []).append(i)
 
-    # linked power-tree blocks: their reliability (as one section) and the power they take
-    linked: dict[str, tuple[rel.ReliabilityResult | None, float]] = {}
+    # each item's board: its reliability (loss of mission) and the power it draws from its sources
+    linked: dict[str, tuple[rel.ReliabilityResult | None, float, Project]] = {}
+    shown = project.system.get("board_item")
     for i in items:
-        bids = {b for b in i.get("blocks", []) or [] if b in project.blocks}
-        if bids:
-            r = rel.compute(project, analysis, block_ids=bids)
-            s = subset_summary(analysis, project, bids)
-            linked[i["id"]] = (r if r.lam_sys > 0 or r._groups or r._redundant else None,
-                               s.p_in_external + s.p_in_internal)
+        if i["id"] == shown:
+            bp, ba = project, analysis
+        elif isinstance(i.get("board"), dict) and i["board"].get("blocks"):
+            bp = Project.from_dict({**i["board"], "settings": project.settings})
+            ba = analyze(bp)
+        else:
+            continue
+        if not bp.blocks:
+            continue
+        r = rel.compute(bp, ba)
+        linked[i["id"]] = (r if r.lam_sys > 0 or r._groups or r._redundant else None, ba.summary.p_source, bp)
 
     def qk(i: dict) -> tuple[int, int, bool]:
         qty = max(1, int(_num(i, "qty")))
@@ -301,6 +370,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
         res.unrel = 1.0 - res.r_mission
         res.has_rel = own_rel(i) or any(c.has_rel for c in children)
         res.n_parts = qty * (sum(c.n_parts for c in children) if children else 1)
+        res.n_blocks = len(lk[2].blocks) if lk else 0
         if not children:
             res.rel_missing = not own_rel(i)
             if res.rel_missing:
@@ -348,6 +418,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
     root_items = kids.get(None, [])
     result.curve = [[t, math.prod(r_item(i, t) for i in root_items)]
                     for t in (t_max * n / 80 for n in range(81))]
+    _interfaces(project, result, by_id, linked, issues)
     if no_rel:
         issues.append(SystemIssue(None, "info", f"No reliability data for {len(no_rel)} item(s): "
                                   f"{', '.join(no_rel[:6])}{' ...' if len(no_rel) > 6 else ''}"))
@@ -359,6 +430,62 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
     return result
 
 
+def _supply_voltages(bp: Project) -> list[float]:
+    """The voltages of the supplies drawn on a board (its source blocks' outputs)."""
+    out = []
+    for b in bp.blocks.values():
+        if b.kind != "source":
+            continue
+        for port in b.ports:
+            uncontrolled = port.get("regulation") == "uncontrolled"
+            out.append(float(port.get("v_typ" if uncontrolled else "v", 0.0) or 0.0))
+    return out
+
+
+def _interfaces(project: Project, result: SystemResult, by_id: dict, linked: dict,
+                issues: list[SystemIssue]) -> None:
+    res = {r.id: r for r in result.items}
+    for x in project.system.get("interfaces", []) or []:
+        if not isinstance(x, dict) or x.get("a") not in by_id or x.get("b") not in by_id:
+            continue
+        kind = str(x.get("type", "power"))
+        r = InterfaceResult(str(x.get("id", "")), x["a"], x["b"], kind, str(x.get("label", "")))
+        a, b = res[x["a"]], res[x["b"]]
+        if kind == "power":
+            given = float(x.get("p", 0.0) or 0.0)
+            r.power = given if given > 0 else b.power
+            a.power_out += r.power
+            b.power_in += r.power
+            v = float(x.get("v", 0.0) or 0.0)
+            lk = linked.get(x["b"])
+            supplies = _supply_voltages(lk[2]) if lk else []
+            if v and supplies and not any(abs(s - v) <= 0.02 * abs(v) for s in supplies):
+                issues.append(SystemIssue(x["b"], "warn", f"{b.name}: its power line from {a.name} is {v:g} V but its "
+                                          f"board's supply is {', '.join(f'{s:g} V' for s in supplies)}"))
+        elif kind == "data":
+            r.rate = float(x.get("rate", 0.0) or 0.0)
+        result.interfaces.append(r)
+
+    # anything that uses power should have a power line into it, or into something holding it - once any are drawn
+    if not any(i.type == "power" for i in result.interfaces):
+        return
+    fed = {i.b for i in result.interfaces if i.type == "power"}
+    feeds = {i.a for i in result.interfaces if i.type == "power"}
+    unfed = []
+    for iid, item in by_id.items():
+        own = _num(item, "power") > 0 or iid in linked
+        if not own or iid in feeds:
+            continue
+        j: str | None = iid
+        while j is not None and j not in fed and j not in feeds:
+            j = by_id[j].get("parent") if by_id[j].get("parent") in by_id else None
+        if j is None:
+            unfed.append(res[iid].name)
+    if unfed:
+        issues.append(SystemIssue(None, "warn", f"No power line into {len(unfed)} item(s) that use power: "
+                                  f"{', '.join(unfed[:6])}{' ...' if len(unfed) > 6 else ''}"))
+
+
 # ----------------------------------------------------------------------------------------------------------
 # comparing models
 # ----------------------------------------------------------------------------------------------------------
@@ -368,7 +495,7 @@ def _summary(d: dict) -> dict:
     return {"mass": r.mass if r else 0.0, "mass_total": r.mass_total if r else 0.0,
             "power": r.power if r else 0.0, "r_mission": r.r_mission if r else None,
             "n_items": len(r.items) if r else 0, "n_parts": sum(i.n_parts for i in r.items if i.depth == 0) if r else 0,
-            "n_blocks": len(p.blocks),
+            "n_blocks": sum(len(b.get("blocks", [])) for b in board_dicts(d).values()),
             "issues": sum(1 for x in r.issues if x.severity != "info") if r else 0}
 
 
@@ -389,7 +516,7 @@ def _items_diff(a: list[dict], b: list[dict]) -> tuple[list[dict], int]:
         j = ib[iid]
         fields = []
         for key in sorted(set(i) | set(j)):
-            if key in ("id", "status") or key.endswith("__unit"):
+            if key in ("id", "status", "board", "x", "y") or key.endswith("__unit"):
                 continue
             va, vb = i.get(key, ITEM_DEFAULTS.get(key)), j.get(key, ITEM_DEFAULTS.get(key))
             if va != vb:
@@ -402,25 +529,50 @@ def _items_diff(a: list[dict], b: list[dict]) -> tuple[list[dict], int]:
     return sorted(rows, key=lambda r: (order[r["change"]], str(r["name"]))), status_only
 
 
-def _blocks_diff(a: list[dict], b: list[dict]) -> dict:
-    ba = {x["id"]: x for x in a if isinstance(x, dict) and x.get("id")}
-    bb = {x["id"]: x for x in b if isinstance(x, dict) and x.get("id")}
+def _blocks_diff(da: dict, db: dict) -> dict:
+    """Blocks added, removed or changed on every board, named "<item>: <block>"."""
+    names = {i.get("id"): i.get("name", "") for d in (da, db) for i in (d.get("system") or {}).get("items", [])}
+    ba: dict[tuple, dict] = {}
+    bb: dict[tuple, dict] = {}
+    for d, out in ((da, ba), (db, bb)):
+        for owner, board in board_dicts(d).items():
+            for x in board.get("blocks", []):
+                if isinstance(x, dict) and x.get("id"):
+                    out[(owner, x["id"])] = x
 
-    def name(x: dict) -> str:
-        return str(x.get("name") or x.get("id"))
+    def name(key: tuple, x: dict) -> str:
+        owner = names.get(key[0]) or "project board"
+        return f"{owner}: {x.get('name') or x.get('id')}"
 
     def same(x: dict, y: dict) -> bool:  # where it sits on the canvas is no change to the design
         skip = {"x", "y"}
         return {k: v for k, v in x.items() if k not in skip} == {k: v for k, v in y.items() if k not in skip}
 
-    return {"added": [name(x) for k, x in bb.items() if k not in ba],
-            "removed": [name(x) for k, x in ba.items() if k not in bb],
-            "changed": [name(bb[k]) for k in ba if k in bb and not same(ba[k], bb[k])]}
+    return {"added": [name(k, x) for k, x in bb.items() if k not in ba],
+            "removed": [name(k, x) for k, x in ba.items() if k not in bb],
+            "changed": [name(k, bb[k]) for k in ba if k in bb and not same(ba[k], bb[k])]}
+
+
+def _interfaces_diff(da: dict, db: dict) -> dict:
+    names = {i.get("id"): i.get("name", "") for d in (da, db) for i in (d.get("system") or {}).get("items", [])}
+
+    def lines(d: dict) -> dict:
+        return {x["id"]: x for x in (d.get("system") or {}).get("interfaces", []) or [] if isinstance(x, dict)
+                and x.get("id")}
+
+    def name(x: dict) -> str:
+        label = f" ({x['label']})" if x.get("label") else ""
+        return f"{x.get('type', 'power')} {names.get(x.get('a'), '?')} - {names.get(x.get('b'), '?')}{label}"
+
+    la, lb = lines(da), lines(db)
+    return {"added": [name(x) for k, x in lb.items() if k not in la],
+            "removed": [name(x) for k, x in la.items() if k not in lb],
+            "changed": [name(lb[k]) for k in la if k in lb and la[k] != lb[k]]}
 
 
 def compare(d: dict, a: str, b: str) -> dict:
     """Two models side by side: their roll-ups, the product-tree items added, removed or changed from a to b,
-    and the power-tree blocks likewise."""
+    and the blocks on every board and the interfaces likewise."""
     da, db = model_view(d, a), model_view(d, b)
     models = {m.get("id"): m for m in (d.get("system") or {}).get("models", [])}
     items, status_only = _items_diff(da["system"].get("items", []), db["system"].get("items", []))
@@ -429,5 +581,6 @@ def compare(d: dict, a: str, b: str) -> dict:
         "b": {"id": b, "label": model_label(models.get(b, {})), **_summary(db)},
         "items": items,
         "status_only": status_only,
-        "blocks": _blocks_diff(da.get("blocks", []), db.get("blocks", [])),
+        "blocks": _blocks_diff(da, db),
+        "interfaces": _interfaces_diff(da, db),
     }
