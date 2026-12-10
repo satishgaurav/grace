@@ -213,6 +213,13 @@ export function Canvas({
     );
     return () => clearTimeout(t);
   }, [dataMode, flow]);
+  // a project just opened (Open, Example, a hand-off link): frame the whole of it once it has drawn
+  const loads = useStore((s) => s.loads);
+  useEffect(() => {
+    if (!loads) return;
+    const t = setTimeout(() => void flow.fitView({ padding: 0.1, maxZoom: 1 }), 150);
+    return () => clearTimeout(t);
+  }, [loads, flow]);
   const project = useStore((s) => s.project);
   const selected = useStore((s) => s.selected);
   const selectedEdge = useStore((s) => s.selectedEdge);

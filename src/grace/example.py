@@ -8,14 +8,15 @@ from .model import Project
 def build_example() -> Project:
     lib = by_key(load_library())
     p = Project()
-    src = instantiate(p, lib["src_12v"], 0, 160)
-    buck = instantiate(p, lib["buck"], 260, 160)
-    pmic = instantiate(p, lib["pmic"], 540, 40)
-    ldo = instantiate(p, lib["ldo"], 540, 330)
-    fpga = instantiate(p, lib["fpga"], 840, 20)
-    nand = instantiate(p, lib["nand"], 840, 260)
-    mcu = instantiate(p, lib["mcu"], 840, 430)
-    nand_sw = instantiate(p, lib["lsw"], 700, 260)
+    # one column per stage, 224 px blocks 56 px apart; the load switch has its own, before the NAND
+    src = instantiate(p, lib["src_12v"], 0, 180)
+    buck = instantiate(p, lib["buck"], 280, 180)
+    pmic = instantiate(p, lib["pmic"], 560, 40)
+    ldo = instantiate(p, lib["ldo"], 560, 360)
+    nand_sw = instantiate(p, lib["lsw"], 840, 250)
+    fpga = instantiate(p, lib["fpga"], 1120, 0)
+    nand = instantiate(p, lib["nand"], 1120, 230)
+    mcu = instantiate(p, lib["mcu"], 1120, 420)
 
     buck.ports[0]["vout"] = 3.6    # intermediate rail; headroom for the 3.3 V LDO outputs
     pmic.ports[0]["vout"] = 0.85   # BUCK1 -> FPGA VCCINT

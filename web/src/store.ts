@@ -28,6 +28,8 @@ interface State {
   future: Project[];
   selected: string[]; // block ids
   selectedEdge: string | null; // edge id, see edgeId()
+  /** counts the projects loaded (the canvas frames each new one; not persisted) */
+  loads: number;
   /** Apply an edit (undoable). */
   edit: (fn: (p: Project) => Project) => void;
   /** Replace the whole project (new / open / import) - clears history. */
@@ -53,6 +55,7 @@ export const useStore = create<State>()(
       future: [],
       selected: [],
       selectedEdge: null,
+      loads: 0,
       edit: (fn) => {
         const before = get().project;
         const after = fn(before);
@@ -74,6 +77,7 @@ export const useStore = create<State>()(
           future: [],
           selected: [],
           selectedEdge: null,
+          loads: get().loads + 1,
         }),
       markSaved: (fileName, handle) => set({ fileName, fileHandle: handle, dirty: false }),
       undo: () => {
