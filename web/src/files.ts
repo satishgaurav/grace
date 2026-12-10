@@ -41,7 +41,9 @@ export function parseProject(text: string): Project {
   const p = JSON.parse(text) as Project;
   if (!Array.isArray(p.blocks)) throw new Error("not a Grace project");
   if (!/^[0-9a-f]{32}$/.test(p.id ?? "")) p.id = newProject().id;
-  return p;
+  // files from older versions lack the lists added since (system states, signal links, redundancy groups)
+  const fresh = newProject();
+  return { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings } };
 }
 
 /** Open with the browser's file picker (remembering the file for Save). Returns false where that picker isn't

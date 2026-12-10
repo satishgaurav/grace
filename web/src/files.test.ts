@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { openHandoff, openStartupProject, saveProject, type FileHandle } from "./files";
+import {
+  openHandoff,
+  openStartupProject,
+  parseProject,
+  saveProject,
+  type FileHandle,
+} from "./files";
 import { newProject } from "./project";
 import { useNotice, useStore } from "./store";
 import type { Project } from "./types";
@@ -27,6 +33,18 @@ beforeEach(() => useStore.getState().load({ ...newProject(), system_states: ["A"
 afterEach(() => {
   delete (window as W).showSaveFilePicker;
   vi.restoreAllMocks();
+});
+
+describe("opening a project file", () => {
+  it("fills in what files from older versions lack", () => {
+    const old = { version: 1, settings: { ambient_c: 40 }, blocks: [], connections: [] };
+    const p = parseProject(JSON.stringify(old));
+    expect(p.signal_links).toEqual([]);
+    expect(p.system_states).toEqual([]);
+    expect(p.redundancy_groups).toEqual([]);
+    expect(p.settings.ambient_c).toBe(40);
+    expect(p.settings.mission_h).toBe(8760);
+  });
 });
 
 describe("Save / Save as with the File System Access API", () => {
