@@ -405,10 +405,10 @@ export function Toolbar({
         >
           <div
             className="mr-2 flex min-w-0 items-center gap-1.5 font-semibold text-slate-800"
-            title={`PowerTree - ${TAGLINE}`}
+            title={`Grace - ${TAGLINE}`}
           >
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-5 w-5" />{" "}
-            {!compact && "PowerTree"}
+            {!compact && "Grace"}
             <span
               className={`${compact ? "max-w-24" : "max-w-40"} truncate text-xs font-normal text-slate-500`}
               title={fileName ?? "untitled"}
@@ -517,7 +517,7 @@ export function Toolbar({
             <ToolButton
               icon={<Info size={14} />}
               label="About"
-              title="Version, licence and the open-source software PowerTree uses"
+              title="Version, licence and the open-source software Grace uses"
               onClick={onAbout}
             />
           </div>

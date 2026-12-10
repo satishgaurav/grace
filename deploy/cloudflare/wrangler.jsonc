@@ -1,36 +1,35 @@
-// PowerTree at https://satishgaurav.com/tool/powertree: a Worker on that route forwards each request
-// (with the /tool/powertree prefix taken off) to the PowerTree container built from the repo's Dockerfile.
-// It also answers the site's home page, https://satishgaurav.com/, with a redirect to PowerTree.
+// Grace at https://satishgaurav.com/grace: a Worker on that route forwards each request
+// (with the /grace prefix taken off) to the Grace container built from the repo's Dockerfile.
+// The old PowerTree Worker (tag powertree-final) keeps https://satishgaurav.com/tool/powertree and the home page.
 //   cd deploy/cloudflare && npx wrangler deploy      (Docker must be running)
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "powertree",
+  "name": "grace",
   "account_id": "64c454440b95224dd6072b53a71bcd76", // satishgaurav (owns the satishgaurav.com zone)
   "main": "src/index.ts",
   "compatibility_date": "2026-12-03",
   "upload_source_maps": true,
   "workers_dev": false,
   "routes": [
-    { "pattern": "satishgaurav.com/", "zone_name": "satishgaurav.com" }, // the home page only
-    { "pattern": "satishgaurav.com/tool/powertree", "zone_name": "satishgaurav.com" },
-    { "pattern": "satishgaurav.com/tool/powertree/*", "zone_name": "satishgaurav.com" }
+    { "pattern": "satishgaurav.com/grace", "zone_name": "satishgaurav.com" },
+    { "pattern": "satishgaurav.com/grace/*", "zone_name": "satishgaurav.com" }
   ],
   "observability": { "enabled": true },
   "containers": [
     {
-      "class_name": "PowerTree",
+      "class_name": "Grace",
       "image": "../../Dockerfile",
       "image_build_context": "../..",
-      "image_vars": { "POWERTREE_BASE": "/tool/powertree/" },
+      "image_vars": { "GRACE_BASE": "/grace/" },
       "instance_type": "basic",
       // one instance: hand-off links and the parts library live in that container
       "max_instances": 1
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "POWERTREE", "class_name": "PowerTree" }]
+    "bindings": [{ "name": "GRACE", "class_name": "Grace" }]
   },
   "exports": {
-    "PowerTree": { "type": "durable-object", "storage": "sqlite" }
+    "Grace": { "type": "durable-object", "storage": "sqlite" }
   }
 }

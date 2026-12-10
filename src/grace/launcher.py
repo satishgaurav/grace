@@ -1,6 +1,6 @@
-"""Start PowerTree in the browser:  powertree [project.json | KiCad .kicad_pro/.kicad_sch/.net/.xml]
+"""Start Grace in the browser:  grace [project.json | KiCad .kicad_pro/.kicad_sch/.net/.xml]
 
-Uses the PowerTree server already running on the port, or starts one in the background, then opens the web app.
+Uses the Grace server already running on the port, or starts one in the background, then opens the web app.
 A project or KiCad schematic given on the command line (as the KiCad launchers do) is opened in it.
 """
 from __future__ import annotations
@@ -39,13 +39,13 @@ def server_running(base: str) -> bool:
 
 
 def start_server(host: str, port: int, base: str) -> bool:
-    """Start ``powertree-web`` detached (it outlives this command) and wait until it answers."""
+    """Start ``grace-web`` detached (it outlives this command) and wait until it answers."""
     kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if os.name == "nt":
         kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
-    subprocess.Popen([sys.executable, "-m", "powertree.server.app", "--host", host, "--port", str(port)], **kw)
+    subprocess.Popen([sys.executable, "-m", "grace.server.app", "--host", host, "--port", str(port)], **kw)
     for _ in range(100):
         if server_running(base):
             return True
@@ -72,7 +72,7 @@ def hand_off(base: str, project: dict, name: str, note: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("file", nargs="?", help="a PowerTree project (.json) or KiCad project/schematic/netlist")
+    ap.add_argument("file", nargs="?", help="a Grace project (.json) or KiCad project/schematic/netlist")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="print the link instead of opening it")
@@ -86,14 +86,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: cannot open {ns.file}: {exc}", file=sys.stderr)
             return 1
     if not server_running(base) and not start_server(ns.host, ns.port, base):
-        print(f"error: the PowerTree server did not start on {base} (is the port taken?)", file=sys.stderr)
+        print(f"error: the Grace server did not start on {base} (is the port taken?)", file=sys.stderr)
         return 1
     if b"<html" not in (_get(url, 5) or b"").lower():
         print(f"warning: {base} serves no web UI - build it first:  cd web && vp build", file=sys.stderr)
     if ns.file:
         url += "?open=" + hand_off(base, project, name, note)
         print(note)
-    print(f"PowerTree: {url}")
+    print(f"Grace: {url}")
     if not ns.no_browser:
         webbrowser.open(url)
     return 0

@@ -461,7 +461,7 @@ export function PartLookupDialog({
   );
 }
 
-const REPO = "https://github.com/satishgaurav/powertree";
+const REPO = "https://github.com/satishgaurav/grace";
 
 function PackageTable({
   title,
@@ -524,12 +524,12 @@ export function AboutDialog({
   const server = useQuery({ queryKey: ["about"], queryFn: api.about, staleTime: Infinity });
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="About PowerTree" wide>
+    <Modal open={open} onOpenChange={onOpenChange} title="About Grace" wide>
       <div className="mb-3 flex items-start gap-3">
         <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-10 w-10" />
         <div>
           <p className="text-sm font-semibold">
-            PowerTree {__APP_VERSION__}
+            Grace {__APP_VERSION__}
             <span className="ml-2 font-normal text-slate-600">
               ·{" "}
               <a
@@ -562,8 +562,7 @@ export function AboutDialog({
         </div>
       </div>
       <p className="mb-3 text-slate-600">
-        PowerTree is built on these open-source projects - thank you to their authors and
-        maintainers.
+        Grace is built on these open-source projects - thank you to their authors and maintainers.
       </p>
       <PackageTable
         title="Web app"

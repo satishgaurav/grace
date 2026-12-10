@@ -7,7 +7,7 @@ as JSON matching PART_SCHEMA, with a source URL and quote per value. Nothing is 
 ``template_from_lookup`` turns a result into a library part, which the UI shows for review first.
 
 Credentials come from the Anthropic SDK's usual sources: ANTHROPIC_API_KEY, or an ``ant auth login``
-profile. Command line:  python -m powertree.part_agent LT3045 TPS7H4003 --json parts.json
+profile. Command line:  python -m grace.part_agent LT3045 TPS7H4003 --json parts.json
 """
 from __future__ import annotations
 

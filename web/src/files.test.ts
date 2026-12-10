@@ -162,7 +162,7 @@ describe("the project shown on start-up", () => {
   });
 });
 
-describe("opening a project handed over by `powertree <file>`", () => {
+describe("opening a project handed over by `grace <file>`", () => {
   it("loads the ?open= project once and removes the token from the address", async () => {
     history.replaceState(null, "", "/?open=tok123");
     const project = { ...newProject(), system_states: ["FROM_KICAD"] };

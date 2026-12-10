@@ -1,7 +1,7 @@
-# PowerTree web UI
+# Grace web UI
 
-React 19 + TypeScript front end for PowerTree, built with [Vite+](https://viteplus.dev) (`vp`).
-The engine runs in the Python server (`uv run powertree-web`, see the repository README); this app
+React 19 + TypeScript front end for Grace, built with [Vite+](https://viteplus.dev) (`vp`).
+The engine runs in the Python server (`uv run grace-web`, see the repository README); this app
 edits the project JSON and renders the server's analysis, reliability and FMECA results.
 
 ```

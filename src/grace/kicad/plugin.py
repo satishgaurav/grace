@@ -1,12 +1,12 @@
-"""Install the "Open in PowerTree" button into KiCad's PCB editor (action plugin, KiCad 6-10).
+"""Install the "Open in Grace" button into KiCad's PCB editor (action plugin, KiCad 6-10).
 
-    powertree-kicad install            # every KiCad version folder found, e.g. ~/Documents/KiCad/9.0
-    powertree-kicad install --dir D    # a specific scripting/plugins folder
-    powertree-kicad uninstall
-    powertree-kicad bom                # how to add the schematic editor's Generate BOM entry
+    grace-kicad install            # every KiCad version folder found, e.g. ~/Documents/KiCad/9.0
+    grace-kicad install --dir D    # a specific scripting/plugins folder
+    grace-kicad uninstall
+    grace-kicad bom                # how to add the schematic editor's Generate BOM entry
 
-The button opens the board's project in PowerTree, which imports its schematic. KiCad's schematic editor has
-no plugin buttons before KiCad 11; there, kicad_plugin/powertree_bom.py hooks into Tools > Generate BOM.
+The button opens the board's project in Grace, which imports its schematic. KiCad's schematic editor has
+no plugin buttons before KiCad 11; there, kicad_plugin/grace_bom.py hooks into Tools > Generate BOM.
 """
 from __future__ import annotations
 
@@ -16,24 +16,25 @@ import os
 import shutil
 import sys
 
-PLUGIN_DIR_NAME = "powertree_launcher"
+PLUGIN_DIR_NAME = "grace_launcher"
+OLD_DIR_NAMES = ("powertree_launcher",)  # the button from before the rename (it runs the old powertree module)
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-ICON = os.path.join(REPO, "kicad_plugin", "powertree.png")
-BOM_SCRIPT = os.path.join(REPO, "kicad_plugin", "powertree_bom.py")
+ICON = os.path.join(REPO, "kicad_plugin", "grace.png")
+BOM_SCRIPT = os.path.join(REPO, "kicad_plugin", "grace_bom.py")
 
-PLUGIN_TEMPLATE = '''"""PowerTree launcher for KiCad's PCB editor - written by `powertree-kicad install`."""
+PLUGIN_TEMPLATE = '''"""Grace launcher for KiCad's PCB editor - written by `grace-kicad install`."""
 import os
 import subprocess
 
 import pcbnew
 
-POWERTREE_CMD = {cmd!r}
+GRACE_CMD = {cmd!r}
 
 
 def _env():
     env = dict(os.environ)
     for key in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__", "VIRTUAL_ENV"):
-        env.pop(key, None)  # KiCad's Python settings must not leak into PowerTree's interpreter
+        env.pop(key, None)  # KiCad's Python settings must not leak into Grace's interpreter
     return env
 
 
@@ -45,40 +46,40 @@ def project_for(board_file):
     return None
 
 
-class OpenInPowerTree(pcbnew.ActionPlugin):
+class OpenInGrace(pcbnew.ActionPlugin):
     def defaults(self):
-        self.name = "Open in PowerTree"
+        self.name = "Open in Grace"
         self.category = "Power and reliability"
-        self.description = "Build this design's power tree, heat and reliability model (FMECA) in PowerTree"
+        self.description = "Build this design's power tree, heat and reliability model (FMECA) in Grace"
         self.show_toolbar_button = True
-        self.icon_file_name = os.path.join(os.path.dirname(os.path.abspath(__file__)), "powertree.png")
+        self.icon_file_name = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grace.png")
 
     def Run(self):
         target = project_for(pcbnew.GetBoard().GetFileName())
         if target is None:
             import wx
-            wx.MessageBox("Save the board (and its schematic) first.", "PowerTree")
+            wx.MessageBox("Save the board (and its schematic) first.", "Grace")
             return
         kw = {{"env": _env(), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}}
         if os.name == "nt":
             kw["creationflags"] = 0x00000008 | 0x00000200
         else:
             kw["start_new_session"] = True
-        subprocess.Popen(POWERTREE_CMD + [target], **kw)
+        subprocess.Popen(GRACE_CMD + [target], **kw)
 
 
-OpenInPowerTree().register()
+OpenInGrace().register()
 '''
 
 
-def powertree_command() -> list[str]:
-    """How KiCad should start PowerTree: this interpreter (the project's .venv) running the launcher, which
+def grace_command() -> list[str]:
+    """How KiCad should start Grace: this interpreter (the project's .venv) running the launcher, which
     imports the schematic and opens it in the web app (starting the server if needed)."""
-    return [os.path.abspath(sys.executable), "-m", "powertree"]
+    return [os.path.abspath(sys.executable), "-m", "grace"]
 
 
 def plugin_source(cmd: list[str] | None = None) -> str:
-    return PLUGIN_TEMPLATE.format(cmd=cmd or powertree_command())
+    return PLUGIN_TEMPLATE.format(cmd=cmd or grace_command())
 
 
 def kicad_plugin_dirs() -> list[str]:
@@ -103,19 +104,31 @@ def kicad_plugin_dirs() -> list[str]:
 def install(dirs: list[str]) -> list[str]:
     done = []
     for d in dirs:
+        _remove_old(d)
         target = os.path.join(d, PLUGIN_DIR_NAME)
         os.makedirs(target, exist_ok=True)
         with open(os.path.join(target, "__init__.py"), "w", encoding="utf-8") as fh:
             fh.write(plugin_source())
         if os.path.exists(ICON):
-            shutil.copyfile(ICON, os.path.join(target, "powertree.png"))
+            shutil.copyfile(ICON, os.path.join(target, "grace.png"))
         done.append(target)
     return done
+
+
+def _remove_old(d: str) -> list[str]:
+    gone = []
+    for name in OLD_DIR_NAMES:
+        old = os.path.join(d, name)
+        if os.path.isdir(old):
+            shutil.rmtree(old)
+            gone.append(old)
+    return gone
 
 
 def uninstall(dirs: list[str]) -> list[str]:
     done = []
     for d in dirs:
+        done += _remove_old(d)
         target = os.path.join(d, PLUGIN_DIR_NAME)
         if os.path.isdir(target):
             shutil.rmtree(target)
@@ -126,11 +139,11 @@ def uninstall(dirs: list[str]) -> list[str]:
 def bom_instructions() -> str:
     return (f"Schematic editor > Tools > Generate BOM (KiCad 8-10: Generate Legacy BOM...) > '+' > pick\n"
             f"    {BOM_SCRIPT}\n"
-            f"and name it PowerTree. Running it opens the schematic in PowerTree.")
+            f"and name it Grace. Running it opens the schematic in Grace.")
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="KiCad integration for PowerTree.")
+    ap = argparse.ArgumentParser(description="KiCad integration for Grace.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("install", "uninstall"):
         sp = sub.add_parser(name)
@@ -147,7 +160,7 @@ def main(argv=None) -> int:
     for path in (install if ns.cmd == "install" else uninstall)(dirs):
         print(f"{ns.cmd}ed: {path}")
     if ns.cmd == "install":
-        print("Restart KiCad's PCB editor (or Tools > External Plugins > Refresh Plugins): the PowerTree button "
+        print("Restart KiCad's PCB editor (or Tools > External Plugins > Refresh Plugins): the Grace button "
               "appears in the top toolbar.\n" + bom_instructions())
     return 0
 

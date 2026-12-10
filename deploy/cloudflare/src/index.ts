@@ -1,16 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 
 interface Env {
-  POWERTREE: DurableObjectNamespace<PowerTree>;
+  GRACE: DurableObjectNamespace<Grace>;
 }
 
-const PREFIX = "/tool/powertree";
+const PREFIX = "/grace";
 const PORT = 8080;
 // stop the container after an idle hour; the next visit starts it again (a few seconds)
 const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 
-/** The PowerTree container (the repo's Dockerfile): FastAPI serving the API and the built UI on :8080. */
-export class PowerTree extends DurableObject<Env> {
+/** The Grace container (the repo's Dockerfile): FastAPI serving the API and the built UI on :8080. */
+export class Grace extends DurableObject<Env> {
   private starting: Promise<void> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -40,7 +40,7 @@ export class PowerTree extends DurableObject<Env> {
     const container = this.ctx.container!;
     if (!container.running) {
       // the paid online part lookup stays off on the public site
-      container.start({ env: { POWERTREE_LOOKUP: "0" }, enableInternet: false });
+      container.start({ env: { GRACE_LOOKUP: "0" }, enableInternet: false });
     }
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
 
@@ -57,16 +57,14 @@ export class PowerTree extends DurableObject<Env> {
         await scheduler.wait(200);
       }
     }
-    throw new Error(`PowerTree did not come up on port ${PORT}`, { cause: lastError });
+    throw new Error(`Grace did not come up on port ${PORT}`, { cause: lastError });
   }
 }
 
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    // the site's home page is PowerTree for now: a temporary redirect, so a real home page can replace it later
-    if (url.pathname === "/") return Response.redirect(`${url.origin}${PREFIX}/${url.search}`, 302);
-    // the UI loads its assets and API relative to /tool/powertree/, so the bare path needs the slash
+    // the UI loads its assets and API relative to /grace/, so the bare path needs the slash
     if (url.pathname === PREFIX) {
       url.pathname = PREFIX + "/";
       return Response.redirect(url.toString(), 301);
@@ -75,10 +73,10 @@ export default {
 
     url.pathname = url.pathname.slice(PREFIX.length);
     try {
-      return await env.POWERTREE.getByName("main").fetch(new Request(url, request));
+      return await env.GRACE.getByName("main").fetch(new Request(url, request));
     } catch (error) {
       console.error("container request failed", error);
-      return new Response("PowerTree is starting up - please reload in a few seconds.", {
+      return new Response("Grace is starting up - please reload in a few seconds.", {
         status: 503,
         headers: { "Retry-After": "5" },
       });

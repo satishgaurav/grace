@@ -1,4 +1,4 @@
-"""Headless analysis:  python -m powertree.cli project.json [--scenario max] [--ambient 60]"""
+"""Headless analysis:  python -m grace.cli project.json [--scenario max] [--ambient 60]"""
 from __future__ import annotations
 
 import argparse

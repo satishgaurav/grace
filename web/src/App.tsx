@@ -122,8 +122,8 @@ export default function App() {
         />
         {schema.isError && (
           <div className="bg-red-50 px-3 py-1 text-xs text-red-700">
-            Cannot reach the PowerTree server ({schema.error.message}). Start it with{" "}
-            <code>uv run powertree-web</code>.
+            Cannot reach the Grace server ({schema.error.message}). Start it with{" "}
+            <code>uv run grace-web</code>.
           </div>
         )}
         <div className="relative flex min-h-0 flex-1">

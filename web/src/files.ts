@@ -30,7 +30,7 @@ type PickerWindow = Window & {
 };
 
 const picker = () => window as PickerWindow;
-const TYPES = [{ description: "PowerTree project", accept: { "application/json": [".json"] } }];
+const TYPES = [{ description: "Grace project", accept: { "application/json": [".json"] } }];
 
 /** True where Save can write back to the open file instead of downloading a copy. */
 export const canWriteFiles = () => typeof picker().showSaveFilePicker === "function";
@@ -39,7 +39,7 @@ const cancelled = (e: unknown) => e instanceof DOMException && e.name === "Abort
 
 export function parseProject(text: string): Project {
   const p = JSON.parse(text) as Project;
-  if (!Array.isArray(p.blocks)) throw new Error("not a PowerTree project");
+  if (!Array.isArray(p.blocks)) throw new Error("not a Grace project");
   if (!/^[0-9a-f]{32}$/.test(p.id ?? "")) p.id = newProject().id;
   return p;
 }
@@ -70,7 +70,7 @@ const withJson = (name: string) => (/\.json$/i.test(name) ? name : `${name}.json
 
 // -- remembering the open file across reloads ----------------------------------------------------------
 // The project itself is kept in localStorage (store.ts); its file handle can't be, but IndexedDB can hold it.
-const DB = "powertree";
+const DB = "grace";
 const STORE = "files";
 
 function withStore<T>(
@@ -167,8 +167,8 @@ export async function exportResults(format: "csv" | "xlsx"): Promise<void> {
   }
 }
 
-/** On start-up: open the project `powertree <file>` (or a KiCad launcher) handed over in the ?open= link. */
-/** On start-up: a project handed over by `powertree <file>`, else the one open last time; with neither (a
+/** On start-up: open the project `grace <file>` (or a KiCad launcher) handed over in the ?open= link. */
+/** On start-up: a project handed over by `grace <file>`, else the one open last time; with neither (a
  * first visit, or an empty canvas) the example, so there is something to look at. */
 export async function openStartupProject(): Promise<void> {
   if (new URL(window.location.href).searchParams.has("open")) return openHandoff();
@@ -190,7 +190,7 @@ export async function openHandoff(): Promise<void> {
     const { project, name, note } = await api.takeHandoff(token);
     if (useStore.getState().dirty && !confirm(`Discard unsaved changes and open ${name}?`)) return;
     const p = parseProject(JSON.stringify(project));
-    // a KiCad design imported by `powertree board.kicad_pro` (or a KiCad launcher): untangle its wiring
+    // a KiCad design imported by `grace board.kicad_pro` (or a KiCad launcher): untangle its wiring
     useStore.getState().load(note.startsWith("Imported ") ? untangleImport(p) : p, name);
     useNotice.getState().show(note);
   } catch (e) {

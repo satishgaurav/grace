@@ -68,7 +68,7 @@ import { FN_H, FN_W, layoutDataView, layoutFunctions, type FnLayout } from "../f
 import { setDataPlaces } from "../dataPlaces";
 import { freeSpot, setDrawn, type Box as Rect2 } from "../placement";
 
-export const PALETTE_MIME = "application/x-powertree-part";
+export const PALETTE_MIME = "application/x-grace-part";
 const nodeTypes = { block: BlockNode, junction: JunctionNode, func: FuncNode };
 
 /** A new data link's interface until the user picks one (as datarate.link_defaults("SpaceWire")). */

@@ -32,7 +32,7 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
   const selected = useStore((s) => s.selected);
   const selectedEdge = useStore((s) => s.selectedEdge);
   if (!schema)
-    return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
+    return <div className="p-3 text-xs text-slate-400">Connecting to the Grace server…</div>;
   if (selectedEdge?.startsWith("link:")) return <LinkProps schema={schema} />;
   // a function inside a processor (Data view)
   const fn = selected.length === 1 ? parseFnNode(selected[0]) : null;

@@ -1,14 +1,14 @@
-"""PowerTree web API: the engine over HTTP, for the web UI in web/.
+"""Grace web API: the engine over HTTP, for the web UI in web/.
 
 The UI keeps the project (the JSON of model.Project) and sends it here to analyse; the server holds no
-project state (apart from one-time hand-offs from `powertree <file>`). Part libraries are files on the server
+project state (apart from one-time hand-offs from `grace <file>`). Part libraries are files on the server
 (see library.py), and the Anthropic credentials for part lookup stay on the server.
 
-    powertree-web                 # http://127.0.0.1:8765 - also serves the built UI (web/dist) if present
-    powertree-web --host 0.0.0.0 --port 8080
+    grace-web                 # http://127.0.0.1:8765 - also serves the built UI (web/dist) if present
+    grace-web --host 0.0.0.0 --port 8080
 
-Environment: POWERTREE_LIBRARY_DIR (part library folder), POWERTREE_WEB_DIST (built UI folder),
-POWERTREE_LOOKUP=0 (turn the paid online part lookup off), ANTHROPIC_API_KEY (for part lookup).
+Environment: GRACE_LIBRARY_DIR (part library folder), GRACE_WEB_DIST (built UI folder),
+GRACE_LOOKUP=0 (turn the paid online part lookup off), ANTHROPIC_API_KEY (for part lookup).
 The API has no authentication of its own: put a hosted instance behind your platform's login or an
 authenticating proxy.
 """
@@ -34,10 +34,10 @@ from ..model import Project
 from ..reliability import compute
 from . import serialize
 
-WEB_DIST = os.environ.get("POWERTREE_WEB_DIST") or str(TOOL_DIR / "web" / "dist")
+WEB_DIST = os.environ.get("GRACE_WEB_DIST") or str(TOOL_DIR / "web" / "dist")
 KICAD_SUFFIXES = (".kicad_pro", ".kicad_sch", ".net", ".xml")
-# a public deployment can turn the (paid) online part lookup off: POWERTREE_LOOKUP=0
-LOOKUP_ENABLED = os.environ.get("POWERTREE_LOOKUP", "1").strip().lower() not in ("0", "false", "no", "off")
+# a public deployment can turn the (paid) online part lookup off: GRACE_LOOKUP=0
+LOOKUP_ENABLED = os.environ.get("GRACE_LOOKUP", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 class PartIn(BaseModel):
@@ -76,7 +76,7 @@ def _project(data: dict) -> Project:
 
 
 def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_ENABLED) -> FastAPI:
-    app = FastAPI(title="PowerTree", version=__version__)
+    app = FastAPI(title="Grace", version=__version__)
 
     @app.get("/api/health")
     def health() -> dict:
@@ -125,7 +125,7 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         return Response(export.to_csv(project), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="results.csv"'})
 
-    # -- hand-off: `powertree <file>` (and the KiCad launchers) give the browser a project to open ----
+    # -- hand-off: `grace <file>` (and the KiCad launchers) give the browser a project to open ----
     handoffs: dict[str, dict] = {}
 
     @app.post("/api/handoff")
@@ -191,7 +191,7 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         """Upload a KiCad project's files (.kicad_pro + every .kicad_sch, or a .zip of the folder) or a
         netlist (.net / .xml): returns the imported project and the import report."""
         from ..kicad.importer import import_schematic
-        with tempfile.TemporaryDirectory(prefix="powertree-kicad-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="grace-kicad-") as tmp:
             for f in files:
                 data = await f.read()
                 name = os.path.basename(f.filename or "upload")
@@ -222,7 +222,7 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
     @app.post("/api/parts/lookup")
     def lookup(body: LookupIn) -> dict:
         if not lookup_enabled:
-            raise HTTPException(403, "online part lookup is turned off on this server (POWERTREE_LOOKUP=0)")
+            raise HTTPException(403, "online part lookup is turned off on this server (GRACE_LOOKUP=0)")
         from ..part_agent import lookup_part, template_from_lookup
         res = lookup_part(body.query)
         out = {"query": res.query, "ok": res.ok, "error": res.error, "data": res.data, "warnings": res.warnings,
@@ -235,7 +235,7 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
     def unknown_api(path: str):
         # without this an unknown POST falls through to the UI's GET route below: a puzzling 405
         raise HTTPException(404, f"this server has no /api/{path} - it may be older than the web app; "
-                                 "restart it (powertree-web) to pick up the new code")
+                                 "restart it (grace-web) to pick up the new code")
 
     # -- the built UI -----------------------------------------------------------------------------------
     if web_dist and os.path.isfile(os.path.join(web_dist, "index.html")):
@@ -274,12 +274,12 @@ app = create_app()
 
 def main(argv=None) -> int:
     import uvicorn
-    ap = argparse.ArgumentParser(description="PowerTree web server (API + built UI).")
+    ap = argparse.ArgumentParser(description="Grace web server (API + built UI).")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--reload", action="store_true", help="restart on code changes (development)")
     ns = ap.parse_args(argv)
-    uvicorn.run("powertree.server.app:app", host=ns.host, port=ns.port, reload=ns.reload)
+    uvicorn.run("grace.server.app:app", host=ns.host, port=ns.port, reload=ns.reload)
     return 0
 
 

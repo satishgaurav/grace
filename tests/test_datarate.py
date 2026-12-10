@@ -4,10 +4,10 @@ import math
 
 import pytest
 
-from powertree import datacalc, datarate, export
-from powertree.datarate import GBYTE, KBIT, MBIT, compute, ground_speed, link_defaults, nand_write_speed
-from powertree.example import build_data_example
-from powertree.model import Project
+from grace import datacalc, datarate, export
+from grace.datarate import GBYTE, KBIT, MBIT, compute, ground_speed, link_defaults, nand_write_speed
+from grace.example import build_data_example
+from grace.model import Project
 
 
 def rows(d):
@@ -148,7 +148,7 @@ def test_export_has_data_tables():
 def test_api_serves_the_data_example_schema_and_budget():
     from fastapi.testclient import TestClient
 
-    from powertree.server.app import create_app
+    from grace.server.app import create_app
     c = TestClient(create_app(web_dist=None))
     proj = c.get("/api/example", params={"name": "data"}).json()
     assert c.get("/api/example", params={"name": "nope"}).status_code == 404
@@ -161,7 +161,7 @@ def test_api_serves_the_data_example_schema_and_budget():
 
 
 def _sections():
-    from powertree import datacalc
+    from grace import datacalc
     p = build_data_example()
     return {s["id"].split("-")[0] + ":" + s["title"].split(" - ")[-1]: s for s in datacalc.sheet(p, compute(p))}
 
@@ -214,7 +214,7 @@ def test_fpga_catalogue_fills_the_processor():
 def test_sheet_endpoint():
     from fastapi.testclient import TestClient
 
-    from powertree.server.app import create_app
+    from grace.server.app import create_app
     c = TestClient(create_app(web_dist=None))
     sh = c.post("/api/data/sheet", json=build_data_example().to_dict()).json()
     assert sh[0]["id"] == "summary" and any(s["kind"] == "storage" for s in sh)
@@ -223,7 +223,7 @@ def test_sheet_endpoint():
 def test_unknown_api_call_says_so():
     from fastapi.testclient import TestClient
 
-    from powertree.server.app import create_app
+    from grace.server.app import create_app
     r = TestClient(create_app(web_dist=None)).post("/api/no/such/thing", json={})
     assert r.status_code == 404 and "restart" in r.json()["detail"]
 
@@ -240,7 +240,7 @@ def _project(*blocks, links=()):
 
 
 def test_frame_camera_and_adc_channels_with_overhead():
-    from powertree.datarate import channel
+    from grace.datarate import channel
     cam = channel({"type": "frame", "pixels": 2048, "rows": 1536, "bits": 10, "fps": 5, "overhead": 0.1}, 0)
     assert cam["raw"] == 2048 * 1536 * 10 * 5 and cam["rate"] == pytest.approx(cam["raw"] * 1.1)
     assert cam["stream"].frame_lines == 1536 and cam["line_rate"] == 1536 * 5
@@ -319,7 +319,7 @@ def test_live_data_goes_first_and_storage_takes_the_rest():
 
 
 def test_smallsat_example_is_a_clean_design():
-    from powertree.example import build_smallsat_data_example
+    from grace.example import build_smallsat_data_example
     d = compute(build_smallsat_data_example())
     assert not [i for i in d.issues if i.severity in ("warn", "error")]
     r = rows(d)
@@ -329,7 +329,7 @@ def test_smallsat_example_is_a_clean_design():
 
 
 def test_ethernet_efficiency_from_protocol_and_mtu():
-    from powertree.datarate import ethernet_efficiency
+    from grace.datarate import ethernet_efficiency
     assert ethernet_efficiency({"eth_proto": "UDP/IPv4", "eth_mtu": 1500}) == pytest.approx(1472 / 1538)
     assert ethernet_efficiency({"eth_proto": "TCP/IPv4", "eth_mtu": 1500}) == pytest.approx(1460 / 1538)
     assert ethernet_efficiency({"eth_proto": "UDP/IPv4", "eth_mtu": 9000}) == pytest.approx(8972 / 9038)
@@ -340,7 +340,7 @@ def test_ethernet_efficiency_from_protocol_and_mtu():
 
 
 def test_rate_fields_offer_other_units():
-    from powertree.datarate import BIT_RATE_UNITS, BYTE_RATE_UNITS, LINK_FIELDS, STORAGE_FIELDS
+    from grace.datarate import BIT_RATE_UNITS, BYTE_RATE_UNITS, LINK_FIELDS, STORAGE_FIELDS
     lane = next(f for f in LINK_FIELDS if f.key == "lane_rate")
     assert dict(lane.units)["Gbit/s"] == 1e9 and dict(lane.units)["MB/s"] == 8e6 and lane.units == BIT_RATE_UNITS
     write = next(f for f in STORAGE_FIELDS if f.key == "sto_write")
@@ -366,7 +366,7 @@ def test_pipeline_stages_and_taps():
 
 
 def test_old_files_with_compression_fields_still_work():
-    from powertree.datarate import stages
+    from grace.datarate import stages
     st = stages({"compression": 2.0, "proc_overhead": 0.05, "comp_rate": 100e6})
     assert [x["kind"] for x in st] == ["reduce", "add"] and st[0]["ratio"] == 2.0
 
@@ -383,7 +383,7 @@ def test_blocks_outside_the_budget_are_left_out_but_their_pins_count():
 
 
 def test_downlink_from_modulation_and_passes():
-    from powertree.datarate import downlink_info_rate
+    from grace.datarate import downlink_info_rate
     assert downlink_info_rate({"dl_mode": "modcod", "dl_symrate": 100e6, "dl_mod": "8PSK", "dl_code": 0.5}) == 150e6
     p = _downlink_project(dl_rate=100e6)
     tx = next(b for b in p.blocks.values() if b.name == "TX")

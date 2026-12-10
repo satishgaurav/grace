@@ -1,4 +1,4 @@
-# PowerTree
+# Grace
 
 *Mother Tree for System Architecture*
 
@@ -9,24 +9,28 @@ The app runs in the browser (React + React Flow, built with Vite+) on a local or
 runs the Python engine; there is also a CLI. (The Qt desktop app was retired in 0.2.0 - see
 [Changes in 0.2.0](#changes-in-020).)
 
+Live at https://satishgaurav.com/grace. Grace was called PowerTree until December 2026; the last PowerTree
+release (tag `powertree-final`) stays at https://satishgaurav.com/tool/powertree. A project saved in the
+browser by PowerTree opens in Grace on the same site, and `grace-kicad install` replaces the old KiCad button.
+
 ```
 uv sync                                    # install deps into .venv
 cd web && vp install && vp build && cd ..  # build the UI once (and after UI changes)
-uv run powertree                           # start the server if needed and open the app in the browser
-uv run powertree board.json                # ... with a project, or a KiCad .kicad_pro/.kicad_sch/.net/.xml
-uv run powertree-cli examples/example_project.json --scenario max --ambient 70   # headless
-uv run powertree-cli board.json --export results.xlsx                           # results as Excel/CSV
+uv run grace                           # start the server if needed and open the app in the browser
+uv run grace board.json                # ... with a project, or a KiCad .kicad_pro/.kicad_sch/.net/.xml
+uv run grace-cli examples/example_project.json --scenario max --ambient 70   # headless
+uv run grace-cli board.json --export results.xlsx                           # results as Excel/CSV
 uv run pytest tests                        # engine tests
 ```
 
 ## Web app
 
 The browser UI in `web/` (React 19, TypeScript, React Flow, TanStack Query/Table, Radix UI, Tailwind,
-ECharts; toolchain: Vite+) talks to `powertree.server` (FastAPI), which runs the engine. The project lives in
+ECharts; toolchain: Vite+) talks to `grace.server` (FastAPI), which runs the engine. The project lives in
 the browser (autosaved locally; Open/Save use the project `.json`) and is sent to the server for every
 analysis; part libraries and the Anthropic key for part lookup stay on the server.
 
-`uv run powertree [file]` uses the server already running on port 8765 or starts one in the background
+`uv run grace [file]` uses the server already running on port 8765 or starts one in the background
 (`--port` for another), then opens the app. A file given to it - a project, or a KiCad project, schematic or
 netlist, imported first - opens straight away: it is handed to the server once and the browser picks it up from
 the `?open=` link. This is also how the KiCad launchers open a design (see below).
@@ -35,11 +39,11 @@ Development (two terminals):
 
 ```
 uv sync
-uv run powertree-web --reload          # API on http://127.0.0.1:8765
+uv run grace-web --reload          # API on http://127.0.0.1:8765
 cd web && vp install && vp dev         # UI with hot reload; /api is proxied to the server
 ```
 
-**About** (toolbar, web app): PowerTree's version, the server's version and Python, a link to the source, and
+**About** (toolbar, web app): Grace's version, the server's version and Python, a link to the source, and
 every open-source package used - web app, build/test tools (incl. what Vite+ bundles) and the Python server and
 engine - with its version, licence and project link. The lists are read from the installed packages (npm ones
 when the UI is built, Python ones by `/api/about`), so they stay current.
@@ -63,17 +67,17 @@ that set State / severity for all selected blocks.
 
 Checks: `cd web && vp check && vp test` (format, lint, type-check, unit tests) and `uv run pytest`.
 
-Production: `cd web && vp build`, then `uv run powertree-web --host 0.0.0.0 --port 8080` serves the API
+Production: `cd web && vp build`, then `uv run grace-web --host 0.0.0.0 --port 8080` serves the API
 and the built UI from one process. Or as a container (two-stage `Dockerfile`: Node builds the UI, a slim
 Python image runs the server):
 
 ```
-docker build -t powertree .
-docker run -p 8080:8080 -v powertree-data:/data -e ANTHROPIC_API_KEY=... powertree
+docker build -t grace .
+docker run -p 8080:8080 -v grace-data:/data -e ANTHROPIC_API_KEY=... grace
 ```
 
-Environment: `POWERTREE_LIBRARY_DIR` (part library folder; `/data/library` in the container),
-`POWERTREE_WEB_DIST` (built UI), `POWERTREE_LOOKUP=0` (turn the paid online part lookup off),
+Environment: `GRACE_LIBRARY_DIR` (part library folder; `/data/library` in the container),
+`GRACE_WEB_DIST` (built UI), `GRACE_LOOKUP=0` (turn the paid online part lookup off),
 `ANTHROPIC_API_KEY`. The server has no login of its own - put a hosted instance behind your platform's
 authentication or an authenticating proxy, or anyone who can reach it can use (and pay for) part lookup
 and edit the shared global part library.
@@ -101,7 +105,7 @@ and edit the shared global part library.
   sources), ambient temperature, mission time (hours or years, 1 y = 8760 h), Arrhenius derating on/off.
   The power and loss-of-mission reliability summary stays visible at the right.
 * **Export** (toolbar *CSV* / *Excel*): every results table - Power, Connections, Reliability, FMECA, Data links/blocks, Issues - as
-  one CSV file or an Excel workbook with a sheet per table. CLI: `powertree-cli board.json --export FILE`.
+  one CSV file or an Excel workbook with a sheet per table. CLI: `grace-cli board.json --export FILE`.
 * **Shared reliability data per part number**: blocks with the same Part number share their MTBF/FIT value,
   unit, data source, reference temperature, Ea and failure modes - edit them on one block and the others
   follow. Tick *Override shared part data* on a block to give it its own values.
@@ -116,14 +120,14 @@ and edit the shared global part library.
   the report. Part numbers come from the MPN field (or Value); a saved library part with the same number fills
   in its data. A report lists what to check (unknown voltages, undriven rails - with likely label mismatches -
   multiple drivers, loads without currents) and can send the part numbers without data to the online lookup.
-  CLI: `uv run powertree-import board.kicad_pro -o board.json`; or `uv run powertree board.kicad_pro` to open it.
-* **From inside KiCad** (KiCad 8-10) - both run `python -m powertree` from this folder's `.venv`, which imports
+  CLI: `uv run grace-import board.kicad_pro -o board.json`; or `uv run grace board.kicad_pro` to open it.
+* **From inside KiCad** (KiCad 8-10) - both run `python -m grace` from this folder's `.venv`, which imports
   the design and opens it in the browser (starting the server if needed):
-  * PCB editor: `uv run powertree-kicad install` adds an *Open in PowerTree* toolbar button (action plugin
-    in `~/Documents/KiCad/<version>/scripting/plugins`); it opens the board's project in PowerTree.
-    `uv run powertree-kicad uninstall` removes it. Re-run `install` after moving this folder.
+  * PCB editor: `uv run grace-kicad install` adds an *Open in Grace* toolbar button (action plugin
+    in `~/Documents/KiCad/<version>/scripting/plugins`); it opens the board's project in Grace.
+    `uv run grace-kicad uninstall` removes it. Re-run `install` after moving this folder.
   * Schematic editor (no plugin buttons before KiCad 11): Tools > Generate BOM (*Generate Legacy BOM…*) >
-    "+" > `kicad_plugin/powertree_bom.py`. Running it hands KiCad's own netlist to PowerTree.
+    "+" > `kicad_plugin/grace_bom.py`. Running it hands KiCad's own netlist to Grace.
 * **Look up parts online** (toolbar *Look up parts*): paste part numbers or datasheet URLs, one per line
   (or "PART URL"). Claude (`claude-opus-5-5`, with Anthropic's server-side web search/fetch) reads the
   manufacturer's datasheet and reliability data and returns kind, rails and voltages, Iq, efficiency, dropout,
@@ -132,7 +136,7 @@ and edit the shared global part library.
   adjustable outputs, missing reference temperature, ...) and only the ones you tick are saved, to the global
   or project library. Missing values are left at the tool's defaults, never guessed. Each part takes ~1-3 min;
   the estimated cost is shown per part. Needs Anthropic API credentials on the server: `ANTHROPIC_API_KEY`, or
-  `ant auth login`. Batch from the command line: `uv run powertree-parts LT3045 TPS7H4003 --json parts.json`.
+  `ant auth login`. Batch from the command line: `uv run grace-parts LT3045 TPS7H4003 --json parts.json`.
 
 ## Model
 Block roles: **source** (outputs only) -> **regulator** (1 input, N outputs; each output switching, linear or push-pull) /
@@ -536,7 +540,7 @@ during ground contacts).
     colleague that file along with the project if they need its local parts.
 
   Both libraries live in this tool's own `library/` folder (next to `src/`) - parts are never written into
-  project files or your home folder. Set `POWERTREE_LIBRARY_DIR` to keep them somewhere else.
+  project files or your home folder. Set `GRACE_LIBRARY_DIR` to keep them somewhere else.
 
   Saved parts appear at the top of the palette under their library's heading, where they can also be
   deleted. Saving under a name that already exists in that library asks before
@@ -545,12 +549,12 @@ during ground contacts).
 
 ## Changes in 0.2.0
 
-* **The Qt desktop app is retired**; the web app replaces it. `uv run powertree` now opens the web app (starting
+* **The Qt desktop app is retired**; the web app replaces it. `uv run grace` now opens the web app (starting
   the server if needed), with a project or KiCad design if one is given, and the KiCad launchers open designs
   there. PySide6 and matplotlib are no longer installed; the server (FastAPI, uvicorn) is now part of the
   normal install, so `uv sync --extra web` is no longer needed (the `web` extra is kept, empty).
 * Its CSV/Excel results export moved into the engine: the web app's *CSV* / *Excel* buttons, `POST /api/export`
-  and `powertree-cli --export`.
+  and `grace-cli --export`.
 * Not carried over from the desktop app: copy/paste of properties between blocks, reordering and grouping rails
   in a block's ports table, dragging a wire's end to another port (delete and re-wire instead), zoom to
   selection, and exporting the canvas or the R(t) chart as PNG/SVG/PDF.
@@ -559,5 +563,5 @@ during ground contacts).
 ## Licence
 
 Apache License 2.0 - see [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including 0.2.0 were
-published under the MIT licence and stay available under it. The open-source packages PowerTree uses keep their own licences; the web
+published under the MIT licence and stay available under it. The open-source packages Grace uses keep their own licences; the web
 app's About dialog lists each one with its version, licence and project link.

@@ -8,7 +8,7 @@ the tool's own folder, ``<PowerReliabilityTool>/library/`` (a JSON list per file
 * global - ``library/library.json``, in the palette of every project;
 * project (local) - ``library/projects/<project id>.json``, only while that project is open. The
   project file stores just its ``id``, so renaming or moving the project keeps its parts.
-Set ``POWERTREE_LIBRARY_DIR`` to use a different folder.
+Set ``GRACE_LIBRARY_DIR`` to use a different folder.
 """
 from __future__ import annotations
 
@@ -153,13 +153,13 @@ BUILTIN: list[Template] = [
 ]
 
 
-# the tool's folder (src/powertree/library.py -> repo root); parts are kept there, not in the home folder
+# the tool's folder (src/grace/library.py -> repo root); parts are kept there, not in the home folder
 TOOL_DIR = Path(__file__).resolve().parents[2]
 
 
 def library_dir(base: str | None = None) -> str:
-    """Where every saved part lives: ``base`` (tests), else $POWERTREE_LIBRARY_DIR, else <tool folder>/library."""
-    return base or os.environ.get("POWERTREE_LIBRARY_DIR") or str(TOOL_DIR / "library")
+    """Where every saved part lives: ``base`` (tests), else $GRACE_LIBRARY_DIR, else <tool folder>/library."""
+    return base or os.environ.get("GRACE_LIBRARY_DIR") or str(TOOL_DIR / "library")
 
 
 def global_library_path(base: str | None = None) -> str:

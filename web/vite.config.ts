@@ -44,7 +44,7 @@ function openSourceList(): Plugin {
   const entry = (m: Meta | null, role: "app" | "build", as?: string) =>
     m && { name: as ?? m.name, version: m.version, license: m.license ?? "", url: link(m), role };
   return {
-    name: "powertree-open-source",
+    name: "grace-open-source",
     resolveId: (source) => (source === id ? "\0" + id : undefined),
     load(resolved) {
       if (resolved !== "\0" + id) return;
@@ -70,8 +70,8 @@ function openSourceList(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  // the path the app is served under; POWERTREE_BASE=/tool/powertree/ for satishgaurav.com/tool/powertree
-  base: process.env.POWERTREE_BASE || "/",
+  // the path the app is served under; GRACE_BASE=/grace/ for satishgaurav.com/grace
+  base: process.env.GRACE_BASE || "/",
   fmt: {},
   lint: {
     plugins: ["react", "typescript", "oxc"],
@@ -98,7 +98,7 @@ export default defineConfig({
   },
   plugins: lazyPlugins(() => [react(), tailwindcss(), openSourceList()]),
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  // the Python API (uv run powertree-web) answers /api while the dev server serves the UI
+  // the Python API (uv run grace-web) answers /api while the dev server serves the UI
   server: { proxy: { "/api": "http://127.0.0.1:8765" } },
   test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
 });

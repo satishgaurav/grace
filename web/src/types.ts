@@ -1,4 +1,4 @@
-// The project JSON (powertree/model.py: Project.to_dict), as saved to and opened from .json files.
+// The project JSON (grace/model.py: Project.to_dict), as saved to and opened from .json files.
 
 export type Kind = "source" | "regulator" | "switch" | "load";
 export type Params = Record<string, unknown>;

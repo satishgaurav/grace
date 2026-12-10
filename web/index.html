@@ -9,7 +9,9 @@
     <script>
       // set the theme before the first paint (App keeps it up to date): the saved choice, or the device's
       try {
-        const v = JSON.parse(localStorage.getItem("powertree-view") || "{}");
+        const v = JSON.parse(
+          localStorage.getItem("grace-view") || localStorage.getItem("powertree-view") || "{}",
+        );
         let t = (v.state && v.state.theme) || "system";
         if (!v.version && t === "light") t = "system"; // the old default, not a choice (see store.ts)
         if (t === "system")
@@ -17,10 +19,10 @@
         document.documentElement.classList.add(t); // "dark" / "light" (React Flow reads both)
       } catch {}
     </script>
-    <title>PowerTree - Mother Tree for System Architecture</title>
+    <title>Grace - Mother Tree for System Architecture</title>
     <meta
       name="description"
-      content="PowerTree - Mother Tree for System Architecture: power-tree, heat and reliability (FMECA) analysis for electronics"
+      content="Grace - Mother Tree for System Architecture: power-tree, heat and reliability (FMECA) analysis for electronics"
     />
   </head>
   <body>

@@ -202,14 +202,14 @@ def _homepage(meta) -> str:
 
 
 def about() -> dict:
-    """PowerTree's version and the open-source Python packages it uses directly (as installed here)."""
+    """Grace's version and the open-source Python packages it uses directly (as installed here)."""
     import importlib.metadata as md
     import platform
     import re as _re
     from .. import __version__
     packages = []
     try:
-        reqs = md.requires("powertree") or []
+        reqs = md.requires("grace") or []
     except md.PackageNotFoundError:
         reqs = []
     for req in reqs:
@@ -223,7 +223,7 @@ def about() -> dict:
                          "url": _homepage(meta), "summary": meta.get("Summary") or "",
                          "used_for": f"extra '{extra.group(1)}'" if extra else "engine / server"})
     try:
-        own_license = _license(md.metadata("powertree"))
+        own_license = _license(md.metadata("grace"))
     except md.PackageNotFoundError:
         own_license = ""
     return {"version": __version__, "license": own_license, "python": platform.python_version(),

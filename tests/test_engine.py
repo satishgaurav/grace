@@ -5,9 +5,9 @@ import os
 
 import pytest
 
-from powertree.analysis import analyze, status_label, subset_summary
-from powertree.model import Project
-from powertree.reliability import (arrhenius_af, base_rate, compute, fmt_fit, fmt_mission, hypoexp_survival,
+from grace.analysis import analyze, status_label, subset_summary
+from grace.model import Project
+from grace.reliability import (arrhenius_af, base_rate, compute, fmt_fit, fmt_mission, hypoexp_survival,
                                    k_of_n_reliability)
 
 
@@ -752,9 +752,9 @@ def test_set_state_on_many_blocks_at_once():
 
 def test_global_and_project_part_libraries(tmp_path):
     import json
-    from powertree.library import (BUILTIN, copy_to_scope, delete_part, instantiate, load_library, save_part,
+    from grace.library import (BUILTIN, copy_to_scope, delete_part, instantiate, load_library, save_part,
                                    template_from_block)
-    home = str(tmp_path / "powertree")  # stands in for the library/ folder
+    home = str(tmp_path / "grace")  # stands in for the library/ folder
     src = Project()
     b = src.add_block("regulator", "VDD_TX", {"mpn": "LT3033", "rel_unit": "FIT", "rel_value": 0.24,
                                               "t_ref": 55.0, "state": "off"})
@@ -778,7 +778,7 @@ def test_global_and_project_part_libraries(tmp_path):
     local = template_from_block(b, "LT3033 2.15V", "LDOs", scope="project")
     assert local.key == "proj_lt3033_2_15v"  # same name can exist in both libraries
     save_part(local, src, home)
-    assert (tmp_path / "powertree" / "projects" / f"{src.id}.json").is_file()
+    assert (tmp_path / "grace" / "projects" / f"{src.id}.json").is_file()
     f = tmp_path / "moved" / "renamed.json"
     f.parent.mkdir()
     src.save(str(f))
@@ -987,7 +987,7 @@ def test_degraded_mode_uses_its_own_severity():
 
 
 def test_fmeca_criticality_numbers_follow_ecss_q_st_30_02():
-    from powertree.reliability import probability_number
+    from grace.reliability import probability_number
     assert [probability_number(x)[0] for x in (0.5, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-7)] == [4, 3, 3, 2, 2, 1, 1]
     p, *_ = _sensor_tree()
     p.settings["mission_h"] = 1e6  # 100 FIT over 1e6 h -> P ~ 0.095: occasional
@@ -1070,7 +1070,7 @@ def _response(stop_reason, text=None, searches=1):
 
 def test_lookup_resumes_a_paused_turn_and_parses_the_result():
     import json as _json
-    from powertree.part_agent import MODEL, lookup_part
+    from grace.part_agent import MODEL, lookup_part
     client = _FakeClient(_response("pause_turn"), _response("end_turn", _json.dumps(LT3045_RESULT)))
     steps = []
     r = lookup_part("LT3045 https://www.analog.com/lt3045.pdf", client=client, on_progress=steps.append)
@@ -1089,7 +1089,7 @@ def test_lookup_resumes_a_paused_turn_and_parses_the_result():
 
 
 def test_lookup_reports_refusal_and_bad_json_instead_of_raising():
-    from powertree.part_agent import lookup_part
+    from grace.part_agent import lookup_part
     r = lookup_part("X1", client=_FakeClient(_response("refusal")))
     assert not r.ok and "declined" in r.error
     r = lookup_part("X1", client=_FakeClient(_response("end_turn", "not json")))
@@ -1097,8 +1097,8 @@ def test_lookup_reports_refusal_and_bad_json_instead_of_raising():
 
 
 def test_lookup_result_maps_to_a_library_part():
-    from powertree.library import instantiate
-    from powertree.part_agent import template_from_lookup
+    from grace.library import instantiate
+    from grace.part_agent import template_from_lookup
     t = template_from_lookup(LT3045_RESULT, "LDOs", "project")
     assert (t.kind, t.key, t.label, t.category, t.scope) == ("regulator", "proj_lt3045", "LT3045 (Analog Devices)",
                                                              "LDOs", "project")
@@ -1113,7 +1113,7 @@ def test_lookup_result_maps_to_a_library_part():
 
 
 def test_lookup_maps_switch_and_multi_rail_load():
-    from powertree.part_agent import template_from_lookup
+    from grace.part_agent import template_from_lookup
     sw = dict(LT3045_RESULT, kind="switch", part_number="TPS22918",
               switch={"ron_ohm": 0.052, "imax_a": 2.0, "vdrop_v": None, "iq_a": 8e-6, "current_limited": False})
     t = template_from_lookup(sw)
@@ -1133,7 +1133,7 @@ KICAD_MINI = os.path.join(os.path.dirname(__file__), "fixtures", "kicad_mini", "
 
 
 def test_kicad_netlist_follows_wires_labels_rotation_and_sheets():
-    from powertree.kicad.schematic import load
+    from grace.kicad.schematic import load
     nl = load(KICAD_MINI)
     assert set(nl.components) == {"U1", "R1", "U2"}  # references from the per-sheet instance paths
     pins = {(c.ref, p.name if p.name != "~" else p.number): p.net for c in nl.components.values() for p in c.pins}
@@ -1145,7 +1145,7 @@ def test_kicad_netlist_follows_wires_labels_rotation_and_sheets():
 
 
 def test_kicad_import_builds_the_power_tree():
-    from powertree.kicad.importer import import_schematic
+    from grace.kicad.importer import import_schematic
     p, rep = import_schematic(KICAD_MINI)
     by = {b.name: b for b in p.blocks.values()}
     assert set(by) == {"+12V", "VDD_TX", "U2 CIS125"}
@@ -1163,8 +1163,8 @@ def test_kicad_import_builds_the_power_tree():
 
 
 def test_kicad_import_takes_part_data_from_the_library():
-    from powertree.kicad.importer import import_schematic
-    from powertree.library import Template
+    from grace.kicad.importer import import_schematic
+    from grace.library import Template
     t = Template("user_lt3033", "LDOs", "LT3033", "regulator", "LT3033",
                  {"mpn": "lt3033eudc", "rel_unit": "FIT", "rel_value": 0.24, "t_ref": 55.0, "iq": 2e-3},
                  [{"name": "OUT", "vout": 1.0, "mode": "linear", "eta": 0.9, "dropout": 0.31}], "global")
@@ -1176,7 +1176,7 @@ def test_kicad_import_takes_part_data_from_the_library():
 
 
 def test_kicad_value_parsers():
-    from powertree.kicad.importer import net_voltage, parse_resistance
+    from grace.kicad.importer import net_voltage, parse_resistance
     assert [net_voltage(n) for n in ("3V_SEN", "-2V7_SEN", "VDDA_1V8", "+5V", "2.15V", "P0V85", "VDD_TX", "+1V2")] == \
         [3.0, -2.7, 1.8, 5.0, 2.15, 0.85, None, 1.2]
     assert [parse_resistance(v) for v in ("24.9k", "4k99", "20mR", "39R", "2R2", "0R", "1M", "100", "x")] == \
@@ -1186,7 +1186,7 @@ def test_kicad_value_parsers():
 def _signal_netlist():
     """+3V3 feeds an oscillator Y1, a sensor U2, an MCU U3 and an LDO U4 (-> 1V8). Y1 clocks U2 through a 33R
     damping resistor and an AC-coupling capacitor; U3 enables U4 and reads U2's data (not a dependency)."""
-    from powertree.kicad.schematic import Component, Netlist, Pin
+    from grace.kicad.schematic import Component, Netlist, Pin
     parts = {
         "Y1": ("SIT8008", "MEMS oscillator", [("1", "EN", "input", ""), ("2", "GND", "power_in", "GND"),
                                               ("3", "OUT", "output", "Net-(R5-Pad1)"), ("4", "VDD", "power_in", "+3V3")]),
@@ -1211,7 +1211,7 @@ def _signal_netlist():
 
 
 def test_kicad_import_suggests_signal_links_without_adding_them():
-    from powertree.kicad.importer import build_project
+    from grace.kicad.importer import build_project
     p, rep = build_project(_signal_netlist())
     name = {b.id: b.name for b in p.blocks.values()}
     got = {(x["label"], name[x["dependent"]], name[x["provider"]]) for x in p.link_suggestions}
@@ -1228,7 +1228,7 @@ def test_kicad_import_suggests_signal_links_without_adding_them():
 
 
 def test_kicad_xml_netlist_import_matches_schematic_import():
-    from powertree.kicad.importer import import_schematic
+    from grace.kicad.importer import import_schematic
     xml = os.path.join(os.path.dirname(KICAD_MINI), "mini.xml")
     p, rep = import_schematic(xml)
     assert rep.source == "mini.kicad_sch"
@@ -1243,7 +1243,7 @@ def test_kicad_action_plugin_opens_the_boards_project(tmp_path, monkeypatch):
     import subprocess
     import sys as _sys
     import types
-    from powertree.kicad.plugin import install, plugin_source
+    from grace.kicad.plugin import install, plugin_source
     board = tmp_path / "proj" / "board.kicad_pcb"
     board.parent.mkdir()
     board.write_text("")
@@ -1258,42 +1258,44 @@ def test_kicad_action_plugin_opens_the_boards_project(tmp_path, monkeypatch):
     monkeypatch.setitem(_sys.modules, "pcbnew", fake)
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: launched.append((cmd, kw)))
     monkeypatch.setenv("PYTHONHOME", "/kicad/python")
-    ns: dict = {"__file__": str(tmp_path / "powertree_launcher" / "__init__.py")}  # KiCad imports it as a file
-    exec(compile(plugin_source(["/venv/python", "-m", "powertree"]), "plugin", "exec"), ns)
+    ns: dict = {"__file__": str(tmp_path / "grace_launcher" / "__init__.py")}  # KiCad imports it as a file
+    exec(compile(plugin_source(["/venv/python", "-m", "grace"]), "plugin", "exec"), ns)
     plug = registered[0]
     plug.defaults()
-    assert plug.name == "Open in PowerTree" and plug.show_toolbar_button
+    assert plug.name == "Open in Grace" and plug.show_toolbar_button
     plug.Run()
     cmd, kw = launched[0]
-    assert cmd == ["/venv/python", "-m", "powertree", str(tmp_path / "proj" / "board.kicad_pro")]
+    assert cmd == ["/venv/python", "-m", "grace", str(tmp_path / "proj" / "board.kicad_pro")]
     assert "PYTHONHOME" not in kw["env"]
+    (tmp_path / "plugins" / "powertree_launcher").mkdir(parents=True)  # the button from before the rename
     target = install([str(tmp_path / "plugins")])[0]
-    assert os.path.isfile(os.path.join(target, "__init__.py")) and os.path.isfile(os.path.join(target, "powertree.png"))
+    assert os.path.isfile(os.path.join(target, "__init__.py")) and os.path.isfile(os.path.join(target, "grace.png"))
+    assert not (tmp_path / "plugins" / "powertree_launcher").exists()  # replaced, not left running the old module
 
 
-def test_kicad_bom_script_launches_powertree_on_the_netlist(tmp_path, monkeypatch):
+def test_kicad_bom_script_launches_grace_on_the_netlist(tmp_path, monkeypatch):
     import importlib.util
     import subprocess
     spec = importlib.util.spec_from_file_location(
-        "powertree_bom", os.path.join(os.path.dirname(__file__), "..", "kicad_plugin", "powertree_bom.py"))
+        "grace_bom", os.path.join(os.path.dirname(__file__), "..", "kicad_plugin", "grace_bom.py"))
     bom = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bom)
     launched = []
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: launched.append(cmd))
-    monkeypatch.setenv("POWERTREE_CMD", "/venv/python -m powertree")
+    monkeypatch.setenv("GRACE_CMD", "/venv/python -m grace")
     xml = tmp_path / "board.xml"
     xml.write_text("<export/>")
-    assert bom.main(["powertree_bom.py", str(xml), str(tmp_path / "out")]) == 0
-    assert launched == [["/venv/python", "-m", "powertree", str(xml)]]
-    assert bom.main(["powertree_bom.py"]) == 2
+    assert bom.main(["grace_bom.py", str(xml), str(tmp_path / "out")]) == 0
+    assert launched == [["/venv/python", "-m", "grace", str(xml)]]
+    assert bom.main(["grace_bom.py"]) == 2
 
 
 # ------------------------------------------------------------------------------ web API
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    import powertree.library as library
-    from powertree.server.app import create_app
+    import grace.library as library
+    from grace.server.app import create_app
     monkeypatch.setattr(library, "library_dir", lambda base=None: base or str(tmp_path / "library"))
     return TestClient(create_app(web_dist=None))
 
@@ -1307,7 +1309,7 @@ def test_api_schema_and_example(api):
 
 
 def test_api_analyze_matches_the_engine(api):
-    from powertree.example import build_example
+    from grace.example import build_example
     proj = build_example()
     out = api.post("/api/analyze", json=proj.to_dict()).json()
     a = analyze(proj)
@@ -1355,7 +1357,7 @@ def test_api_kicad_import_from_files_and_zip(api):
 
 def test_api_part_lookup_can_be_turned_off(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from powertree.server.app import create_app
+    from grace.server.app import create_app
     off = TestClient(create_app(web_dist=None, lookup_enabled=False))
     assert off.get("/api/health").json()["lookup"] is False
     r = off.post("/api/parts/lookup", json={"query": "LT3045"})
@@ -1364,7 +1366,7 @@ def test_api_part_lookup_can_be_turned_off(tmp_path, monkeypatch):
 
 
 def test_api_selection_metrics(api):
-    from powertree.example import build_example
+    from grace.example import build_example
     proj = build_example()
     names = {b.name: b.id for b in proj.blocks.values()}
     sel = [names["PMIC"], names["FPGA"]]
@@ -1433,7 +1435,7 @@ def test_standby_branches_use_the_standby_formula():
 
 
 def test_two_of_three_branches_matches_k_of_n():
-    from powertree.reliability import at_least_k
+    from grace.reliability import at_least_k
     assert at_least_k([0.9, 0.9, 0.9], 2) == pytest.approx(k_of_n_reliability(0.9, 3, 2))
     assert at_least_k([0.9, 0.8], 1) == pytest.approx(1 - 0.1 * 0.2)
     assert at_least_k([0.9, 0.8], 2) == pytest.approx(0.72)
@@ -1507,8 +1509,8 @@ def test_api_about_lists_the_python_packages_with_licences(api):
 def test_export_csv_and_xlsx_hold_every_results_table(tmp_path):
     import io as _io
     from openpyxl import load_workbook
-    from powertree import export
-    from powertree.example import build_example
+    from grace import export
+    from grace.example import build_example
     p = build_example()
     text = export.to_csv(p)
     for title in ("# Power", "# Connections", "# Reliability", "# FMECA", "# Issues"):
@@ -1524,8 +1526,8 @@ def test_export_csv_and_xlsx_hold_every_results_table(tmp_path):
 
 
 def test_api_export_and_cli_export(api, tmp_path, capsys):
-    from powertree.cli import main as cli_main
-    from powertree.example import build_example
+    from grace.cli import main as cli_main
+    from grace.example import build_example
     proj = build_example().to_dict()
     r = api.post("/api/export?format=csv", json=proj)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "# FMECA" in r.text
@@ -1539,7 +1541,7 @@ def test_api_export_and_cli_export(api, tmp_path, capsys):
 
 
 def test_api_handoff_opens_once(api):
-    from powertree.example import build_example
+    from grace.example import build_example
     body = {"project": build_example().to_dict(), "name": "board.json", "note": "Opened board.json"}
     token = api.post("/api/handoff", json=body).json()["token"]
     got = api.get(f"/api/handoff/{token}")
@@ -1549,8 +1551,8 @@ def test_api_handoff_opens_once(api):
 
 
 def test_launcher_loads_projects_and_kicad_schematics(tmp_path):
-    from powertree.example import build_example
-    from powertree.launcher import load
+    from grace.example import build_example
+    from grace.launcher import load
     path = tmp_path / "board.json"
     build_example().save(str(path))
     proj, name, note = load(str(path))
@@ -1672,7 +1674,7 @@ def test_current_back_into_a_source_warns():
 
 
 def test_opamp_library_parts():
-    from powertree.library import BUILTIN
+    from grace.library import BUILTIN
     keys = {t.key: t for t in BUILTIN}
     for k in ("opamp", "rail_splitter", "vtt"):
         assert keys[k].ports[0]["mode"] == "push-pull" and keys[k].ports[0]["isink_max"] > 0
@@ -1684,7 +1686,7 @@ def _two_bucks(wired=True, group=True, modes=("hot_shared", "hot_shared")):
     """The example with a second 12 V source and buck (BUCK_2); wired: BUCK_2 also feeds BUCK's consumers (PMIC
     and LDO) with the given input redundancy modes; group: the two source -> buck chains are a 1-of-2 group."""
     import copy
-    from powertree.example import build_example
+    from grace.example import build_example
     p = build_example()
     n = {b.name: b for b in p.blocks.values()}
     src, buck = n["12V_IN"], n["BUCK"]
@@ -1701,7 +1703,7 @@ def _two_bucks(wired=True, group=True, modes=("hot_shared", "hot_shared")):
 
 
 def test_supplies_feeding_several_inputs_count_once():
-    from powertree.reliability import SourceGroup
+    from grace.reliability import SourceGroup
     r = compute(_two_bucks(group=False))
     sg = [g for g in r._groups if isinstance(g, SourceGroup)]
     assert len(sg) == 1 and sg[0].rail == "PMIC, LDO"  # not one pair per input
@@ -1726,7 +1728,7 @@ def test_group_branch_that_powers_nothing_is_flagged():
 # ---- what is lost with a block: power and signal, step by step
 def _mcu_chain(nand_level=None, data_link=False):
     """The example with the MCU enabling LOAD_SW (which powers NAND's VCC); optionally NAND -> FPGA as data."""
-    from powertree.example import build_example
+    from grace.example import build_example
     p = build_example()
     n = {b.name: b for b in p.blocks.values()}
     p.add_signal_link(n["MCU"].id, n["LOAD_SW"].id, "EN")
@@ -1773,7 +1775,7 @@ def test_explicit_level_on_one_rail_of_a_multi_rail_load_is_kept_with_a_note():
 
 # ---- imperfect switch-over, derating, FMECA worksheet, requirement
 def test_standby_switch_over_success_closed_form():
-    from powertree.reliability import hot_standby_survival, standby_survival
+    from grace.reliability import hot_standby_survival, standby_survival
     lam, t, p = 1e-5, 8760.0, 0.9
     # two identical cold-standby units: R = e^-lt (1 + p l t)
     assert standby_survival([lam, lam], t, p) == pytest.approx(math.exp(-lam * t) * (1 + p * lam * t), rel=1e-6)
@@ -1809,7 +1811,7 @@ def test_derating_warns_on_temperature_and_current_margins():
 
 
 def test_fmeca_worksheet_fields_reach_the_rows_and_the_export():
-    from powertree.export import FMECA_HEADER, tables
+    from grace.export import FMECA_HEADER, tables
     p, s, r, l = chain()
     r.params.update(rel_unit="FIT", rel_value=100.0, function="3.3 V rail for the sensor",
                     failure_modes=[{"mode": "Output open", "share": 0.6, "effect": "loss of output",
@@ -1872,7 +1874,7 @@ def test_mission_profile_includes_the_base_state():
 
 
 def test_cold_spares_fail_at_the_dormant_rate_while_they_wait():
-    from powertree.reliability import ColdStandby, standby_survival
+    from grace.reliability import ColdStandby, standby_survival
     l1, l2, d2, t, p = 2e-5, 3e-5, 4e-6, 20_000.0, 0.95
     # unit 1 survives, or fails at tau with the spare still alive (dormant) and the switch working, and the
     # spare then survives to t: e^-l1 t + p l1 e^-l2 t (1 - e^-(l1+d2-l2) t) / (l1 + d2 - l2)

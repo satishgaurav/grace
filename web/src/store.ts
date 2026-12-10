@@ -7,6 +7,17 @@ import type { Project } from "./types";
 
 const HISTORY = 100;
 
+// Grace was PowerTree: carry the project and view saved under the old names over (once, kept for the old app)
+try {
+  for (const k of ["project", "view"]) {
+    const old = localStorage.getItem(`powertree-${k}`);
+    if (old !== null && localStorage.getItem(`grace-${k}`) === null)
+      localStorage.setItem(`grace-${k}`, old);
+  }
+} catch {
+  // no storage (private window): nothing to carry over
+}
+
 interface State {
   project: Project;
   fileName: string | null;
@@ -84,7 +95,7 @@ export const useStore = create<State>()(
       selectEdge: (id) => set({ selectedEdge: id, selected: [] }),
     }),
     {
-      name: "powertree-project", // the open project survives a reload (browser storage only)
+      name: "grace-project", // the open project survives a reload (browser storage only)
       partialize: (s) => ({ project: s.project, fileName: s.fileName, dirty: s.dirty }),
     },
   ),
@@ -131,7 +142,7 @@ export const useView = create<ViewState>()(
       toggleFoldToolbar: () => set((v) => ({ foldToolbar: !v.foldToolbar })),
     }),
     {
-      name: "powertree-view",
+      name: "grace-view",
       // version 0 always stored "light" (the old default), so it can't be told from a choice: follow the
       // device instead; a stored "dark" was picked on purpose and stays
       version: 1,

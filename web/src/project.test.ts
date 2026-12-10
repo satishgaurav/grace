@@ -239,7 +239,7 @@ describe("view toggles", () => {
 
   it("a saved preference from before a pane existed keeps the new pane shown", async () => {
     localStorage.setItem(
-      "powertree-view",
+      "grace-view",
       JSON.stringify({
         state: { shown: { minimap: false, palette: true, results: true, properties: true } },
         version: 0,

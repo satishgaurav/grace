@@ -1,4 +1,4 @@
-// Pure project edits. Mirrors the rules in powertree/model.py so the server never rejects what the UI built.
+// Pure project edits. Mirrors the rules in grace/model.py so the server never rejects what the UI built.
 import { text } from "./format";
 import type {
   Block,
