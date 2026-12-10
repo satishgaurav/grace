@@ -480,7 +480,11 @@ export function ResultsPanel({
             </div>
             <div className="min-w-0 p-2">
               <Suspense fallback={<div className="p-2 text-xs text-slate-400">Loading chart…</div>}>
-                <ReliabilityChart rel={r} />
+                <ReliabilityChart
+                  curve={r.loss_of_mission.curve}
+                  missionH={r.mission_h}
+                  missionLabel={r.mission_label}
+                />
               </Suspense>
             </div>
           </div>

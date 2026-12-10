@@ -341,6 +341,24 @@ export function Toolbar({
     },
     {
       icon: <Sparkles size={14} />,
+      label: "Satellite example",
+      title:
+        "Load a whole Earth-observation satellite: its RC telescope, platform and payload electronics, and its development models (BBM, EM, QM, FM)",
+      run: () =>
+        confirmDiscard() &&
+        void api.example("satellite").then((p) => load(p, "satellite-example.json")),
+    },
+    {
+      icon: <Sparkles size={14} />,
+      label: "2.4 m telescope example",
+      title:
+        "Load a large Earth-observation satellite after the Roman Space Telescope's architecture: a 2.4 m telescope, an 18-detector wide-field imager, a cryocooled SWIR imager, its mission modes, thermal network and models (BBM, EM, STM, PFM). Placeholder figures",
+      run: () =>
+        confirmDiscard() &&
+        void api.example("large-eo").then((p) => load(p, "large-telescope-example.json")),
+    },
+    {
+      icon: <Sparkles size={14} />,
       label: "Data example",
       title:
         "Load a data-rate example: a push-broom imager's sensor → FPGA → DDR4 + NAND path. The Data tab offers a second one: frame camera + SDR → eMMC → X-band downlink",

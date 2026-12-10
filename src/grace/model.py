@@ -45,6 +45,8 @@ class FieldSpec:
     # other display units the UI offers: ((label, scale), ...); the value is always stored in base units, and
     # the chosen unit is remembered beside it as "<key>__unit"
     units: tuple = ()
+    # choice fields: the text to show for each choice (default: the choice itself)
+    labels: tuple = ()
 
 
 COMPONENT_FIELDS = [
@@ -370,6 +372,8 @@ class Project:
         # signal links a KiCad import found, waiting for the user to accept or dismiss them: {provider,
         # dependent, label, why} - not used by any analysis
         self.link_suggestions: list[dict] = []
+        # the whole spacecraft: product tree, development models (see system.py)
+        self.system: dict = {}
         self.id: str = uuid.uuid4().hex  # stable identity - names this project's local part library file
         self.id_unsaved = True  # id not yet written to the project file
 
@@ -676,7 +680,8 @@ class Project:
                 "blocks": [b.to_dict() for b in self.blocks.values()],
                 "connections": [c.to_dict() for c in self.connections], "id": self.id,
                 "redundancy_groups": self.redundancy_groups, "signal_links": self.signal_links,
-                **({"link_suggestions": self.link_suggestions} if self.link_suggestions else {})}
+                **({"link_suggestions": self.link_suggestions} if self.link_suggestions else {}),
+                **({"system": self.system} if self.system else {})}
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
@@ -697,6 +702,8 @@ class Project:
         p.clean_signal_links()
         p.link_suggestions = [dict(x) for x in d.get("link_suggestions", []) if isinstance(x, dict)
                               and x.get("provider") in p.blocks and x.get("dependent") in p.blocks]
+        if isinstance(d.get("system"), dict):
+            p.system = copy.deepcopy(d["system"])
         return p
 
     def save(self, path: str) -> None:

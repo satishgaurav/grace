@@ -26,9 +26,11 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__, datacalc, datarate, export
+from .. import __version__, datacalc, datarate, export, system
 from ..analysis import analyze as run_analysis
 from ..example import build_data_example, build_example, build_smallsat_data_example
+from ..example_large_eo import build_large_eo_example
+from ..example_satellite import build_satellite_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
 from ..model import Project
 from ..reliability import compute
@@ -92,9 +94,12 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
 
     @app.get("/api/example")
     def example(name: str = "power") -> dict:
-        """An example project: ``power`` (the power tree), ``data`` (a push-broom imager's data path) or
-        ``smallsat`` (frame camera + SDR, eMMC storage and an X-band downlink)."""
-        builders = {"power": build_example, "data": build_data_example, "smallsat": build_smallsat_data_example}
+        """An example project: ``power`` (the power tree), ``data`` (a push-broom imager's data path),
+        ``smallsat`` (frame camera + SDR, eMMC storage and an X-band downlink), ``satellite`` (a whole
+        Earth-observation spacecraft with its product tree and development models) or ``large-eo`` (a 2.4 m
+        Earth-observation telescope after the Roman Space Telescope's architecture)."""
+        builders = {"power": build_example, "data": build_data_example, "smallsat": build_smallsat_data_example,
+                    "satellite": build_satellite_example, "large-eo": build_large_eo_example}
         if name not in builders:
             raise HTTPException(404, "no such example")
         return builders[name]().to_dict()
@@ -105,7 +110,19 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         project = _project(data)
         a = run_analysis(project)
         return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a)),
-                "data": serialize.data(datarate.compute(project))}
+                "data": serialize.data(datarate.compute(project)),
+                "system": serialize.system_result(system.compute(project, a))}
+
+    @app.post("/api/system/compare")
+    def system_compare(data: dict) -> dict:
+        """Two development models side by side: roll-ups and what changed (``{project, a, b}``, model ids)."""
+        if not isinstance(data.get("project"), dict):
+            raise HTTPException(422, "project missing")
+        _project(data["project"])
+        try:
+            return system.compare(data["project"], str(data.get("a")), str(data.get("b")))
+        except KeyError as exc:
+            raise HTTPException(404, f"no model {exc}") from exc
 
     @app.post("/api/data/sheet")
     def data_sheet(data: dict) -> list[dict]:

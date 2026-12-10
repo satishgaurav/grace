@@ -13,6 +13,9 @@ FPGAs, sensors, memories, transmitters - and wire them up. Grace then answers th
   fail, and a full FMECA following ECSS-Q-ST-30.
 * **Data rates** - whether every link, memory, storage device and downlink keeps up with the data your
   instruments produce, from the sensor to the ground.
+* **The whole satellite** - every subsystem, assembly and part across electronics, mechanical, optics and
+  thermal: the mass with margins, power, reliability and temperature margins of the spacecraft, through each
+  development model from breadboard to flight.
 
 **Try it now at [satishgaurav.com/grace](https://satishgaurav.com/grace)** - nothing to install. Your project
 stays in your browser; Save writes it to a `.json` file on your computer.
@@ -21,8 +24,8 @@ stays in your browser; Save writes it to a `.json` file on your computer.
 
 ## Getting started
 
-1. Open Grace and click **Example** in the toolbar for a small power tree, or **Data example** for an imaging
-   payload's data path.
+1. Open Grace and click **Example** in the toolbar for a small power tree, **Data example** for an imaging
+   payload's data path, or **Satellite example** for a whole spacecraft.
 2. Drag parts from the **Parts** list on the left onto the canvas.
 3. Wire them: drag from a block's output dot to another block's input dot.
 4. Click a block to edit it on the right - voltages, currents, efficiency, part number, MTBF.
@@ -74,6 +77,48 @@ The **Data** view lays the system out around its processors, shows each FPGA's f
 * the control lines (SPI, UART, CAN) beside the data.
 
 Rates show in Gbit/s or MB/s - your choice. A **Calculation sheet** shows every step of the sums.
+
+### The whole satellite
+
+Describe the spacecraft as a product tree: the satellite, its subsystems (payload, structure, power, on-board
+computer, TT&C, AOCS, thermal ...), their assemblies and parts, down to the fasteners. Every item has its own
+**diagram** of what it is made of: the satellite's shows its subsystems, double-click one to go inside, and
+the bar on top shows where you are. Join items with **power, data, mechanical and thermal lines**; a line to
+something outside the item you're in shows as a port on the left, so the telescope's diagram shows its focal
+plane sending video to the data handling unit next door.
+
+Give each item its quantity, material, mass, power, temperature limits and reliability - a failure rate, or a
+chance of success for one-off events such as a hold-down release or a deployment - and say how many of its
+units it needs (3 of 4 reaction wheels, hot or cold spares). The **Table** view lists the whole product tree
+with its figures.
+
+Each discipline models an item in its own way, in its own tab, and Grace passes what one works out to the
+others:
+
+* **Electrical**: an electronics unit's board - the power tree you draw there brings the unit its power and
+  failure rates, and its supply is checked against the power line feeding it.
+* **Thermal**: a lumped network of nodes (units, panels, radiators, mirrors) joined by conductive and radiative
+  links. Grace solves it for the mission's hot and cold cases, heats each node with the power its units draw
+  in that case's mode, and sizes the heaters. The temperatures go back to the product tree, where they are
+  checked against each item's limits, and to the boards, whose failure rates are taken at them.
+* **Mission**: the orbit, the hot and cold cases (sun, albedo, Earth IR, eclipse), and the operating modes -
+  what is on in standby, imaging, downlink or safe mode, and for how much of the mission. The power budget
+  averages over the modes, and the thermal cases take the modes that dissipate most and least.
+
+![The satellite's diagram: subsystems joined by power, data, mechanical and thermal lines, each with its mass, power and reliability, and the budgets below](docs/images/satellite.png)
+
+Grace adds it all up as you edit: mass with maturity and system margins against allocations, orbit-average
+power, the chance the satellite lasts the mission and which parts are most likely to end it, and every
+predicted temperature against its limits.
+
+A satellite is built more than once - breadboard, engineering, qualification and flight models, each with
+revisions. Grace keeps each **model** with its own product tree, boards and lines: freeze one and carry on in the next
+revision, switch between them, and compare any two to see what changed and what it did to mass, power and
+reliability. **Satellite example** (File menu) is a small Earth-observation satellite with a
+Ritchey-Chrétien telescope, from its breadboard to its flight model. **2.4 m telescope example** is a large
+one after the architecture of NASA's Roman Space Telescope, turned towards the Earth: a 2.4 m telescope held
+warm by heaters, an 18-detector push-broom imager, a cryocooled infrared imager, a Ka-band downlink, seven
+modes and a 23-node thermal network (placeholder figures, not the real observatory's).
 
 ### Bring your own design
 

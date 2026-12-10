@@ -88,6 +88,242 @@ export interface Project {
   signal_links?: SignalLink[];
   /** Signal links a KiCad import found, until the user accepts or dismisses them. */
   link_suggestions?: LinkSuggestion[];
+  /** The whole spacecraft: product tree and development models (see system.ts). */
+  system?: SystemData;
+}
+
+/** One item of the product tree (system > subsystem > assembly > part); its fields are schema.system.item_fields. */
+export interface SystemItem {
+  id: string;
+  parent: string | null;
+  name: string;
+  /** where it sits on its parent's diagram */
+  x?: number;
+  y?: number;
+  /** its own board (absent while the project shows it, see SystemData.board_item) */
+  board?: Board;
+  /** its thermal network (see ThermalNet) */
+  thermal?: ThermalNet;
+  [key: string]: unknown;
+}
+
+/** A lumped thermal network: nodes (fields: schema.system.thermal_node_fields) and the links between them. */
+export interface ThermalNet {
+  nodes: ThermalNode[];
+  links: ThermalLink[];
+}
+
+export interface ThermalNode {
+  id: string;
+  name: string;
+  /** the product-tree item it stands for (its dissipation, and the temperature it gets) */
+  item?: string | null;
+  kind?: "node" | "boundary";
+  x?: number;
+  y?: number;
+  [key: string]: unknown;
+}
+
+export interface ThermalLink {
+  id: string;
+  a: string;
+  b: string;
+  kind: "conductive" | "radiative";
+  label?: string;
+  [key: string]: unknown;
+}
+
+/** The mission: orbit and thermal cases (fields: schema.system.mission_fields) and the operating modes. */
+export interface Mission {
+  modes?: MissionMode[];
+  [key: string]: unknown;
+}
+
+export interface MissionMode {
+  id: string;
+  name: string;
+  share: number;
+  notes?: string;
+  /** the items on in this mode */
+  on: string[];
+}
+
+/** What the Board editor works on: one power tree with its links and states. */
+export interface Board {
+  system_states: string[];
+  blocks: Block[];
+  connections: Connection[];
+  redundancy_groups: RedundancyGroup[];
+  signal_links: SignalLink[];
+}
+
+export type InterfaceType = "power" | "data" | "mechanical" | "thermal";
+
+/** A line between two items of the product tree. */
+export interface SystemInterface {
+  id: string;
+  a: string;
+  b: string;
+  type: InterfaceType;
+  label?: string;
+  [key: string]: unknown;
+}
+
+/** What a development model keeps of the project while another one is shown. */
+export interface ModelSnapshot extends Board {
+  items: SystemItem[];
+  board_item?: string | null;
+  root_board?: Board | null;
+  interfaces?: SystemInterface[] | null;
+}
+
+/** A development model (BBM, EM, QM, FM ...) at one revision. */
+export interface SystemModel {
+  id: string;
+  level: string;
+  rev: string;
+  status: string;
+  date: string;
+  notes: string;
+  /** frozen content; absent on the active model (the project shows it) */
+  snapshot?: ModelSnapshot;
+}
+
+export interface SystemData {
+  items: SystemItem[];
+  models?: SystemModel[];
+  active_model?: string | null;
+  /** the item whose board the project shows at its top level (null: the project's own board) */
+  board_item?: string | null;
+  /** the project's own board while an item's is shown */
+  root_board?: Board | null;
+  interfaces?: SystemInterface[];
+  mission?: Mission;
+}
+
+export interface SystemItemResult {
+  id: string;
+  name: string;
+  level: string;
+  discipline: string;
+  depth: number;
+  qty: number;
+  mass: number;
+  mass_margin: number;
+  power: number;
+  r_mission: number;
+  unrel: number;
+  has_rel: boolean;
+  rel_missing: boolean;
+  t_env: [number, number] | null;
+  t_margin: number | null;
+  n_parts: number;
+  n_blocks: number;
+  power_in: number;
+  power_out: number;
+  /** operating share of the mission: from the modes it is on in, or its own */
+  share: number;
+  /** where t_env comes from */
+  t_source: "thermal" | "entered" | "parent" | null;
+  /** °C its board's failure rates are taken at (null: the project's ambient) */
+  t_board: number | null;
+}
+
+export type ThermalCase = "hot" | "cold";
+
+export interface ThermalNodeResult {
+  id: string;
+  name: string;
+  item: string | null;
+  t: Record<ThermalCase, number | null>;
+  heater: Record<ThermalCase, number>;
+  dissipation: Record<ThermalCase, number>;
+  absorbed: Record<ThermalCase, number>;
+  radiated: Record<ThermalCase, number>;
+}
+
+export interface ThermalResult {
+  owner: string;
+  nodes: ThermalNodeResult[];
+  links: { id: string; flow: Record<ThermalCase, number> }[];
+  heater: Record<ThermalCase, number>;
+  converged: boolean;
+  floating: string[];
+  issues: string[];
+}
+
+export interface MissionResult {
+  altitude_km: number;
+  period_min: number;
+  earth_view: number;
+  beta_star: number;
+  shares_sum: number;
+  cases: Record<
+    ThermalCase,
+    { beta: number; eclipse: number; eclipse_min: number; mode: string | null }
+  >;
+}
+
+export interface InterfaceResult {
+  id: string;
+  a: string;
+  b: string;
+  type: InterfaceType;
+  label: string;
+  power: number;
+  rate: number;
+}
+
+export interface SystemResult {
+  items: SystemItemResult[];
+  mission_h: number;
+  mass: number;
+  mass_margin: number;
+  system_margin: number;
+  mass_total: number;
+  power: number;
+  r_mission: number;
+  curve: [number, number][];
+  issues: { item_id: string | null; severity: "error" | "warn" | "info"; message: string }[];
+  by_discipline: Record<
+    string,
+    { mass: number; mass_margin: number; power: number; n_parts: number }
+  >;
+  interfaces: InterfaceResult[];
+  mission: MissionResult;
+  modes: { id: string; name: string; share: number; power: number }[];
+  thermal: ThermalResult[];
+  heater_power: Record<ThermalCase, number>;
+}
+
+export interface ModelSummary {
+  id: string;
+  label: string;
+  mass: number;
+  mass_total: number;
+  power: number;
+  r_mission: number | null;
+  n_items: number;
+  n_parts: number;
+  n_blocks: number;
+  issues: number;
+}
+
+export interface ModelComparison {
+  a: ModelSummary;
+  b: ModelSummary;
+  items: {
+    id: string;
+    name: string;
+    change: "added" | "removed" | "changed";
+    fields: { key: string; label: string; a: unknown; b: unknown }[];
+  }[];
+  blocks: { added: string[]; removed: string[]; changed: string[] };
+  interfaces: { added: string[]; removed: string[]; changed: string[] };
+  /** items whose thermal network changed */
+  thermal: string[];
+  /** items whose status alone changed */
+  status_only: number;
 }
 
 export interface LinkSuggestion {
@@ -127,6 +363,17 @@ export interface Schema {
   redundancy_choices: string[];
   defaults: Record<Kind, { params: Params; ports: Port[] }>;
   data: DataSchema;
+  system: {
+    item_fields: Record<string, FieldSpec[]>;
+    model_fields: FieldSpec[];
+    model_names: Record<string, string>;
+    interface_fields: FieldSpec[];
+    interface_type_fields: Record<InterfaceType, string[]>;
+    mission_fields: Record<string, FieldSpec[]>;
+    mode_fields: FieldSpec[];
+    thermal_node_fields: FieldSpec[];
+    thermal_link_fields: FieldSpec[];
+  };
 }
 
 export type DataRole =
@@ -518,6 +765,7 @@ export interface AnalyzeResponse {
   analysis: Analysis;
   reliability: Reliability;
   data?: DataResult;
+  system?: SystemResult | null;
 }
 
 export interface ImportReport {

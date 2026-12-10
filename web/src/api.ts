@@ -3,6 +3,7 @@ import type {
   SelectionMetrics,
   ImportReport,
   LookupResult,
+  ModelComparison,
   PartTemplate,
   Project,
   Schema,
@@ -61,7 +62,7 @@ export const api = {
     }>("/api/about"),
   dataSheet: (project: Project, signal?: AbortSignal) =>
     request<SheetSection[]>("/api/data/sheet", { ...json(project), signal }),
-  example: (name: "power" | "data" | "smallsat" = "power") =>
+  example: (name: "power" | "data" | "smallsat" | "satellite" | "large-eo" = "power") =>
     request<Project>(name === "power" ? "/api/example" : `/api/example?name=${name}`),
   health: () => request<{ ok: boolean; version: string; lookup: boolean }>("/api/health"),
   exportResults: async (project: Project, format: "csv" | "xlsx") => {
@@ -102,5 +103,7 @@ export const api = {
       body: form,
     });
   },
+  compareModels: (project: Project, a: string, b: string, signal?: AbortSignal) =>
+    request<ModelComparison>("/api/system/compare", { ...json({ project, a, b }), signal }),
   lookupPart: (query: string) => request<LookupResult>("/api/parts/lookup", json({ query })),
 };

@@ -18,6 +18,10 @@ export const fixed = (v: number | null | undefined, decimals = 1) =>
 export const pct = (v: number | null | undefined, decimals = 1) =>
   v === null || v === undefined ? "–" : `${(v * 100).toFixed(decimals)} %`;
 
+/** A chance of survival as a percentage, with more decimals close to 100 %. */
+export const rPct = (r: number | null | undefined) =>
+  r === null || r === undefined ? "–" : `${(r * 100).toFixed(r > 0.9999 ? 4 : 2)} %`;
+
 /** FIT: one decimal normally, 3 significant figures below 1 (as reliability.fmt_fit). */
 export const fit = (v: number) =>
   v >= 1 || v <= 0 ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : v.toPrecision(3);

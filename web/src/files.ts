@@ -169,12 +169,12 @@ export async function exportResults(format: "csv" | "xlsx"): Promise<void> {
   }
 }
 
-/** On start-up: open the project `grace <file>` (or a KiCad launcher) handed over in the ?open= link. */
 /** On start-up: a project handed over by `grace <file>`, else the one open last time; with neither (a
  * first visit, or an empty canvas) the example, so there is something to look at. */
 export async function openStartupProject(): Promise<void> {
   if (new URL(window.location.href).searchParams.has("open")) return openHandoff();
-  if (useStore.getState().project.blocks.length) return;
+  const open = useStore.getState().project;
+  if (open.blocks.length || open.system?.items.length) return;
   try {
     useStore.getState().load(await api.example(), "example.json");
   } catch {
