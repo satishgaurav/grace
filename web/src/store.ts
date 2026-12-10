@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { newProject } from "./project";
 import type { FileHandle } from "./files";
+import { setRateUnit } from "./format";
 import type { Project } from "./types";
 
 const HISTORY = 100;
@@ -88,6 +89,10 @@ export const useStore = create<State>()(
     },
   ),
 );
+
+// rates read in the project's chosen unit (format.bitRate / byteRate), set before anything renders them
+setRateUnit(useStore.getState().project.settings.rate_unit);
+useStore.subscribe((s) => setRateUnit(s.project.settings.rate_unit));
 
 export type Pane = "minimap" | "palette" | "results" | "properties" | "arrange";
 

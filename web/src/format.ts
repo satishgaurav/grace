@@ -46,13 +46,26 @@ const BINARY: [number, string][] = [
   [1, ""],
 ];
 
-/** A data rate given in bit/s, as Mbit/s, Gbit/s... (decimal, as interfaces are quoted). */
-export const bitRate = (bps: number | null | undefined) =>
-  bps === null || bps === undefined ? "–" : scaled(bps, DECIMAL, "bit/s");
+/** How rates read (settings.rate_unit): "auto" = links and downlinks in bit/s, memory and storage in B/s; "bit" =
+ * all in bit/s (as networks quote them); "byte" = all in B/s (as storage and computers quote them). */
+export type RateUnit = "auto" | "bit" | "byte";
+let rateUnit: RateUnit = "auto";
+export const setRateUnit = (u: unknown) => {
+  rateUnit = u === "bit" || u === "byte" ? u : "auto";
+};
 
-/** A data rate given in bytes/s, as MB/s, GB/s... (decimal). */
+const rate = (bps: number, native: "bit" | "byte") =>
+  (rateUnit === "auto" ? native : rateUnit) === "byte"
+    ? scaled(bps / 8, DECIMAL, "B/s")
+    : scaled(bps, DECIMAL, "bit/s");
+
+/** A link's rate given in bit/s, as Mbit/s, Gbit/s... (decimal, as interfaces are quoted) - or in B/s, as set. */
+export const bitRate = (bps: number | null | undefined) =>
+  bps === null || bps === undefined ? "–" : rate(bps, "bit");
+
+/** A memory's / storage's rate given in bytes/s, as MB/s, GB/s... (decimal) - or in bit/s, as set. */
 export const byteRate = (Bps: number | null | undefined) =>
-  Bps === null || Bps === undefined ? "–" : scaled(Bps, DECIMAL, "B/s");
+  Bps === null || Bps === undefined ? "–" : rate(Bps * 8, "byte");
 
 /** A RAM size given in bits, as kbit, Mbit, Gbit (binary: 1 Mbit = 1024² bit, as FPGA/DRAM datasheets). */
 export const bits = (b: number | null | undefined) =>

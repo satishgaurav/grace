@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { bitRate, bits, byteRate, bytes, duration, sheetValue } from "./format";
+import { bitRate, bits, byteRate, bytes, duration, setRateUnit, sheetValue } from "./format";
 
 describe("data-rate formatting", () => {
   it("shows rates in decimal units and sizes in binary ones", () => {
@@ -10,6 +10,17 @@ describe("data-rate formatting", () => {
     expect(bits(54.1845703125 * 1024 ** 2)).toBe("54.2 Mbit");
     expect(bytes(567 * 1024 ** 3)).toBe("567 GB");
     expect(bitRate(null)).toBe("–");
+  });
+
+  it("shows every rate in bit/s or in B/s when the project asks", () => {
+    setRateUnit("byte");
+    expect(bitRate(10e9)).toBe("1.25 GB/s");
+    expect(byteRate(200e6)).toBe("200 MB/s");
+    setRateUnit("bit");
+    expect(bitRate(10e9)).toBe("10 Gbit/s");
+    expect(byteRate(200e6)).toBe("1.6 Gbit/s");
+    setRateUnit("anything else");
+    expect(byteRate(200e6)).toBe("200 MB/s");
   });
 
   it("picks a readable unit for a duration", () => {

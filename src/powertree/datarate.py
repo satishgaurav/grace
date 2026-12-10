@@ -27,6 +27,7 @@ bit, Mbit = 1024^2 bit, GB = 1024^3 B), as FPGA, DRAM and NAND datasheets quote 
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from .model import FieldSpec, Project
@@ -1632,18 +1633,40 @@ def _paths(project: Project, res: dict, graph: tuple[dict, list], limit: int = 6
     return out
 
 
-def _bps(x: float) -> str:
-    """A bit rate the way people read it: 10.3 Gbit/s, 150 Mbit/s, 200 kbit/s."""
-    for unit, f in (("Tbit/s", 1e12), ("Gbit/s", 1e9), ("Mbit/s", 1e6), ("kbit/s", 1e3)):
+# how rates read in messages (settings "rate_unit"): "auto" = links and downlinks in bit/s, memory and storage in
+# B/s; "bit" = all in bit/s (as networks quote them); "byte" = all in B/s (as storage and computers quote them)
+RATE_UNIT_CHOICES = ("auto", "bit", "byte")
+_RATE_UNIT: ContextVar[str] = ContextVar("rate_unit", default="auto")
+
+
+def _rate(bps: float, native: str = "bit") -> str:
+    """A rate given in bit/s the way people read it - 10.3 Gbit/s, 150 Mbit/s - or in bytes - 1.29 GB/s - as
+    the rate_unit setting asks (``native`` is how it reads in "auto")."""
+    mode = _RATE_UNIT.get()
+    if (native if mode not in ("bit", "byte") else mode) == "byte":
+        x, steps, base = bps / 8, (("TB/s", 1e12), ("GB/s", 1e9), ("MB/s", 1e6), ("kB/s", 1e3)), "B/s"
+    else:
+        x, steps, base = bps, (("Tbit/s", 1e12), ("Gbit/s", 1e9), ("Mbit/s", 1e6), ("kbit/s", 1e3)), "bit/s"
+    for unit, f in steps:
         if abs(x) >= f:
             return f"{x / f:.3g} {unit}"
-    return f"{x:.3g} bit/s"
+    return f"{x:.3g} {base}"
 
 
-def _of(x: float, cap: float) -> str:
+def _bps(x: float) -> str:
+    """A link's rate (bit/s): 10.3 Gbit/s, 150 Mbit/s, 200 kbit/s (or in bytes, see _rate)."""
+    return _rate(x)
+
+
+def _Bps(x: float) -> str:
+    """A memory's / storage's rate given in B/s: 200 MB/s (or in bits, see _rate)."""
+    return _rate(x * 8, "byte")
+
+
+def _of(x: float, cap: float, fmt=_bps) -> str:
     """"10.3 of 9.57 Gbit/s" (one unit when both read well in it), else both with their own."""
-    a, b = _bps(x).split(" "), _bps(cap).split(" ")
-    return f"{a[0]} of {_bps(cap)}" if a[1] == b[1] else f"{_bps(x)} of {_bps(cap)}"
+    a, b = fmt(x).split(" "), fmt(cap).split(" ")
+    return f"{a[0]} of {fmt(cap)}" if a[1] == b[1] else f"{fmt(x)} of {fmt(cap)}"
 
 
 def _wiring(project: Project, graph: tuple[dict, list]) -> list[DataIssue]:
@@ -1687,6 +1710,14 @@ def _wiring(project: Project, graph: tuple[dict, list]) -> list[DataIssue]:
 
 
 def compute(project: Project) -> DataResult:
+    token = _RATE_UNIT.set(str(project.settings.get("rate_unit") or "auto"))
+    try:
+        return _compute(project)
+    finally:
+        _RATE_UNIT.reset(token)
+
+
+def _compute(project: Project) -> DataResult:
     st = project.settings
     max_util = min(max(_f(st, "data_max_util", 0.8), 0.0), 1.0)
     run_s = max(_f(st, "data_run_s", 0.0), 0.0)
@@ -1774,8 +1805,8 @@ def compute(project: Project) -> DataResult:
                                    "needed": need, "fitted": fitted, "util": util, "core_ram": _f(st, "core_ram"),
                                    "x": st.get("x"), "y": st.get("y")})
                 if util is not None:
-                    flag(row, util, f"{b.name} · {name} ({fitted} x {core / 1e6:.0f} MB/s for "
-                         f"{rin_s / 8e6:.0f} MB/s)", bid)
+                    flag(row, util, f"{b.name} · {name} ({fitted} x {_Bps(core)} for "
+                         f"{_Bps(rin_s / 8)})", bid)
                 row.comp_cores += cores
                 if cores and _f(st, "core_ram") > 0:
                     bufs.append({"name": f"{name} x{cores}", "unit": "kbit", "size": _f(st, "core_ram") / KBIT,
@@ -1857,8 +1888,8 @@ def compute(project: Project) -> DataResult:
             if row.proc_capacity > 0:
                 load = max(r["raw"], r["in"])  # what comes into it, however it reaches its functions
                 row.proc_util = load / row.proc_capacity
-                flag(row, row.proc_util, f"{b.name} datapath ({load / 1e6:.0f} of "
-                     f"{row.proc_capacity / 1e6:.0f} Mbit/s at the processing clock)", bid)
+                flag(row, row.proc_util, f"{b.name} datapath ({_of(load, row.proc_capacity)} "
+                     "at the processing clock)", bid)
             # FPGA pins and transceivers its data links use (FPGA_Connection sheet)
             for l in _physical_links(project):
                 if bid not in (l["provider"], l["dependent"]):
@@ -1972,8 +2003,8 @@ def compute(project: Project) -> DataResult:
             row.mem_demand = ((row.rate_in + row.mem_read) / 8 if links_out.get(row.block_id)
                               else row.rate_in / 8 * _f(p, "mem_access"))
             row.util = row.mem_demand / row.mem_usable if row.mem_usable > 0 else None
-            flag(row, row.util, f"{b.name} bandwidth ({row.mem_demand / 1e6:.0f} of "
-                 f"{row.mem_usable / 1e6:.0f} MB/s usable)", row.block_id)
+            flag(row, row.util, f"{b.name} bandwidth ({_of(row.mem_demand, row.mem_usable, _Bps)} "
+                 "usable)", row.block_id)
             row.mem_need = ext_to_mem.get(row.block_id, 0.0)
             row.mem_size = _f(p, "mem_size")
             # as a buffer: written faster than what follows can take, it fills during a run
@@ -1990,19 +2021,19 @@ def compute(project: Project) -> DataResult:
                 row.overflow_s = row.mem_free / (row.fill_rate / 8) if row.fill_rate > 0 else None
                 row.overflow_eol_s = row.mem_free / (row.fill_rate_eol / 8) if row.fill_rate_eol > 0 else None
                 row.empty_s = row.run_fill / (min(row.rate_in, d_typ) / 8) if row.run_fill and d_typ > 0 else None
-                why = (f"read back at {min(row.rate_in, d_typ) / 8e6:.0f} MB/s, what follows it can take, while "
-                       f"{row.rate_in / 8e6:.0f} MB/s comes in")
+                why = (f"read back at {_Bps(min(row.rate_in, d_typ) / 8)}, what follows it can take, while "
+                       f"{_Bps(row.rate_in / 8)} comes in")
                 if row.fill_rate > 0 and run_s > 0 and row.run_fill > row.mem_free:
                     row.severity = "error"
                     issues.append(DataIssue("error", row.block_id, f"{b.name} overflows after "
                                             f"{row.overflow_s:.3g} s of a {run_s:g} s run: it fills at "
-                                            f"{row.fill_rate / 8e6:.0f} MB/s ({why}) and would need "
+                                            f"{_Bps(row.fill_rate / 8)} ({why}) and would need "
                                             f"{row.run_fill / GBYTE:.3g} GB, {row.mem_free / GBYTE:.3g} GB free."))
                 elif row.fill_rate > 0:
                     if row.severity == "ok":
                         row.severity = "warn"
                     issues.append(DataIssue("warn", row.block_id, f"{b.name} fills at "
-                                            f"{row.fill_rate / 8e6:.0f} MB/s ({why}): full after "
+                                            f"{_Bps(row.fill_rate / 8)} ({why}): full after "
                                             f"{row.overflow_s:.3g} s" + (f"; {row.run_fill / GBYTE:.3g} GB at the "
                                                                          f"end of the {run_s:g} s run" if run_s else
                                                                          "") + "."))
@@ -2010,8 +2041,8 @@ def compute(project: Project) -> DataResult:
                     if row.severity == "ok":
                         row.severity = "warn"
                     issues.append(DataIssue("warn", row.block_id, f"{b.name} overflows at end of life: what follows "
-                                            f"slows to {row.drain_eol / 8e6:.0f} MB/s, so it fills at "
-                                            f"{row.fill_rate_eol / 8e6:.0f} MB/s and is full after "
+                                            f"slows to {_Bps(row.drain_eol / 8)}, so it fills at "
+                                            f"{_Bps(row.fill_rate_eol / 8)} and is full after "
                                             f"{row.overflow_eol_s:.3g} s of the {run_s:g} s run "
                                             f"(needs {row.run_fill_eol / GBYTE:.3g} GB, {row.mem_free / GBYTE:.3g} GB "
                                             "free)."))
@@ -2038,9 +2069,9 @@ def compute(project: Project) -> DataResult:
             row.mission_bytes = row.mission_avg_in / 8 * mission_h * 3600
             row.mission_writes = row.mission_bytes / row.capacity if row.capacity > 0 else 0.0
             row.endurance = _f(p, "sto_endurance")
-            flag(row, row.util, f"{b.name} write speed ({bps / 1e6:.0f} MB/s into {row.devices} x "
-                 f"{typ / 1e6:.0f} MB/s typical"
-                 + (f", plus {read_bps / 1e6:.0f} MB/s played back)" if read_bps > 0 else ")"), row.block_id)
+            flag(row, row.util, f"{b.name} write speed ({_Bps(bps)} into {row.devices} x "
+                 f"{_Bps(typ)} typical"
+                 + (f", plus {_Bps(read_bps)} played back)" if read_bps > 0 else ")"), row.block_id)
             # the daily balance: written vs. played back, averaged over the mission profile
             row.day_in = row.mission_avg_in / 8 * 86400
             # played back a day: along each link, its mission average - or for a downlink counting ground

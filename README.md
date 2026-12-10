@@ -396,6 +396,9 @@ during ground contacts).
   the value (the project keeps the value in base units, and remembers the unit chosen). Rates are decimal
   (Mbit/s = 10⁶ bit/s, MB/s = 10⁶ B/s); RAM and storage sizes binary (1 Mbit = 1024² bit, 1 GB = 1024³ B), as
   FPGA, DRAM and NAND datasheets quote them.
+  *Rates in* on the Data tab sets how results read everywhere on the page (canvas labels, tables, findings,
+  data paths): *Auto* shows links and downlinks in bit/s (as networks quote them) and memory / storage in B/s
+  (as storage and computers quote them); *bit/s* or *B/s* shows them all in one. It is saved with the project.
 * **Functions inside a processor** (Data view): an FPGA's functions - a RAM or NAND controller, an interface
   (*pass*), preprocessing that drops dummy / filler data (*discard*), compression or binning (*reduce*),
   packetisation (*add*) - each with its throughput per instance and the instances fitted (load checked against

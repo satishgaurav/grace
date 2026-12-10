@@ -481,7 +481,18 @@ def test_memory_fills_when_what_follows_is_slower():
     assert ddr.overflow_s == pytest.approx(64 * 1024**3 / 8 / 1000e6)
     assert ddr.empty_s == pytest.approx(10 * 1000e6 / 2000e6)  # read empty at 2 GB/s afterwards
     assert rows(d)["N"].rate_in == pytest.approx(1000e6 * 8)  # the NAND writes as fast as it can
-    assert any("fills at 1000 MB/s" in i.message for i in d.issues)
+    assert any("fills at 1 GB/s" in i.message for i in d.issues)
+
+
+def test_rates_in_messages_follow_the_rate_unit_setting():
+    p = _buffered(nand_write=1000e6, run_s=10, mem_gbit=64)
+    p.settings["rate_unit"] = "bit"  # all in bit/s, as networks quote them
+    assert any("fills at 8 Gbit/s" in i.message for i in compute(p).issues)
+    p.settings["rate_unit"] = "byte"  # all in B/s, links too
+    msgs = [i.message for i in compute(p).issues]
+    assert any("fills at 1 GB/s" in m for m in msgs) and not any("bit/s" in m for m in msgs)
+    p.settings["rate_unit"] = "auto"
+    assert any("fills at 1 GB/s" in i.message for i in compute(p).issues)
 
 
 def test_memory_overflowing_in_a_run_is_an_error():

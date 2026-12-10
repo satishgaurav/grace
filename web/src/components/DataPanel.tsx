@@ -1,6 +1,6 @@
 import { useState } from "react";
 import clsx from "clsx";
-import { bitRate, bits, byteRate, bytes, duration, pct } from "../format";
+import { bitRate, bits, byteRate, bytes, duration, pct, text } from "../format";
 import { api } from "../api";
 import { useCalcSheet, useStore } from "../store";
 import type { DataBlockResult, DataLinkResult, DataResult } from "../types";
@@ -127,7 +127,7 @@ const blockColumns: Column<DataBlockResult>[] = [
   },
 ];
 
-/** The checks' settings: the utilisation margin and the longest run the storage must hold. */
+/** The checks' settings: how rates read, the utilisation margin and the longest run the storage must hold. */
 function DataSettings() {
   const s = useStore((st) => st.project.settings);
   const edit = useStore((st) => st.edit);
@@ -135,6 +135,23 @@ function DataSettings() {
     edit((p) => ({ ...p, settings: { ...p.settings, [key]: v } }));
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+      <label
+        className="flex items-center gap-1"
+        title="How rates read everywhere on the Data page: networks quote bit/s (Gbit/s), storage and computers B/s (MB/s, GB/s). 1 B = 8 bit."
+      >
+        Rates in
+        <select
+          className="rounded border border-slate-300 bg-white px-1"
+          value={text(s.rate_unit, "auto")}
+          onChange={(e) =>
+            edit((p) => ({ ...p, settings: { ...p.settings, rate_unit: e.target.value } }))
+          }
+        >
+          <option value="auto">Auto (links bit/s, storage B/s)</option>
+          <option value="bit">bit/s (Mbit/s, Gbit/s)</option>
+          <option value="byte">B/s (MB/s, GB/s)</option>
+        </select>
+      </label>
       <label
         className="flex items-center gap-1"
         title="Warn when a link, memory, storage or RAM is busier than this (100 = only when over capacity)"
