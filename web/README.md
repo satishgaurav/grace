@@ -1,7 +1,7 @@
 # Grace web UI
 
 React 19 + TypeScript front end for Grace, built with [Vite+](https://viteplus.dev) (`vp`).
-The engine runs in the Python server (`uv run grace-web`, see the repository README); this app
+The engine runs in the Python server (`uv run grace-web`, see [docs/REFERENCE.md](../docs/REFERENCE.md)); this app
 edits the project JSON and renders the server's analysis, reliability and FMECA results.
 
 ```
