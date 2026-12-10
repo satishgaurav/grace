@@ -13,6 +13,9 @@ FPGAs, sensors, memories, transmitters - and wire them up. Grace then answers th
   fail, and a full FMECA following ECSS-Q-ST-30.
 * **Data rates** - whether every link, memory, storage device and downlink keeps up with the data your
   instruments produce, from the sensor to the ground.
+* **The whole satellite** - every subsystem, assembly and part across electronics, mechanical, optics and
+  thermal: the mass with margins, power, reliability and temperature margins of the spacecraft, through each
+  development model from breadboard to flight.
 
 **Try it now at [satishgaurav.com/grace](https://satishgaurav.com/grace)** - nothing to install. Your project
 stays in your browser; Save writes it to a `.json` file on your computer.
@@ -21,8 +24,8 @@ stays in your browser; Save writes it to a `.json` file on your computer.
 
 ## Getting started
 
-1. Open Grace and click **Example** in the toolbar for a small power tree, or **Data example** for an imaging
-   payload's data path.
+1. Open Grace and click **Example** in the toolbar for a small power tree, **Data example** for an imaging
+   payload's data path, or **Satellite example** for a whole spacecraft.
 2. Drag parts from the **Parts** list on the left onto the canvas.
 3. Wire them: drag from a block's output dot to another block's input dot.
 4. Click a block to edit it on the right - voltages, currents, efficiency, part number, MTBF.
@@ -74,6 +77,27 @@ The **Data** view lays the system out around its processors, shows each FPGA's f
 * the control lines (SPI, UART, CAN) beside the data.
 
 Rates show in Gbit/s or MB/s - your choice. A **Calculation sheet** shows every step of the sums.
+
+### The whole satellite
+
+Switch the toolbar to **Satellite** to describe the spacecraft as a product tree: the satellite, its
+subsystems (payload, structure, power, on-board computer, TT&C, AOCS, thermal ...), their assemblies and parts,
+down to the fasteners. Give each item its quantity, material, mass, power, temperature limits and reliability -
+a failure rate, or a chance of success for one-off events such as a hold-down release or a deployment - and
+say how many of its units it needs (3 of 4 reaction wheels, hot or cold spares). Electronics can link to the
+blocks on the board, so they bring their own failure rates and power.
+
+![The satellite workspace: the product tree of an Earth-observation satellite with mass, power, reliability and temperature margins, and the budgets below](docs/images/satellite.png)
+
+Grace adds it all up as you edit: mass with maturity and system margins against allocations, orbit-average
+power, the chance the satellite lasts the mission and which parts are most likely to end it, and every
+predicted temperature against its limits.
+
+A satellite is built more than once - breadboard, engineering, qualification and flight models, each with
+revisions. Grace keeps each **model** with its own product tree and board: freeze one and carry on in the next
+revision, switch between them, and compare any two to see what changed and what it did to mass, power and
+reliability. **Satellite example** (File menu) is a small Earth-observation satellite with a
+Ritchey-Chrétien telescope, from its breadboard to its flight model.
 
 ### Bring your own design
 

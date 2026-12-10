@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-from .. import datarate
+from .. import datarate, system
 from ..analysis import AnalysisResult, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, KINDS, PORT_FIELDS, REDUNDANCY_CHOICES,
@@ -15,7 +15,7 @@ from ..reliability import ReliabilityResult, compute
 def field_spec(f: FieldSpec) -> dict:
     return {"key": f.key, "label": f.label, "type": f.type, "default": f.default, "unit": f.unit, "scale": f.scale,
             "lo": f.lo, "hi": f.hi, "decimals": f.decimals, "choices": list(f.choices), "tip": f.tip,
-            "units": [list(u) for u in f.units]}
+            "units": [list(u) for u in f.units], **({"labels": list(f.labels)} if f.labels else {})}
 
 
 def schema() -> dict:
@@ -31,6 +31,11 @@ def schema() -> dict:
         "severity_choices": list(SEVERITY_CHOICES),
         "redundancy_choices": list(REDUNDANCY_CHOICES),
         "defaults": {k: {"params": default_params(k), "ports": default_ports(k)} for k in KINDS},
+        "system": {
+            "item_fields": {g: [field_spec(f) for f in fs] for g, fs in system.ITEM_FIELDS.items()},
+            "model_fields": [field_spec(f) for f in system.MODEL_FIELDS],
+            "model_names": system.MODEL_NAMES,
+        },
         "data": {
             "roles": list(datarate.ROLES),
             "block_fields": [field_spec(f) for f in datarate.DATA_FIELDS],
@@ -85,6 +90,10 @@ def _level(r: ReliabilityResult | None, curve: bool = False) -> dict | None:
     if curve:
         out["curve"] = [[t, rt] for t, rt in r.curve(160)] if r.mtbf else []
     return out
+
+
+def system_result(r: "system.SystemResult | None") -> dict | None:
+    return asdict(r) if r else None
 
 
 def reliability(r: ReliabilityResult) -> dict:

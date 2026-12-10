@@ -116,6 +116,9 @@ export type WireMode = "both" | "power" | "signal" | "data";
 
 export type Theme = "system" | "light" | "dark";
 
+/** The board (power tree, reliability, data) or the whole satellite (product tree, models). */
+export type Workspace = "board" | "satellite";
+
 interface ViewState {
   shown: Record<Pane, boolean>;
   theme: Theme;
@@ -124,6 +127,8 @@ interface ViewState {
   /** which wires the canvas shows in full; the others fade (see WireView) */
   wires: WireMode;
   setWires: (w: WireMode) => void;
+  workspace: Workspace;
+  setWorkspace: (w: Workspace) => void;
   toggle: (pane: Pane) => void;
   toggleTheme: () => void;
   toggleFoldToolbar: () => void;
@@ -138,6 +143,8 @@ export const useView = create<ViewState>()(
       foldToolbar: false,
       wires: "both",
       setWires: (wires) => set({ wires }),
+      workspace: "board",
+      setWorkspace: (workspace) => set({ workspace }),
       toggle: (pane) => set((v) => ({ shown: { ...v.shown, [pane]: !v.shown[pane] } })),
       toggleTheme: () =>
         set((v) => ({
@@ -193,6 +200,15 @@ export const useCalcSheet = create<{
   focus: null,
   show: (focus = null) => set({ open: true, focus }),
   close: () => set({ open: false }),
+}));
+
+/** The product-tree item selected in the satellite workspace (not persisted). */
+export const useSatellite = create<{
+  selected: string | null;
+  select: (id: string | null) => void;
+}>()((set) => ({
+  selected: null,
+  select: (selected) => set({ selected }),
 }));
 
 /** Whether the review of a KiCad import's signal-link suggestions is open (see LinkSuggestionsDialog). */

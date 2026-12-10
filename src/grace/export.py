@@ -1,11 +1,11 @@
-"""Results export: power, connections, reliability, FMECA, data rates and issues as CSV (one file, a section per table) or
+"""Results export: power, connections, reliability, FMECA, data rates, the satellite's product tree and issues as CSV (one file, a section per table) or
 an Excel workbook (a sheet per table). Used by the web app (/api/export) and the CLI (--export)."""
 from __future__ import annotations
 
 import csv
 import io
 
-from . import datacalc, datarate
+from . import datacalc, datarate, system
 from .analysis import AnalysisResult, analyze
 from .model import Project
 from .reliability import ReliabilityResult, compute
@@ -99,7 +99,33 @@ def results(project: Project) -> list[tuple[str, list[str], list[list]]]:
         issues[2].extend([i.severity, i.message] for i in d.issues)
         out += [*data_tables(d), ("Data calculations", ["section", "description", "value", "unit", "how", "comment",
                                                         "status"], sheet_rows(datacalc.sheet(project, d))), issues]
+    s = system.compute(project, a)
+    if s is not None:
+        issues = out.pop()
+        issues[2].extend([i.severity, i.message] for i in s.issues)
+        out += [*system_tables(project, s), issues]
     return out
+
+
+def system_tables(project: Project, s: system.SystemResult) -> list[tuple[str, list[str], list[list]]]:
+    """The product tree with its roll-ups, one row per item (the path shows where it sits), and the totals."""
+    items = {i["id"]: i for i in project.system.get("items", [])}
+    path: list[str] = []
+    rows = []
+    for r in s.items:
+        del path[r.depth:]
+        path.append(r.name)
+        i = items[r.id]
+        rows.append([" / ".join(path), r.level, r.discipline, r.qty, i.get("part_no", ""), i.get("material", ""),
+                     i.get("status", "planned"), r.mass, r.mass_margin, r.power, r.r_mission if r.has_rel else None,
+                     r.t_env[0] if r.t_env else None, r.t_env[1] if r.t_env else None, r.t_margin])
+    rows.append(["TOTAL", None, None, None, None, None, None, s.mass, s.mass_margin, s.power, s.r_mission, None,
+                 None, None])
+    rows.append([f"TOTAL with {s.system_margin:.0%} system margin", None, None, None, None, None, None, None,
+                 s.mass_total, None, None, None, None, None])
+    return [("Product tree", ["item", "level", "discipline", "qty", "part_no", "material", "status", "mass_kg",
+                              "mass_with_margin_kg", "power_W", "r_mission", "t_pred_min_C", "t_pred_max_C",
+                              "t_margin_C"], rows)]
 
 
 def sheet_rows(sections: list[dict]) -> list[list]:

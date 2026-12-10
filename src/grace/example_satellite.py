@@ -1,0 +1,176 @@
+"""Example spacecraft: a small Earth-observation satellite with a Ritchey-Chretien telescope, its product tree
+across disciplines and its development models (BBM -> EM rev A -> EM rev B -> QM -> FM).
+
+The payload electronics are the data example's board (sensor, FPGA, DDR4, NAND ...): the product tree links
+them, so their failure rates and power come from the power tree. All figures are placeholders.
+"""
+from __future__ import annotations
+
+import copy
+import uuid
+
+from .example import build_data_example
+from .model import Project
+from .system import snapshot
+
+
+def build_satellite_example() -> Project:
+    p = build_data_example()
+    block = {b.name: b.id for b in p.blocks.values()}
+    items: list[dict] = []
+
+    def add(parent: str | None, name: str, level: str, discipline: str, **kw) -> str:
+        iid = uuid.uuid4().hex[:12]
+        items.append({"id": iid, "parent": parent, "name": name, "level": level, "discipline": discipline,
+                      "status": "tested", **kw})
+        return iid
+
+    def rate(fit: float, **kw) -> dict:
+        return {"rel_model": "failure rate", "rel_unit": "FIT", "rel_value": fit, **kw}
+
+    def shot(p_success: float, **kw) -> dict:
+        return {"rel_model": "one-shot", "p_success": p_success, **kw}
+
+    sat = add(None, "Grace EO-1", "system", "other", mass_alloc=110.0, notes="Example: placeholder figures")
+
+    # -- payload: the telescope and its electronics -------------------------------------------------------
+    tel = add(sat, "RC telescope", "subsystem", "optics", t_pred_min=16.0, t_pred_max=24.0, mass_alloc=10.0,
+              notes="300 mm aperture Ritchey-Chretien, 2.6 m focal length")
+    add(tel, "Primary mirror M1", "part", "optics", material="Zerodur", mass=3.2, maturity="modified",
+        part_no="TEL-M1-300", t_op_min=-20.0, t_op_max=50.0, **shot(0.99995, rel_source="launch survival"))
+    add(tel, "M1 bipod flexure", "part", "mechanical", qty=3, material="Ti-6Al-4V", mass=0.08, maturity="new",
+        t_op_min=-40.0, t_op_max=80.0, **shot(0.99999, rel_source="launch survival"))
+    add(tel, "Secondary mirror M2", "part", "optics", material="Zerodur", mass=0.35, maturity="modified",
+        t_op_min=-20.0, t_op_max=50.0, **shot(0.99998, rel_source="launch survival"))
+    add(tel, "M2 focus mechanism", "part", "mechanical", mass=0.6, maturity="new", power=2.0, duty=0.02,
+        t_op_min=-20.0, t_op_max=50.0, **rate(500.0, rel_source="NPRD-2016 actuator, 2 % duty"))
+    met = add(tel, "Metering structure", "assembly", "mechanical", maturity="new")
+    add(met, "Strut", "part", "mechanical", qty=6, material="CFRP (M55J)", mass=0.25, maturity="new",
+        t_op_min=-60.0, t_op_max=90.0, **shot(0.99999))
+    add(met, "Strut end fitting", "part", "mechanical", qty=12, material="Invar 36", mass=0.04, maturity="new",
+        t_op_min=-100.0, t_op_max=120.0)
+    add(met, "Fastener M4", "part", "mechanical", qty=48, material="A286", mass=0.003, maturity="off-the-shelf",
+        part_no="NAS1352-04", **shot(0.999999, rel_source="per fastener, preloaded and locked"))
+    add(tel, "Baffle", "part", "mechanical", material="Al 6061-T6, black anodised", mass=0.9, maturity="new")
+    fpa = add(tel, "Focal plane assembly", "assembly", "electronics", t_pred_min=18.0, t_pred_max=22.0,
+              mass=0.4, maturity="new")
+    add(fpa, "CMOS detector", "part", "electronics", mass=0.05, maturity="off-the-shelf", part_no="CIS125",
+        t_op_min=-10.0, t_op_max=30.0, blocks=[block["CIS125"]])
+    add(fpa, "FPA heater", "part", "thermal", qty=2, k_required=1, mass=0.01, maturity="off-the-shelf",
+        power=1.5, duty=0.5, t_op_min=-50.0, t_op_max=120.0, **rate(100.0))
+    add(fpa, "Thermistor", "part", "thermal", qty=4, k_required=2, mass=0.002, maturity="off-the-shelf",
+        t_op_min=-55.0, t_op_max=125.0, **rate(5.0))
+    pdhu = ("BUCK", "PMIC", "LDO", "FPGA", "DDR4", "NAND", "Ethernet PHY A", "Ethernet PHY B", "HK ADC 1",
+            "HK ADC 2", "Level shifter", "Config flash")
+    add(sat, "Payload data handling unit", "subsystem", "electronics", mass=2.1, maturity="modified",
+        t_pred_min=-5.0, t_pred_max=35.0, t_op_min=-30.0, t_op_max=60.0, blocks=[block[n] for n in pdhu],
+        notes="The board drawn in the power tree")
+
+    # -- platform -----------------------------------------------------------------------------------------
+    st = add(sat, "Structure", "subsystem", "mechanical", t_pred_min=-15.0, t_pred_max=40.0, mass_alloc=36.0)
+    add(st, "Honeycomb panel", "part", "mechanical", qty=6, material="Al 5056 core, Al 2024 skins", mass=2.8,
+        maturity="new", t_op_min=-100.0, t_op_max=100.0, **shot(0.99999))
+    add(st, "Launch adapter ring", "part", "mechanical", material="Al 7075-T7351", mass=3.5, maturity="modified")
+    add(st, "Insert", "part", "mechanical", qty=180, material="Ti-6Al-4V", mass=0.006, maturity="off-the-shelf")
+    add(st, "Fastener M5", "part", "mechanical", qty=220, material="A286", mass=0.004, maturity="off-the-shelf",
+        **shot(0.9999999))
+
+    mech = add(sat, "Mechanisms", "subsystem", "mechanical", t_pred_min=-40.0, t_pred_max=60.0)
+    add(mech, "Hold-down and release", "part", "mechanical", qty=4, mass=0.35, maturity="off-the-shelf",
+        t_op_min=-50.0, t_op_max=80.0, **shot(0.9995, rel_source="supplier lot test"))
+    add(mech, "Solar array hinge", "part", "mechanical", qty=4, mass=0.15, maturity="modified",
+        t_op_min=-60.0, t_op_max=90.0, **shot(0.9998))
+
+    eps = add(sat, "Electrical power", "subsystem", "electronics", t_pred_min=-5.0, t_pred_max=35.0)
+    add(eps, "Solar array wing", "part", "electronics", qty=2, mass=4.5, maturity="modified",
+        t_pred_min=-80.0, t_pred_max=85.0, t_op_min=-100.0, t_op_max=100.0, **rate(300.0))
+    add(eps, "Battery string (8s Li-ion)", "part", "electronics", qty=8, k_required=7, mass=0.6,
+        maturity="off-the-shelf", t_pred_min=10.0, t_pred_max=25.0, t_op_min=0.0, t_op_max=40.0, **rate(200.0))
+    add(eps, "PCDU", "part", "electronics", mass=4.2, maturity="modified", power=8.0, t_op_min=-20.0,
+        t_op_max=50.0, **rate(1500.0))
+
+    obc = add(sat, "On-board computer", "subsystem", "electronics", t_pred_min=-5.0, t_pred_max=35.0)
+    add(obc, "OBC module", "part", "electronics", qty=2, k_required=1, redundancy="cold", mass=1.8,
+        maturity="off-the-shelf", power=6.0, t_op_min=-20.0, t_op_max=50.0, **rate(2000.0))
+
+    ttc = add(sat, "TT&C", "subsystem", "electronics", t_pred_min=-5.0, t_pred_max=35.0)
+    add(ttc, "S-band transceiver", "part", "electronics", qty=2, k_required=1, mass=0.9,
+        maturity="off-the-shelf", power=4.0, t_op_min=-20.0, t_op_max=50.0, **rate(1500.0))
+    add(ttc, "S-band patch antenna", "part", "electronics", qty=2, k_required=1, mass=0.1,
+        maturity="off-the-shelf", t_pred_min=-70.0, t_pred_max=70.0, t_op_min=-100.0, t_op_max=100.0, **rate(10.0))
+    add(ttc, "X-band transmitter", "part", "electronics", mass=1.2, maturity="modified", power=25.0, duty=0.05,
+        t_op_min=-20.0, t_op_max=50.0, blocks=[block["X-band TX"]], **rate(1200.0))
+
+    aocs = add(sat, "AOCS", "subsystem", "electronics", t_pred_min=-5.0, t_pred_max=35.0)
+    add(aocs, "Reaction wheel", "part", "mechanical", qty=4, k_required=3, mass=0.95, maturity="off-the-shelf",
+        power=4.0, t_op_min=-20.0, t_op_max=60.0, **rate(1000.0, rel_source="supplier, bearing life"))
+    add(aocs, "Star tracker", "part", "optics", qty=3, k_required=2, mass=0.5, maturity="off-the-shelf",
+        power=1.5, t_op_min=-30.0, t_op_max=60.0, **rate(800.0))
+    add(aocs, "Magnetorquer", "part", "electronics", qty=3, mass=0.4, maturity="off-the-shelf", power=0.5,
+        duty=0.3, **rate(50.0))
+    add(aocs, "Fine sun sensor", "part", "optics", qty=6, k_required=4, mass=0.05, maturity="off-the-shelf",
+        t_pred_min=-60.0, t_pred_max=80.0, t_op_min=-80.0, t_op_max=100.0, **rate(30.0))
+    add(aocs, "Gyro unit", "part", "electronics", mass=0.7, maturity="off-the-shelf", power=3.0,
+        t_op_min=-20.0, t_op_max=50.0, **rate(1500.0))
+
+    th = add(sat, "Thermal control", "subsystem", "thermal")
+    add(th, "MLI blanket", "part", "thermal", qty=8, mass=0.3, material="Kapton / Mylar, 20 layers",
+        maturity="modified", status="manufactured")
+    add(th, "Heater circuit", "part", "thermal", qty=24, k_required=12, mass=0.01, maturity="off-the-shelf",
+        power=0.8, duty=0.4, **rate(100.0))
+    add(th, "Thermistor", "part", "thermal", qty=32, k_required=24, mass=0.002, maturity="off-the-shelf",
+        **rate(5.0))
+    add(th, "Radiator with OSRs", "part", "thermal", mass=1.2, material="Al 6061-T6, OSR tiles", maturity="new")
+
+    add(sat, "Harness", "subsystem", "harness", mass=4.5, maturity="new", **rate(50.0))
+
+    # -- the development models ---------------------------------------------------------------------------
+    p.settings.update({"thermal_margin_c": 10.0, "system_mass_margin": 0.20})
+    p.system = {"items": items}
+    now = snapshot(p.to_dict())
+
+    def variant(**changes: dict) -> list[dict]:
+        out = copy.deepcopy(now["items"])
+        named = {i["name"]: i for i in out}
+        for name, change in changes.items():
+            named[name.replace("_", " ")].update(change)
+        return out
+
+    def model(level: str, rev: str, status: str, date: str, notes: str, item_list: list[dict] | None) -> dict:
+        m = {"id": uuid.uuid4().hex[:12], "level": level, "rev": rev, "status": status, "date": date,
+             "notes": notes}
+        if item_list is not None:
+            m["snapshot"] = {**copy.deepcopy(now), "items": item_list}
+        return m
+
+    def planned(item_list: list[dict]) -> list[dict]:
+        for i in item_list:
+            i["status"] = "planned"
+        return item_list
+
+    # the breadboard: single string, an aluminium M1 and an off-the-shelf mount, no FPA heater control
+    bbm = variant(**{"Primary mirror M1": {"material": "Al 6061-T6 (BBM)", "mass": 2.4},
+                     "M1 bipod flexure": {"material": "Al 7075-T6", "mass": 0.05},
+                     "OBC module": {"qty": 1, "k_required": 0},
+                     "S-band transceiver": {"qty": 1, "k_required": 0},
+                     "Reaction wheel": {"qty": 3, "k_required": 0}})
+    bbm = [i for i in bbm if i["name"] != "FPA heater"]
+    for i in bbm:
+        i["status"] = "tested"
+    # EM rev A: flight design, but aluminium bipods and the first focus mechanism
+    em_a = variant(**{"M1 bipod flexure": {"material": "Al 7075-T6", "mass": 0.05, "t_op_min": -30.0,
+                                           "t_op_max": 60.0},
+                      "M2 focus mechanism": {"rel_value": 800.0, "mass": 0.55}})
+    p.system = {
+        "items": items,
+        "models": [
+            model("BBM", "A", "complete", "2026-03", "Breadboard: single string, aluminium M1", bbm),
+            model("EM", "A", "complete", "2026-07", "First engineering model", em_a),
+            model("EM", "B", "in test", "2026-11",
+                  "Ti-6Al-4V bipods after the thermal test showed M1 distortion; new focus-mechanism bearing", None),
+            model("QM", "A", "planned", "2027-04", "Qualification model", planned(copy.deepcopy(now["items"]))),
+            model("FM", "A", "planned", "2027-12", "Flight model", planned(copy.deepcopy(now["items"]))),
+        ],
+    }
+    p.system["active_model"] = p.system["models"][2]["id"]
+    return p

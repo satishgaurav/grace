@@ -88,6 +88,109 @@ export interface Project {
   signal_links?: SignalLink[];
   /** Signal links a KiCad import found, until the user accepts or dismisses them. */
   link_suggestions?: LinkSuggestion[];
+  /** The whole spacecraft: product tree and development models (see system.ts). */
+  system?: SystemData;
+}
+
+/** One item of the product tree (system > subsystem > assembly > part); its fields are schema.system.item_fields. */
+export interface SystemItem {
+  id: string;
+  parent: string | null;
+  name: string;
+  /** power-tree blocks this item stands for (their failure rate and power count for it) */
+  blocks?: string[];
+  [key: string]: unknown;
+}
+
+/** What a development model keeps of the project while another one is shown. */
+export interface ModelSnapshot {
+  system_states: string[];
+  blocks: Block[];
+  connections: Connection[];
+  redundancy_groups: RedundancyGroup[];
+  signal_links: SignalLink[];
+  items: SystemItem[];
+}
+
+/** A development model (BBM, EM, QM, FM ...) at one revision. */
+export interface SystemModel {
+  id: string;
+  level: string;
+  rev: string;
+  status: string;
+  date: string;
+  notes: string;
+  /** frozen content; absent on the active model (the project shows it) */
+  snapshot?: ModelSnapshot;
+}
+
+export interface SystemData {
+  items: SystemItem[];
+  models?: SystemModel[];
+  active_model?: string | null;
+}
+
+export interface SystemItemResult {
+  id: string;
+  name: string;
+  level: string;
+  discipline: string;
+  depth: number;
+  qty: number;
+  mass: number;
+  mass_margin: number;
+  power: number;
+  r_mission: number;
+  unrel: number;
+  has_rel: boolean;
+  rel_missing: boolean;
+  t_env: [number, number] | null;
+  t_margin: number | null;
+  n_parts: number;
+}
+
+export interface SystemResult {
+  items: SystemItemResult[];
+  mission_h: number;
+  mass: number;
+  mass_margin: number;
+  system_margin: number;
+  mass_total: number;
+  power: number;
+  r_mission: number;
+  curve: [number, number][];
+  issues: { item_id: string | null; severity: "error" | "warn" | "info"; message: string }[];
+  by_discipline: Record<
+    string,
+    { mass: number; mass_margin: number; power: number; n_parts: number }
+  >;
+}
+
+export interface ModelSummary {
+  id: string;
+  label: string;
+  mass: number;
+  mass_total: number;
+  power: number;
+  r_mission: number | null;
+  n_items: number;
+  n_parts: number;
+  n_blocks: number;
+  issues: number;
+}
+
+export interface ModelComparison {
+  a: ModelSummary;
+  b: ModelSummary;
+  items: {
+    id: string;
+    name: string;
+    change: "added" | "removed" | "changed";
+    fields: { key: string; label: string; a: unknown; b: unknown }[];
+  }[];
+  blocks: { added: string[]; removed: string[]; changed: string[] };
+  /** items whose status alone changed */
+  status_only: number;
 }
 
 export interface LinkSuggestion {
@@ -127,6 +230,11 @@ export interface Schema {
   redundancy_choices: string[];
   defaults: Record<Kind, { params: Params; ports: Port[] }>;
   data: DataSchema;
+  system: {
+    item_fields: Record<string, FieldSpec[]>;
+    model_fields: FieldSpec[];
+    model_names: Record<string, string>;
+  };
 }
 
 export type DataRole =
@@ -518,6 +626,7 @@ export interface AnalyzeResponse {
   analysis: Analysis;
   reliability: Reliability;
   data?: DataResult;
+  system?: SystemResult | null;
 }
 
 export interface ImportReport {

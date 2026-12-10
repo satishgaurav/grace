@@ -1,0 +1,433 @@
+"""The whole spacecraft: its product tree, discipline by discipline, and the development models it goes
+through (BBM, EM, STM, QM, PFM, FM ...).
+
+A project's ``system`` holds
+
+items         the product tree - system > subsystem > assembly > part - one dict per item (see ITEM_FIELDS)
+              with ``id``, ``parent`` (None at the top) and ``blocks``: the power-tree blocks the item stands
+              for, so an electronics unit drawn on the board takes its failure rate and power from there
+models        the development models and their revisions, oldest first. The project shows the active one;
+              every other model keeps a frozen copy of what it was (``snapshot``: the product tree and the
+              power tree, see SNAPSHOT_KEYS)
+active_model  the id of the model shown, or None before the first one
+
+Roll-ups (``compute``), per item and for the whole spacecraft:
+
+mass          unit mass x quantity, children included; "with margin" adds the maturity margin of each item
+              (off-the-shelf 5 %, modified 10 %, new 20 %), and the system margin is added on top at the end
+power         orbit-average: power while operating x operating share x the units powered (a cold spare is off)
+reliability   R(t) of each item: its own part (failure rate or one-shot success), its children in series and
+              its linked power-tree blocks, then k-of-n over its quantity (hot: binomial; cold: standby, as for
+              a constant failure rate, switching assumed perfect)
+temperature   each item's predicted range (or its nearest parent's) against its operating limits, with the
+              project's thermal margin
+"""
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass, field
+
+from . import reliability as rel
+from .analysis import AnalysisResult, analyze, subset_summary
+from .model import FieldSpec, Project
+
+LEVELS = ("system", "subsystem", "assembly", "part")
+DISCIPLINES = ("electronics", "mechanical", "optics", "thermal", "propulsion", "harness", "software", "other")
+# mass margin by design maturity (ESA margin philosophy: off-the-shelf 5 %, modified 10 %, new design 20 %)
+MATURITY_MARGIN = {"off-the-shelf": 0.05, "modified": 0.10, "new": 0.20}
+REL_MODELS = ("none", "failure rate", "one-shot")
+ITEM_STATUS = ("planned", "in design", "ordered", "manufactured", "tested", "integrated")
+# ECSS-E-HB-10-02 model philosophy
+MODEL_LEVELS = ("BBM", "EM", "STM", "EQM", "QM", "PFM", "FM", "FS")
+MODEL_NAMES = {"BBM": "Breadboard model", "EM": "Engineering model", "STM": "Structural-thermal model",
+               "EQM": "Engineering qualification model", "QM": "Qualification model", "PFM": "Protoflight model",
+               "FM": "Flight model", "FS": "Flight spare"}
+MODEL_STATUS = ("planned", "in build", "in test", "complete", "retired")
+# what a model keeps of the project; settings (mission, ambient ...) belong to the project, not a model
+SNAPSHOT_KEYS = ("system_states", "blocks", "connections", "redundancy_groups", "signal_links")
+
+KG = (("g", 1e-3), ("kg", 1.0))
+
+ITEM_FIELDS: dict[str, list[FieldSpec]] = {
+    "Item": [
+        FieldSpec("name", "Name", "str", "New item"),
+        FieldSpec("level", "Level", "choice", "assembly", choices=LEVELS),
+        FieldSpec("discipline", "Discipline", "choice", "mechanical", choices=DISCIPLINES),
+        FieldSpec("qty", "Quantity", "int", 1, "", 1.0, 1, 10000, 0,
+                  tip="Identical units installed. Mass, power and failure rate count each one."),
+        FieldSpec("part_no", "Part / drawing number", "str", ""),
+        FieldSpec("manufacturer", "Manufacturer", "str", ""),
+        FieldSpec("material", "Material", "str", "",
+                  tip="e.g. Al 6061-T6, Ti-6Al-4V, Invar 36, CFRP, Zerodur, A286 (fasteners)."),
+        FieldSpec("status", "Status", "choice", "planned", choices=ITEM_STATUS,
+                  tip="Where this item is in the model now shown."),
+        FieldSpec("notes", "Notes", "str", ""),
+    ],
+    "Mass": [
+        FieldSpec("mass", "Unit mass", "float", 0.0, "kg", 1.0, 0, 1e6, 3, units=KG,
+                  tip="One unit, without its children (they add their own)."),
+        FieldSpec("maturity", "Maturity", "choice", "new", choices=tuple(MATURITY_MARGIN),
+                  labels=("off-the-shelf (+5 %)", "modified (+10 %)", "new design (+20 %)"),
+                  tip="Sets the mass margin: off-the-shelf 5 %, modified 10 %, new 20 % (ESA margin philosophy)."),
+        FieldSpec("mass_alloc", "Allocation (0 = none)", "float", 0.0, "kg", 1.0, 0, 1e6, 3, units=KG,
+                  tip="The mass this item may have, all units and children with their margins."),
+    ],
+    "Power": [
+        FieldSpec("power", "Power while operating", "float", 0.0, "W", 1.0, 0, 1e6, 3,
+                  tip="One unit. Left at 0 on an item linked to power-tree blocks, it takes their input power."),
+        FieldSpec("duty", "Operating share of mission", "float", 1.0, "%", 0.01, 0, 1, 1,
+                  tip="Averages the power and scales the failure rate (none while off)."),
+    ],
+    "Temperature": [
+        FieldSpec("t_op_min", "Operating min", "float", 0.0, "degC", 1.0, -273, 2000, 1,
+                  tip="Operating (qualification) limits. Min = max: no limits given."),
+        FieldSpec("t_op_max", "Operating max", "float", 0.0, "degC", 1.0, -273, 2000, 1),
+        FieldSpec("t_pred_min", "Predicted min", "float", 0.0, "degC", 1.0, -273, 2000, 1,
+                  tip="From the thermal analysis, for this item and everything inside it that has none of its "
+                      "own. Min = max: take the parent's."),
+        FieldSpec("t_pred_max", "Predicted max", "float", 0.0, "degC", 1.0, -273, 2000, 1),
+    ],
+    "Reliability": [
+        FieldSpec("rel_model", "Reliability data", "choice", "none", choices=REL_MODELS,
+                  tip="Failure rate: a constant rate (MTBF or FIT, e.g. a bearing, a heater). One-shot: a chance of "
+                      "success for an event (a hold-down release, a deployment). Its children and linked blocks "
+                      "count either way."),
+        FieldSpec("rel_unit", "Given as", "choice", "FIT", choices=("MTBF (h)", "MTBF (Mh)", "FIT")),
+        FieldSpec("rel_value", "MTBF / FIT", "float", 0.0, "", 1.0, 0, 1e13, 3),
+        FieldSpec("p_success", "Chance of success", "float", 0.999, "", 1.0, 0, 1, 6,
+                  tip="One-shot items: each unit's chance of working when called on."),
+        FieldSpec("k_required", "Units required (0 = all)", "int", 0, "", 1.0, 0, 10000, 0,
+                  tip="k of the quantity installed must work, e.g. 3 of 4 reaction wheels."),
+        FieldSpec("redundancy", "Spares are", "choice", "hot", choices=("hot", "cold"),
+                  tip="Hot: all units run. Cold: spares stay off until needed (no power, no wear)."),
+        FieldSpec("rel_source", "Data source", "str", "",
+                  tip="e.g. NPRD-2016, ECSS-Q-HB-30-08, supplier test data."),
+    ],
+}
+
+MODEL_FIELDS = [
+    FieldSpec("level", "Model", "choice", "EM", choices=MODEL_LEVELS),
+    FieldSpec("rev", "Revision", "str", "A"),
+    FieldSpec("status", "Status", "choice", "planned", choices=MODEL_STATUS),
+    FieldSpec("date", "Date", "str", "", tip="e.g. the build or test date, 2027-03."),
+    FieldSpec("notes", "What changed", "str", ""),
+]
+
+ITEM_DEFAULTS = {f.key: f.default for fs in ITEM_FIELDS.values() for f in fs}
+ITEM_LABELS = {f.key: f.label for fs in ITEM_FIELDS.values() for f in fs}
+
+
+def _num(item: dict, key: str) -> float:
+    try:
+        return float(item.get(key, ITEM_DEFAULTS.get(key, 0.0)) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _get(item: dict, key: str):
+    return item.get(key, ITEM_DEFAULTS.get(key))
+
+
+def model_label(m: dict) -> str:
+    rev = str(m.get("rev", "")).strip()
+    return f"{m.get('level', '?')}{' rev ' + rev if rev else ''}"
+
+
+# ----------------------------------------------------------------------------------------------------------
+# models
+# ----------------------------------------------------------------------------------------------------------
+def snapshot(d: dict) -> dict:
+    """What a model keeps of a project dict: its power tree and product tree."""
+    return copy.deepcopy({**{k: d.get(k, []) for k in SNAPSHOT_KEYS},
+                          "items": (d.get("system") or {}).get("items", [])})
+
+
+def model_view(d: dict, model_id: str | None) -> dict:
+    """The project dict as it was (or is) in one model."""
+    sysd = d.get("system") or {}
+    if model_id is None or model_id == sysd.get("active_model"):
+        return d
+    m = next((m for m in sysd.get("models", []) if m.get("id") == model_id), None)
+    if m is None:
+        raise KeyError(model_id)
+    snap = m.get("snapshot") or {}
+    out = {**d, **{k: copy.deepcopy(snap.get(k, [])) for k in SNAPSHOT_KEYS}}
+    out["system"] = {**sysd, "items": copy.deepcopy(snap.get("items", []))}
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------
+# roll-ups
+# ----------------------------------------------------------------------------------------------------------
+@dataclass
+class ItemResult:
+    id: str
+    name: str
+    level: str
+    discipline: str
+    depth: int
+    qty: int
+    mass: float = 0.0  # kg, all units and children, no margin
+    mass_margin: float = 0.0  # kg, with each item's maturity margin
+    power: float = 0.0  # W, orbit average, all units and children
+    r_mission: float = 1.0
+    unrel: float = 0.0  # 1 - R(mission)
+    has_rel: bool = False  # some reliability data below or on it
+    rel_missing: bool = False  # a leaf with no reliability data
+    t_env: list[float] | None = None  # predicted range it sees
+    t_margin: float | None = None  # smallest distance to its operating limits
+    n_parts: int = 0  # leaf units, quantities multiplied
+
+
+@dataclass
+class SystemIssue:
+    item_id: str | None
+    severity: str  # error | warn | info
+    message: str
+
+
+@dataclass
+class SystemResult:
+    items: list[ItemResult]
+    mission_h: float
+    mass: float = 0.0
+    mass_margin: float = 0.0
+    system_margin: float = 0.2
+    mass_total: float = 0.0  # with item margins and the system margin
+    power: float = 0.0
+    r_mission: float = 1.0
+    curve: list[list[float]] = field(default_factory=list)
+    issues: list[SystemIssue] = field(default_factory=list)
+    by_discipline: dict[str, dict] = field(default_factory=dict)
+
+
+def _combine(r_unit: float, qty: int, k: int, cold: bool) -> float:
+    """k of qty identical units, each surviving with r_unit."""
+    if k >= qty:
+        return r_unit ** qty
+    if not cold:
+        return rel.k_of_n_reliability(r_unit, qty, k)
+    # cold standby with a constant rate: k run, failures arrive as a Poisson stream of k*lam*t, and the
+    # system lasts while no more than qty-k have arrived (r_unit carries lam*t = -ln r_unit)
+    r_k = r_unit ** k
+    if r_k <= 0.0:
+        return 0.0
+    x = -math.log(r_k)
+    return min(1.0, r_k * sum(x ** i / math.factorial(i) for i in range(qty - k + 1)))
+
+
+def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemResult | None:
+    """The spacecraft roll-ups; None when the project has no product tree."""
+    items = [i for i in project.system.get("items", []) if isinstance(i, dict) and i.get("id")]
+    if not items:
+        return None
+    st = project.settings
+    mission = float(st.get("mission_h", 8760.0))
+    t_margin_req = float(st.get("thermal_margin_c", 10.0))
+    sys_margin = float(st.get("system_mass_margin", 0.20))
+    analysis = analysis or analyze(project)
+
+    by_id = {i["id"]: i for i in items}
+    kids: dict[str | None, list[dict]] = {}
+    for i in items:
+        parent = i.get("parent") if i.get("parent") in by_id else None
+        kids.setdefault(parent, []).append(i)
+
+    # linked power-tree blocks: their reliability (as one section) and the power they take
+    linked: dict[str, tuple[rel.ReliabilityResult | None, float]] = {}
+    for i in items:
+        bids = {b for b in i.get("blocks", []) or [] if b in project.blocks}
+        if bids:
+            r = rel.compute(project, analysis, block_ids=bids)
+            s = subset_summary(analysis, project, bids)
+            linked[i["id"]] = (r if r.lam_sys > 0 or r._groups or r._redundant else None,
+                               s.p_in_external + s.p_in_internal)
+
+    def qk(i: dict) -> tuple[int, int, bool]:
+        qty = max(1, int(_num(i, "qty")))
+        k = int(_num(i, "k_required"))
+        return qty, (qty if k <= 0 or k > qty else k), _get(i, "redundancy") == "cold"
+
+    def r_unit(i: dict, t: float) -> float:
+        r = 1.0
+        model = _get(i, "rel_model")
+        if model == "failure rate":
+            lam = rel.base_rate(str(_get(i, "rel_unit")), _num(i, "rel_value"))
+            r *= math.exp(-lam * min(max(_num(i, "duty"), 0.0), 1.0) * t)
+        elif model == "one-shot" and t > 0:
+            r *= min(max(_num(i, "p_success"), 0.0), 1.0)
+        lk = linked.get(i["id"])
+        if lk and lk[0] is not None:
+            r *= lk[0].reliability(t)
+        for c in kids.get(i["id"], []):
+            r *= r_item(c, t)
+        return r
+
+    def r_item(i: dict, t: float) -> float:
+        qty, k, cold = qk(i)
+        return _combine(r_unit(i, t), qty, k, cold)
+
+    out: list[ItemResult] = []
+    issues: list[SystemIssue] = []
+    disc: dict[str, dict] = {}
+    no_rel: list[str] = []
+    no_mass: list[str] = []
+
+    def own_rel(i: dict) -> bool:
+        lk = linked.get(i["id"])
+        return (_get(i, "rel_model") == "failure rate" and _num(i, "rel_value") > 0) or \
+            _get(i, "rel_model") == "one-shot" or bool(lk and lk[0] is not None)
+
+    def walk(i: dict, depth: int, env: list[float] | None) -> ItemResult:
+        qty, k, cold = qk(i)
+        lo, hi = _num(i, "t_pred_min"), _num(i, "t_pred_max")
+        env = [lo, hi] if lo < hi else env
+        res = ItemResult(i["id"], str(i.get("name", "")), str(_get(i, "level")), str(_get(i, "discipline")),
+                         depth, qty, t_env=env)
+        out.append(res)
+        children = [walk(c, depth + 1, env) for c in kids.get(i["id"], [])]
+
+        unit_mass = _num(i, "mass")
+        margin = MATURITY_MARGIN.get(str(_get(i, "maturity")), 0.2)
+        res.mass = qty * (unit_mass + sum(c.mass for c in children))
+        res.mass_margin = qty * (unit_mass * (1 + margin) + sum(c.mass_margin for c in children))
+        lk = linked.get(i["id"])
+        unit_power = _num(i, "power") or (lk[1] if lk else 0.0)
+        powered = k if cold else qty  # cold spares are off
+        own_p = unit_power * min(max(_num(i, "duty"), 0.0), 1.0)
+        res.power = powered * own_p + qty * sum(c.power for c in children)
+        res.r_mission = r_item(i, mission)
+        res.unrel = 1.0 - res.r_mission
+        res.has_rel = own_rel(i) or any(c.has_rel for c in children)
+        res.n_parts = qty * (sum(c.n_parts for c in children) if children else 1)
+        if not children:
+            res.rel_missing = not own_rel(i)
+            if res.rel_missing:
+                no_rel.append(res.name)
+            if unit_mass <= 0:
+                no_mass.append(res.name)
+            dd = disc.setdefault(res.discipline, {"mass": 0.0, "mass_margin": 0.0, "power": 0.0, "n_parts": 0})
+            dd["n_parts"] += res.n_parts
+        # a parent's own mass and power count for its own discipline; children for theirs
+        dd = disc.setdefault(res.discipline, {"mass": 0.0, "mass_margin": 0.0, "power": 0.0, "n_parts": 0})
+        dd["mass"] += qty * unit_mass
+        dd["mass_margin"] += qty * unit_mass * (1 + margin)
+        dd["power"] += powered * own_p
+
+        alloc = _num(i, "mass_alloc")
+        if alloc > 0 and res.mass_margin > alloc:
+            issues.append(SystemIssue(i["id"], "error", f"{res.name}: {res.mass_margin:.3g} kg with margin is "
+                                      f"over its {alloc:.3g} kg allocation by {res.mass_margin - alloc:.3g} kg"))
+        tmin, tmax = _num(i, "t_op_min"), _num(i, "t_op_max")
+        if env and tmin < tmax:
+            res.t_margin = min(env[0] - tmin, tmax - env[1])
+            if res.t_margin < 0:
+                issues.append(SystemIssue(i["id"], "error",
+                                          f"{res.name}: predicted {env[0]:g} to {env[1]:g} °C is outside its "
+                                          f"operating limits {tmin:g} to {tmax:g} °C"))
+            elif res.t_margin < t_margin_req:
+                issues.append(SystemIssue(i["id"], "warn",
+                                          f"{res.name}: only {res.t_margin:g} °C from its operating limits "
+                                          f"({t_margin_req:g} °C wanted)"))
+        if _get(i, "rel_model") == "failure rate" and _num(i, "rel_value") <= 0:
+            issues.append(SystemIssue(i["id"], "warn", f"{res.name}: failure rate chosen but no MTBF/FIT given"))
+        if int(_num(i, "k_required")) > qty:
+            issues.append(SystemIssue(i["id"], "warn", f"{res.name}: needs {int(_num(i, 'k_required'))} units "
+                                      f"but has {qty} - counted as all of them"))
+        return res
+
+    roots = [walk(i, 0, None) for i in kids.get(None, [])]
+    result = SystemResult(out, mission, system_margin=sys_margin, by_discipline=disc)
+    result.mass = sum(r.mass for r in roots)
+    result.mass_margin = sum(r.mass_margin for r in roots)
+    result.mass_total = result.mass_margin * (1 + sys_margin)
+    result.power = sum(r.power for r in roots)
+    result.r_mission = math.prod(r.r_mission for r in roots)
+    t_max = 2.0 * mission
+    root_items = kids.get(None, [])
+    result.curve = [[t, math.prod(r_item(i, t) for i in root_items)]
+                    for t in (t_max * n / 80 for n in range(81))]
+    if no_rel:
+        issues.append(SystemIssue(None, "info", f"No reliability data for {len(no_rel)} item(s): "
+                                  f"{', '.join(no_rel[:6])}{' ...' if len(no_rel) > 6 else ''}"))
+    if no_mass:
+        issues.append(SystemIssue(None, "info", f"No mass for {len(no_mass)} item(s): "
+                                  f"{', '.join(no_mass[:6])}{' ...' if len(no_mass) > 6 else ''}"))
+    sev = {"error": 0, "warn": 1, "info": 2}
+    result.issues = sorted(issues, key=lambda x: sev[x.severity])
+    return result
+
+
+# ----------------------------------------------------------------------------------------------------------
+# comparing models
+# ----------------------------------------------------------------------------------------------------------
+def _summary(d: dict) -> dict:
+    p = Project.from_dict(d)
+    r = compute(p)
+    return {"mass": r.mass if r else 0.0, "mass_total": r.mass_total if r else 0.0,
+            "power": r.power if r else 0.0, "r_mission": r.r_mission if r else None,
+            "n_items": len(r.items) if r else 0, "n_parts": sum(i.n_parts for i in r.items if i.depth == 0) if r else 0,
+            "n_blocks": len(p.blocks),
+            "issues": sum(1 for x in r.issues if x.severity != "info") if r else 0}
+
+
+def _items_diff(a: list[dict], b: list[dict]) -> tuple[list[dict], int]:
+    """Items added, removed or changed in design from a to b, and how many changed only their status (where
+    they are in the build, not what they are)."""
+    ia = {i["id"]: i for i in a if isinstance(i, dict) and i.get("id")}
+    ib = {i["id"]: i for i in b if isinstance(i, dict) and i.get("id")}
+    rows = []
+    status_only = 0
+    for iid, i in ib.items():
+        if iid not in ia:
+            rows.append({"id": iid, "name": i.get("name", ""), "change": "added", "fields": []})
+    for iid, i in ia.items():
+        if iid not in ib:
+            rows.append({"id": iid, "name": i.get("name", ""), "change": "removed", "fields": []})
+            continue
+        j = ib[iid]
+        fields = []
+        for key in sorted(set(i) | set(j)):
+            if key in ("id", "status") or key.endswith("__unit"):
+                continue
+            va, vb = i.get(key, ITEM_DEFAULTS.get(key)), j.get(key, ITEM_DEFAULTS.get(key))
+            if va != vb:
+                fields.append({"key": key, "label": ITEM_LABELS.get(key, key), "a": va, "b": vb})
+        if fields:
+            rows.append({"id": iid, "name": j.get("name", ""), "change": "changed", "fields": fields})
+        elif _get(i, "status") != _get(j, "status"):
+            status_only += 1
+    order = {"changed": 0, "added": 1, "removed": 2}
+    return sorted(rows, key=lambda r: (order[r["change"]], str(r["name"]))), status_only
+
+
+def _blocks_diff(a: list[dict], b: list[dict]) -> dict:
+    ba = {x["id"]: x for x in a if isinstance(x, dict) and x.get("id")}
+    bb = {x["id"]: x for x in b if isinstance(x, dict) and x.get("id")}
+
+    def name(x: dict) -> str:
+        return str(x.get("name") or x.get("id"))
+
+    def same(x: dict, y: dict) -> bool:  # where it sits on the canvas is no change to the design
+        skip = {"x", "y"}
+        return {k: v for k, v in x.items() if k not in skip} == {k: v for k, v in y.items() if k not in skip}
+
+    return {"added": [name(x) for k, x in bb.items() if k not in ba],
+            "removed": [name(x) for k, x in ba.items() if k not in bb],
+            "changed": [name(bb[k]) for k in ba if k in bb and not same(ba[k], bb[k])]}
+
+
+def compare(d: dict, a: str, b: str) -> dict:
+    """Two models side by side: their roll-ups, the product-tree items added, removed or changed from a to b,
+    and the power-tree blocks likewise."""
+    da, db = model_view(d, a), model_view(d, b)
+    models = {m.get("id"): m for m in (d.get("system") or {}).get("models", [])}
+    items, status_only = _items_diff(da["system"].get("items", []), db["system"].get("items", []))
+    return {
+        "a": {"id": a, "label": model_label(models.get(a, {})), **_summary(da)},
+        "b": {"id": b, "label": model_label(models.get(b, {})), **_summary(db)},
+        "items": items,
+        "status_only": status_only,
+        "blocks": _blocks_diff(da.get("blocks", []), db.get("blocks", [])),
+    }

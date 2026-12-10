@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
+  CircuitBoard,
   AlignHorizontalDistributeCenter,
   Cpu,
   Info,
@@ -22,6 +23,7 @@ import {
   FolderOpen,
   Globe,
   Redo2,
+  Satellite,
   Save,
   SaveAll,
   Sparkles,
@@ -138,6 +140,52 @@ const PANES: { pane: Pane; icon: ReactNode; label: string }[] = [
     label: "Arrange toolbar",
   },
 ];
+
+/** The board (power tree, reliability, data) or the whole satellite (product tree, models). */
+function WorkspaceSwitch() {
+  const workspace = useView((s) => s.workspace);
+  const setWorkspace = useView((s) => s.setWorkspace);
+  const labels = useContext(Labels);
+  const options = [
+    {
+      id: "board",
+      icon: <CircuitBoard size={14} />,
+      label: "Board",
+      tip: "Power tree, reliability, FMECA and data rates",
+    },
+    {
+      id: "satellite",
+      icon: <Satellite size={14} />,
+      label: "Satellite",
+      tip: "Product tree of the whole spacecraft, its budgets and development models",
+    },
+  ] as const;
+  return (
+    <div
+      className="mr-1 flex rounded border border-slate-300 bg-white p-0.5"
+      role="group"
+      aria-label="Workspace"
+    >
+      {options.map((o) => (
+        <Tip key={o.id} name={o.label} detail={o.tip}>
+          <button
+            aria-pressed={workspace === o.id}
+            aria-label={o.label}
+            onClick={() => setWorkspace(o.id)}
+            className={
+              workspace === o.id
+                ? "flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-white"
+                : "flex items-center gap-1 rounded px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-100"
+            }
+          >
+            {o.icon}
+            {labels && o.label}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  );
+}
 
 /** Show / hide panes; an active button means the pane is shown. */
 function ViewToggles() {
@@ -341,6 +389,18 @@ export function Toolbar({
     },
     {
       icon: <Sparkles size={14} />,
+      label: "Satellite example",
+      title:
+        "Load a whole Earth-observation satellite: its RC telescope, platform and payload electronics, and its development models (BBM, EM, QM, FM)",
+      run: () =>
+        confirmDiscard() &&
+        void api.example("satellite").then((p) => {
+          load(p, "satellite-example.json");
+          useView.getState().setWorkspace("satellite");
+        }),
+    },
+    {
+      icon: <Sparkles size={14} />,
       label: "Data example",
       title:
         "Load a data-rate example: a push-broom imager's sensor → FPGA → DDR4 + NAND path. The Data tab offers a second one: frame camera + SDR → eMMC → X-band downlink",
@@ -417,6 +477,7 @@ export function Toolbar({
               {dirty && " *"}
             </span>
           </div>
+          <WorkspaceSwitch />
           {compact ? (
             <>
               <ToolMenu icon={<FileText size={14} />} label="File" actions={fileActions} />

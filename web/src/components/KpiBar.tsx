@@ -1,8 +1,8 @@
 import clsx from "clsx";
-import { Activity, Loader2, Zap } from "lucide-react";
+import { Activity, Loader2, Scale, Zap } from "lucide-react";
 import { fit, num, pct } from "../format";
 import { useStore } from "../store";
-import type { AnalyzeResponse, SuccessLevel } from "../types";
+import type { AnalyzeResponse, SuccessLevel, SystemResult } from "../types";
 
 const rmission = (l: SuccessLevel) =>
   l.r_mission === null ? "n/a" : `${(l.r_mission * 100).toFixed(3)} %`;
@@ -65,6 +65,46 @@ export function KpiBar({ data, loading }: { data?: AnalyzeResponse; loading: boo
             {lom.r_mission >= target ? "✓ requirement" : "✗ requirement"}
           </span>
         )}
+      </span>
+      {(errors > 0 || loading) && (
+        <span className={clsx("flex items-center gap-1", errors && "text-red-700")}>
+          {loading && <Loader2 size={12} className="animate-spin text-slate-400" />}
+          {errors > 0 && `${errors} error${errors === 1 ? "" : "s"}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The satellite's headline numbers: mass with margins, orbit-average power, reliability over the mission. */
+export function SystemKpis({ data, loading }: { data?: SystemResult | null; loading: boolean }) {
+  if (!data)
+    return (
+      <span className="flex items-center gap-1 text-slate-400">
+        {loading && <Loader2 size={12} className="animate-spin" />} no product tree yet
+      </span>
+    );
+  const errors = data.issues.filter((i) => i.severity === "error").length;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" aria-live="polite">
+      <span
+        className="flex items-center gap-1"
+        title={`${num(data.mass, 4)} kg as designed · ${num(data.mass_margin, 4)} kg with item margins · ${num(data.mass_total, 4)} kg with the ${(data.system_margin * 100).toFixed(0)} % system margin`}
+      >
+        <Scale size={13} className="text-slate-500" />
+        <b className="text-slate-900">{num(data.mass_total, 4)} kg</b>
+        <span className="text-slate-500">with margins · {num(data.mass, 4)} kg basic</span>
+      </span>
+      <span className="flex items-center gap-1" title="Orbit-average power">
+        <Zap size={13} className="text-amber-500" />
+        <b className="text-slate-900">{num(data.power, 3)} W</b>
+      </span>
+      <span
+        className="flex items-center gap-1"
+        title="Chance the satellite still works at the end of the mission"
+      >
+        <Activity size={13} className="text-blue-600" />
+        <b className="text-slate-900">R {(data.r_mission * 100).toFixed(2)} %</b>
       </span>
       {(errors > 0 || loading) && (
         <span className={clsx("flex items-center gap-1", errors && "text-red-700")}>

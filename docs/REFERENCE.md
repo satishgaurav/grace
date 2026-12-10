@@ -5,7 +5,9 @@ and the limits. New to Grace? Start with the [README](../README.md).
 
 Grace covers (1) steady-state power / heat estimation of an electronics power architecture,
 (2) system reliability (MTBF, ECSS-Q-ST-30 severity levels, FMECA) from component MTBF/FIT data and
-(3) the data-rate budget: link, RAM, external memory and storage throughput and capacity.
+(3) the data-rate budget: link, RAM, external memory and storage throughput and capacity and (4) the whole
+satellite: its product tree across disciplines, mass / power / reliability / temperature roll-ups and its
+development models (BBM, EM, QM, FM ...) with their revisions.
 The app runs in the browser (React + React Flow, built with Vite+) on a local or hosted FastAPI server that
 runs the Python engine; there is also a CLI. (The Qt desktop app was retired in 0.2.0 - see
 [Changes in 0.2.0](#changes-in-020).)
@@ -512,7 +514,64 @@ during ground contacts).
   stored, downlinked - with the rate reaching each step; the links on the canvas carry arrows the same way, and
   each link has its own connection point on the side of each block facing the other.
 
+## The whole satellite
+
+The **Satellite** workspace (toolbar switch beside the logo; *File > Satellite example* opens a whole
+Earth-observation satellite with a Ritchey-Chrétien telescope) describes the spacecraft as a **product tree**:
+system > subsystem > assembly > part, each item in a discipline (electronics, mechanical, optics, thermal,
+propulsion, harness, software, other). The project file keeps it under `system` (see `src/grace/system.py`).
+
+Each item has a quantity, part/drawing number, manufacturer, material, status (planned ... integrated) and:
+
+* **Mass**: unit mass and maturity, which sets its margin - off-the-shelf 5 %, modified 10 %, new design 20 %
+  (ESA margin philosophy). Masses roll up with quantities: an item's mass is `qty × (own mass + children)`, and
+  the same with each item's margin. The **system margin** (default 20 %, satellite settings: select nothing in
+  the tree) is added on top of the total. An *allocation* is checked against the item's mass with margins.
+* **Power**: power while operating and the operating share of the mission give an orbit average. Of a
+  redundant item only the units that run count: all of them for hot spares, `k` for cold ones.
+* **Temperature**: operating limits, and the predicted range from the thermal analysis. An item without a
+  prediction of its own sees its nearest parent's. Grace reports the margin
+  `min(pred_min − op_min, op_max − pred_max)`: below the project's *thermal margin* (default 10 °C) it warns,
+  below zero it is an error. (Min = max means not given.)
+* **Reliability**: a constant *failure rate* (MTBF or FIT; scaled by the operating share - no failures while
+  off) for wear-out-free parts such as electronics, heaters and bearings over their design life, or a
+  *one-shot* chance of success for events: a hold-down release, a deployment, a mirror surviving launch.
+  The unit's survival is its own figure × its children's (in series) × its linked board blocks'. Then `k` of
+  its `qty` units must work:
+  * hot: `R = Σ_{i≥k} C(n,i) R_u^i (1−R_u)^(n−i)`;
+  * cold (spares off until needed, perfect switching): `R = R_k Σ_{i=0}^{n−k} x^i / i!` with `R_k = R_u^k` and
+    `x = −ln R_k` - exact for constant failure rates.
+* **Power-tree blocks**: an electronics item can stand for blocks drawn on the board (tick them under
+  *Power-tree blocks*). Their reliability - temperature-derated, with their redundancy groups and failure
+  propagation, as on the Board's Reliability tab for that selection - counts for the item, and so does their
+  input power unless the item has its own. In the example, the payload data handling unit is the data
+  example's board and the CMOS detector is its sensor block.
+
+The results below the tree: **Budgets** (each subsystem's mass, with margin, allocation, power, R(mission) and
+share of the satellite's chance of failing; mass and power by discipline), **Reliability** (R(t) over twice
+the mission and the parts most likely to fail), **Issues** and **Models**. The toolbar shows the mass with all
+margins, the orbit-average power and R(mission). Excel/CSV export adds a *Product tree* sheet.
+
+### Development models
+
+A satellite comes to life through models - breadboard (BBM), engineering (EM), structural-thermal (STM),
+engineering qualification (EQM), qualification (QM), protoflight (PFM), flight (FM) and flight spare (FS) -
+each with revisions. **Start model** (bar above the tree) calls what is there now the first model. **New
+revision** freezes the model shown and carries on in its next revision (EM rev A → EM rev B); **New model**
+does the same into another level (EM → QM). Each model keeps its own product tree *and* board (blocks, wiring,
+states, redundancy groups, links); the settings (mission, ambient, margins) are the project's.
+
+Pick a model in the bar to show it: the one shown before is frozen as it is, the other comes back, so the
+Board shows that model's electronics too. The **Models** tab lists them with their status (planned, in build,
+in test, complete, retired), date and what changed, and **compares** two: their mass, power, R(mission),
+item and part counts, and every item added, removed or changed field by field, plus the board blocks added,
+removed or changed (moving a block is not a change). Items whose status alone changed are counted, not
+listed. Every step can be undone.
+
 ## Limits to be aware of
+* The satellite's reliability treats items as independent: a part's failure doesn't propagate to its
+  neighbours (only the board does that), one-shot items count once whatever the time, and wear-out (bearings,
+  batteries, deployables' cycles) is only what its constant rate or chance of success says.
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
 * Data rates are average throughput: no burst/latency or FIFO depth analysis, and memory efficiency is one

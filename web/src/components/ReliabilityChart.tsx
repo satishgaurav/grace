@@ -4,12 +4,19 @@ import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
 import { useResolvedTheme } from "../hooks";
-import type { Reliability } from "../types";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkLineComponent, SVGRenderer]);
 
-/** R(t) of the loss-of-mission success level, with the mission time marked. */
-export function ReliabilityChart({ rel }: { rel?: Reliability }) {
+/** An R(t) curve ([hours, R] points), with the mission time marked. */
+export function ReliabilityChart({
+  curve,
+  missionH,
+  missionLabel,
+}: {
+  curve?: [number, number][];
+  missionH?: number;
+  missionLabel?: string;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
 
@@ -30,7 +37,6 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
 
   useEffect(() => {
     const c = chart.current;
-    const curve = rel?.loss_of_mission.curve ?? [];
     if (!c) return;
     c.setOption(
       {
@@ -58,26 +64,27 @@ export function ReliabilityChart({ rel }: { rel?: Reliability }) {
           {
             type: "line",
             showSymbol: false,
-            data: curve.map(([t, r]) => [t, r * 100]),
+            data: (curve ?? []).map(([t, r]) => [t, r * 100]),
             lineStyle: { width: 2, color: "#2563eb" },
-            markLine: rel
-              ? {
-                  symbol: "none",
-                  label: {
-                    formatter: `mission ${rel.mission_label}`,
-                    fontSize: 10,
-                    position: "insideEndBottom",
-                  },
-                  lineStyle: { type: "dashed", color: "#64748b" },
-                  data: [{ xAxis: rel.mission_h }],
-                }
-              : undefined,
+            markLine:
+              missionH !== undefined
+                ? {
+                    symbol: "none",
+                    label: {
+                      formatter: `mission ${missionLabel ?? ""}`,
+                      fontSize: 10,
+                      position: "insideEndBottom",
+                    },
+                    lineStyle: { type: "dashed", color: "#64748b" },
+                    data: [{ xAxis: missionH }],
+                  }
+                : undefined,
           },
         ],
       },
       true,
     );
-  }, [rel, theme]);
+  }, [curve, missionH, missionLabel, theme]);
 
   return <div ref={el} className="h-full min-h-40 w-full" />;
 }
