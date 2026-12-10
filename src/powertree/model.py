@@ -42,6 +42,9 @@ class FieldSpec:
     decimals: int = 3
     choices: tuple = ()
     tip: str = ""
+    # other display units the UI offers: ((label, scale), ...); the value is always stored in base units, and
+    # the chosen unit is remembered beside it as "<key>__unit"
+    units: tuple = ()
 
 
 COMPONENT_FIELDS = [
@@ -229,6 +232,15 @@ DEFAULT_SETTINGS = {
     # active state, as before. A block that is off in a state fails at dormant_ratio x its reference rate there.
     "state_shares": {},
     "dormant_ratio": 0.1,
+    # data-rate budget (see datarate.py): warn above this share of a link's / memory's / storage's capacity, and
+    # the longest continuous run the storage must hold (s, 0 = no check)
+    "data_max_util": 0.8,
+    "data_run_s": 0.0,
+    "rate_unit": "auto",  # how rates read: auto (links bit/s, memory / storage B/s) | bit | byte
+    # single-event upset rates for the FPGA candidates, upsets per bit per day (configuration, UltraRAM);
+    # defaults: GEO solar minimum behind 100 mil Al, 16 nm UltraScale+ (the CIS125 workbook)
+    "seu_config": 9.18e-12,
+    "seu_uram": 5.29e-9,
 }
 
 
@@ -352,7 +364,8 @@ class Project:
         # branches: [[block id, ...], ...]} - the group works while k of its branches work
         self.redundancy_groups: list[dict] = []
         # non-power dependencies (clock, reference, enable, control/data link): {id, provider, dependent,
-        # label} - the dependent block loses its function when the provider fails (see reliability)
+        # label} - the dependent block loses its function when the provider fails (see reliability). A data
+        # link also has data: true and its interface (standard, lane_rate, lanes, ...; see datarate.py)
         self.signal_links: list[dict] = []
         # signal links a KiCad import found, waiting for the user to accept or dismiss them: {provider,
         # dependent, label, why} - not used by any analysis
@@ -386,28 +399,34 @@ class Project:
         self.link_suggestions = [x for x in self.link_suggestions if bid not in (x["provider"], x["dependent"])]
 
     # -- signal links (non-power dependencies) -------------------------------
-    def add_signal_link(self, provider: str, dependent: str, label: str = "") -> dict:
-        """``dependent`` needs ``provider`` to work (e.g. a sensor and its oscillator); no current flows."""
+    def add_signal_link(self, provider: str, dependent: str, label: str = "", data: bool = False) -> dict:
+        """``dependent`` needs ``provider`` to work (e.g. a sensor and its oscillator); no current flows. Two
+        blocks have one plain link, but any number of data links (main and redundant SpaceWire, two Ethernet
+        ports)."""
         if provider not in self.blocks or dependent not in self.blocks:
             raise ValueError("unknown block")
         if provider == dependent:
             raise ValueError("a block can't depend on itself")
-        if any(l["provider"] == provider and l["dependent"] == dependent for l in self.signal_links):
+        same = [l for l in self.signal_links if l["provider"] == provider and l["dependent"] == dependent]
+        if same and not (data and all(l.get("data") for l in same)):
             raise ValueError("these blocks are already linked")
-        link = {"id": uuid.uuid4().hex[:8], "provider": provider, "dependent": dependent, "label": label.strip()}
+        link = {"id": uuid.uuid4().hex[:8], "provider": provider, "dependent": dependent, "label": label.strip(),
+                **({"data": True} if data else {})}
         self.signal_links.append(link)
         return link
 
     def clean_signal_links(self) -> None:
-        """Known, distinct blocks only; one link per provider/dependent pair."""
-        seen: set[tuple[str, str]] = set()
+        """Known, distinct blocks only; one plain link per provider/dependent pair (data links may be several:
+        main and redundant). Other keys (a data link's interface) are kept."""
+        seen: set[tuple] = set()
         out = []
         for l in self.signal_links:
             key = (l.get("provider"), l.get("dependent"))
-            if key[0] in self.blocks and key[1] in self.blocks and key[0] != key[1] and key not in seen:
-                seen.add(key)
-                out.append({"id": l.get("id") or uuid.uuid4().hex[:8], "provider": key[0], "dependent": key[1],
-                            "label": str(l.get("label", "")).strip()})
+            uniq = (*key, l.get("id")) if l.get("data") else key
+            if key[0] in self.blocks and key[1] in self.blocks and key[0] != key[1] and uniq not in seen:
+                seen.add(uniq)
+                out.append({**l, "id": l.get("id") or uuid.uuid4().hex[:8], "provider": key[0],
+                            "dependent": key[1], "label": str(l.get("label", "")).strip()})
         self.signal_links = out
 
     # -- redundancy groups (parallel branches) -------------------------------

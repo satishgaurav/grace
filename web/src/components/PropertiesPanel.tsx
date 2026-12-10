@@ -11,15 +11,17 @@ import {
   updateLink,
   groupOf,
   movePort,
+  parseFnNode,
   pushPartReliability,
   reorderPorts,
   setPorts,
   updateBlock,
 } from "../project";
 import { sortRails } from "../untangle";
-import { edgeId, useLinkReview, useStore } from "../store";
+import { edgeId, useLinkReview, useStore, useView } from "../store";
 import type { Block, Port, Schema, SignalLink } from "../types";
 import { useAnalysis } from "../hooks";
+import { DataLinkFields, DataSection, FunctionProps } from "./DataProps";
 import { FieldInput, FieldRows } from "./Field";
 import { RedundancyBox } from "./RedundancyBox";
 import { Section } from "./Section";
@@ -31,7 +33,16 @@ export function PropertiesPanel({ schema }: { schema?: Schema }) {
   const selectedEdge = useStore((s) => s.selectedEdge);
   if (!schema)
     return <div className="p-3 text-xs text-slate-400">Connecting to the PowerTree server…</div>;
-  if (selectedEdge?.startsWith("link:")) return <LinkProps />;
+  if (selectedEdge?.startsWith("link:")) return <LinkProps schema={schema} />;
+  // a function inside a processor (Data view)
+  const fn = selected.length === 1 ? parseFnNode(selected[0]) : null;
+  const fnBlock = fn && project.blocks.find((x) => x.id === fn.block);
+  if (fn && fnBlock && schema.data)
+    return (
+      <div className="text-xs">
+        <FunctionProps schema={schema.data} block={fnBlock} fn={fn.fn} />
+      </div>
+    );
   if (selectedEdge) return <EdgeProps />;
   if (selected.length > 1)
     return (
@@ -77,6 +88,7 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
     });
   const select = useStore((s) => s.select);
   const member = groupOf(project, b.id);
+  const dataMode = useView((s) => s.wires) === "data";
   const peers = project.blocks.filter(
     (o) =>
       o.id !== b.id &&
@@ -84,6 +96,18 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
       !o.params.rel_own &&
       text(o.params.mpn).trim().toLowerCase() === text(b.params.mpn).trim().toLowerCase(),
   ).length;
+  // Data view: only what the data budget needs - the block's role, its figures and its data links
+  if (dataMode && schema.data)
+    return (
+      <div className="text-xs">
+        <p className="border-b border-slate-200 px-3 py-2 text-[11px] text-slate-500">
+          <b className="text-slate-800">{b.name}</b> - data view. Power and reliability settings are
+          in the Both / Power views.
+        </p>
+        <DataSection schema={schema.data} block={b} />
+        <SignalLinks block={b} />
+      </div>
+    );
   return (
     <div className="text-xs">
       <Section title={b.kind}>
@@ -151,6 +175,9 @@ function BlockProps({ schema, block: b }: { schema: Schema; block: Block }) {
         </Section>
       )}
       {schema.port_fields[b.kind].length > 0 && <PortsEditor schema={schema} block={b} />}
+      {schema.data && (b.kind === "load" || (b.params.data_role ?? "none") !== "none") && (
+        <DataSection schema={schema.data} block={b} />
+      )}
       <SignalLinks block={b} />
       <Section title="Reliability">
         {member && (
@@ -614,6 +641,7 @@ function SignalLinks({ block: b }: { block: Block }) {
       >
         {name(other)}
         {l.label && <span className="text-slate-500"> · {l.label}</span>}
+        {l.data && <span className="text-sky-700"> · data</span>}
       </button>
       <button
         className="ml-auto rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
@@ -666,8 +694,8 @@ function SignalLinks({ block: b }: { block: Block }) {
   );
 }
 
-/** A selected signal link: its label, and removing it. */
-function LinkProps() {
+/** A selected signal link: its label, whether it carries data (and over what), and removing it. */
+function LinkProps({ schema }: { schema: Schema }) {
   const project = useStore((s) => s.project);
   const selectedEdge = useStore((s) => s.selectedEdge);
   const edit = useStore((s) => s.edit);
@@ -676,7 +704,7 @@ function LinkProps() {
   if (!l) return null;
   const name = (id: string) => project.blocks.find((x) => x.id === id)?.name ?? id;
   return (
-    <Section title="Signal link">
+    <Section title={l.data ? "Data link" : "Signal link"}>
       <p className="mb-2 text-xs text-slate-700">
         <b>{name(l.dependent)}</b> needs <b>{name(l.provider)}</b>
       </p>
@@ -693,6 +721,7 @@ function LinkProps() {
           }
         />
       </div>
+      {schema.data && <DataLinkFields schema={schema.data} link={l} />}
       <p className="mb-2 text-[11px] text-slate-500">{LINK_HELP}</p>
       <div className="flex gap-1">
         <button

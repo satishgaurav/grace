@@ -26,9 +26,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__, export
+from .. import __version__, datacalc, datarate, export
 from ..analysis import analyze as run_analysis
-from ..example import build_example
+from ..example import build_data_example, build_example, build_smallsat_data_example
 from ..library import TOOL_DIR, Template, delete_part, load_library, part_key, save_part
 from ..model import Project
 from ..reliability import compute
@@ -91,15 +91,27 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         return serialize.schema()
 
     @app.get("/api/example")
-    def example() -> dict:
-        return build_example().to_dict()
+    def example(name: str = "power") -> dict:
+        """An example project: ``power`` (the power tree), ``data`` (a push-broom imager's data path) or
+        ``smallsat`` (frame camera + SDR, eMMC storage and an X-band downlink)."""
+        builders = {"power": build_example, "data": build_data_example, "smallsat": build_smallsat_data_example}
+        if name not in builders:
+            raise HTTPException(404, "no such example")
+        return builders[name]().to_dict()
 
     @app.post("/api/analyze")
     def analyze(data: dict) -> dict:
-        """Power/heat analysis, reliability at every success level and the FMECA for one project."""
+        """Power/heat analysis, reliability at every success level, the FMECA and the data-rate budget."""
         project = _project(data)
         a = run_analysis(project)
-        return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a))}
+        return {"analysis": serialize.analysis(a), "reliability": serialize.reliability(compute(project, a)),
+                "data": serialize.data(datarate.compute(project))}
+
+    @app.post("/api/data/sheet")
+    def data_sheet(data: dict) -> list[dict]:
+        """The data-rate budget step by step, workbook style (see datacalc.py)."""
+        project = _project(data)
+        return datacalc.sheet(project, datarate.compute(project))
 
     @app.post("/api/export")
     def export_results(data: dict, format: str = "csv") -> Response:
@@ -218,6 +230,12 @@ def create_app(web_dist: str | None = WEB_DIST, lookup_enabled: bool = LOOKUP_EN
         if res.ok:
             out["template"] = serialize.template(template_from_lookup(res.data))
         return out
+
+    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
+    def unknown_api(path: str):
+        # without this an unknown POST falls through to the UI's GET route below: a puzzling 405
+        raise HTTPException(404, f"this server has no /api/{path} - it may be older than the web app; "
+                                 "restart it (powertree-web) to pick up the new code")
 
     # -- the built UI -----------------------------------------------------------------------------------
     if web_dist and os.path.isfile(os.path.join(web_dist, "index.html")):

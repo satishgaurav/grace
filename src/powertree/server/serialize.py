@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from .. import datarate
 from ..analysis import AnalysisResult, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, KINDS, PORT_FIELDS, REDUNDANCY_CHOICES,
@@ -13,7 +14,8 @@ from ..reliability import ReliabilityResult, compute
 
 def field_spec(f: FieldSpec) -> dict:
     return {"key": f.key, "label": f.label, "type": f.type, "default": f.default, "unit": f.unit, "scale": f.scale,
-            "lo": f.lo, "hi": f.hi, "decimals": f.decimals, "choices": list(f.choices), "tip": f.tip}
+            "lo": f.lo, "hi": f.hi, "decimals": f.decimals, "choices": list(f.choices), "tip": f.tip,
+            "units": [list(u) for u in f.units]}
 
 
 def schema() -> dict:
@@ -29,6 +31,26 @@ def schema() -> dict:
         "severity_choices": list(SEVERITY_CHOICES),
         "redundancy_choices": list(REDUNDANCY_CHOICES),
         "defaults": {k: {"params": default_params(k), "ports": default_ports(k)} for k in KINDS},
+        "data": {
+            "roles": list(datarate.ROLES),
+            "block_fields": [field_spec(f) for f in datarate.DATA_FIELDS],
+            "producer_fields": [field_spec(f) for f in datarate.PRODUCER_FIELDS],
+            "channel_fields": [field_spec(f) for f in datarate.CHANNEL_FIELDS],
+            "processor_fields": [field_spec(f) for f in datarate.PROCESSOR_FIELDS],
+            "buffer_fields": [field_spec(f) for f in datarate.BUFFER_FIELDS],
+            "memory_fields": [field_spec(f) for f in datarate.MEMORY_FIELDS],
+            "storage_fields": [field_spec(f) for f in datarate.STORAGE_FIELDS],
+            "link_fields": [field_spec(f) for f in datarate.LINK_FIELDS],
+            "downlink_fields": [field_spec(f) for f in datarate.DOWNLINK_FIELDS],
+            "stage_fields": [field_spec(f) for f in datarate.STAGE_FIELDS],
+            "config_fields": [field_spec(f) for f in datarate.CONFIG_FIELDS],
+            "modulations": dict(datarate.MODULATIONS),
+            "link_standards": {k: {**datarate.link_defaults(k), "note": v[3]}
+                               for k, v in datarate.LINK_STANDARDS.items()},
+            "memory_standards": {k: datarate.memory_defaults(k) for k in datarate.MEMORY_STANDARDS},
+            "nand_interfaces": dict(datarate.NAND_INTERFACES),
+            "fpga_parts": {f.name: datarate.fpga_defaults(f.name) for f in datarate.FPGA_CATALOG},
+        },
     }
 
 
@@ -46,6 +68,14 @@ def analysis(a: AnalysisResult) -> dict:
         "order": a.order,
         "converged": a.converged,
     }
+
+
+def data(d: datarate.DataResult) -> dict:
+    return {"blocks": [asdict(b) for b in d.blocks], "links": [asdict(l) for l in d.links],
+            "issues": [asdict(i) for i in d.issues], "state": d.state, "max_util": d.max_util, "run_s": d.run_s,
+            "mission_h": d.mission_h, "total_produced": d.total_produced, "total_stored": d.total_stored,
+            "mission_stored": d.mission_stored, "day_produced": d.day_produced, "day_downlinked": d.day_downlinked,
+            "paths": d.paths}
 
 
 def _level(r: ReliabilityResult | None, curve: bool = False) -> dict | None:

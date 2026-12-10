@@ -1,10 +1,11 @@
-"""Results export: power, connections, reliability, FMECA and issues as CSV (one file, a section per table) or
+"""Results export: power, connections, reliability, FMECA, data rates and issues as CSV (one file, a section per table) or
 an Excel workbook (a sheet per table). Used by the web app (/api/export) and the CLI (--export)."""
 from __future__ import annotations
 
 import csv
 import io
 
+from . import datacalc, datarate
 from .analysis import AnalysisResult, analyze
 from .model import Project
 from .reliability import ReliabilityResult, compute
@@ -50,9 +51,76 @@ def tables(project: Project, a: AnalysisResult, rel: ReliabilityResult) -> list[
     ]
 
 
+def data_tables(d: datarate.DataResult) -> list[tuple[str, list[str], list[list]]]:
+    """The data-rate budget: one row per data link and per block that makes, moves or stores data."""
+    def mb(bits_s: float) -> float:
+        return bits_s / 8e6
+    links = [[l.src_name, l.dst_name, l.label, l.standard, l.payload, l.rate / 1e6, l.capacity / 1e6, l.util,
+              l.mission_avg / 1e6, l.severity] for l in d.links]
+    blocks = []
+    for b in d.blocks:
+        if b.role == "processor":
+            detail = (f"internal RAM {b.ram_int_need / datarate.MBIT:.3f} of {b.ram_int / datarate.MBIT:.3f} Mbit"
+                      f"{f' ({b.ram_blocks_need} of {b.ram_blocks} blocks)' if b.ram_blocks else ''}; external "
+                      f"{b.ram_ext_need / datarate.MBIT:.3f} Mbit; compressor cores {b.comp_cores}")
+        elif b.role == "memory":
+            detail = (f"{b.mem_demand / 1e6:.0f} of {b.mem_usable / 1e6:.0f} MB/s usable (peak {b.mem_peak / 1e6:.0f},"
+                      f" packing {b.mem_packing:.3f}); buffers {b.mem_need / datarate.GBIT:.4g} of "
+                      f"{b.mem_size / datarate.GBIT:.4g} Gbit")
+        elif b.role == "storage":
+            detail = (f"{b.devices} devices, {b.sto_write_typ / 1e6:.0f} (EOL {b.sto_write_eol / 1e6:.0f}) MB/s each; "
+                      f"needed {b.devices_typ:.2f} (EOL {b.devices_eol:.2f}); fill "
+                      f"{'-' if b.fill_s is None else f'{b.fill_s:.0f} s'}; {b.day_in / datarate.GBYTE:.3g} GB/day in, "
+                      f"{b.day_out / datarate.GBYTE:.3g} out; mission writes {b.mission_writes:.0f}"
+                      f"{f' of {b.endurance:.0f}' if b.endurance else ''}")
+        elif b.role == "downlink":
+            detail = (f"{b.dl_capacity / 1e6:.4g} Mbit/s usable; live {b.dl_live / 1e6:.4g}, playback "
+                      f"{b.dl_playback / 1e6:.4g} Mbit/s")
+        elif b.role == "producer":
+            detail = "; ".join(f"{c['name']} {c['rate'] / 1e6:.4g} Mbit/s" for c in b.produced)
+        else:
+            detail = ""
+        blocks.append([b.name, b.role, b.state, mb(b.rate_in), mb(b.rate_out), mb(b.mission_avg_in), b.util,
+                       b.util_eol, detail, b.severity])
+    return [
+        ("Data links", ["from", "to", "label", "standard", "carries", "rate_Mbit_s", "capacity_Mbit_s",
+                        "utilisation", "mission_avg_Mbit_s", "status"], links),
+        ("Data blocks", ["block", "role", "state", "in_MB_s", "out_MB_s", "mission_avg_in_MB_s", "utilisation",
+                         "utilisation_eol", "detail", "status"], blocks),
+    ]
+
+
 def results(project: Project) -> list[tuple[str, list[str], list[list]]]:
     a = analyze(project)
-    return tables(project, a, compute(project, a))
+    out = tables(project, a, compute(project, a))
+    d = datarate.compute(project)
+    if d.active:
+        issues = out.pop()
+        issues[2].extend([i.severity, i.message] for i in d.issues)
+        out += [*data_tables(d), ("Data calculations", ["section", "description", "value", "unit", "how", "comment",
+                                                        "status"], sheet_rows(datacalc.sheet(project, d))), issues]
+    return out
+
+
+def sheet_rows(sections: list[dict]) -> list[list]:
+    """The calculation sheet flattened to rows: tables become a header row and one row per line."""
+    out = []
+    for sec in sections:
+        out.append([sec["title"], None, None, None, None, None, sec["status"]])
+        for it in sec["items"]:
+            if "head" in it:
+                out.append([None, it["head"], None, None, None, None, None])
+            elif "columns" in it:
+                out.append([None, " | ".join(it["columns"]), None, None, None, None, None])
+                for r, st in zip(it["rows"], it["status"]):
+                    out.append([None, " | ".join(_cell(v) for v in r), None, None, None, None, st])
+            else:
+                out.append([None, it["label"], it["value"], it["unit"], it["how"], it["note"], it["status"]])
+    return out
+
+
+def _cell(v) -> str:
+    return f"{v:.6g}" if isinstance(v, float) else str(v)
 
 
 def to_csv(project: Project) -> str:

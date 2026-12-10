@@ -4,6 +4,7 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
+  MarkerType,
   ViewportPortal,
   useReactFlow,
   type Connection as FlowConnection,
@@ -11,8 +12,8 @@ import {
   type EdgeChangeset,
   type NodeChangeset,
 } from "@xyflow/react";
-import { useCallback, useMemo, useState, type DragEvent } from "react";
-import { num } from "../format";
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { bitRate, num, text } from "../format";
 import {
   BLOCK_HEADER,
   BLOCK_ROW,
@@ -31,11 +32,25 @@ import {
   removeBlocks,
   removeLink,
   sameConn,
+  updateLink,
+  addRoute,
+  fnNodeId,
+  isControlLine,
+  lanesFor,
+  parseFnNode,
+  suggestStandard,
+  removeRoute,
+  removeStage,
+  routesOf,
+  stagesOf,
+  updateStage,
 } from "../project";
 import { useCompact, useMedia, useMedium } from "../hooks";
+import { linkPorts, sourceHandle, targetHandle, type Rect } from "../linkPorts";
 import { edgeId, useStore, useView } from "../store";
 import type {
   Analysis,
+  DataResult,
   Connection,
   EdgeResult,
   GroupResult,
@@ -48,9 +63,33 @@ import { ReactFlowCredit } from "./ReactFlowCredit";
 import { WireView } from "./WireView";
 import { BlockNode, type BlockNodeType } from "./BlockNode";
 import { JunctionNode, type JunctionNodeType } from "./JunctionNode";
+import { FuncNode, type FuncNodeType } from "./FuncNode";
+import { FN_H, FN_W, layoutDataView, layoutFunctions, type FnLayout } from "../fnLayout";
+import { setDataPlaces } from "../dataPlaces";
+import { freeSpot, setDrawn, type Box as Rect2 } from "../placement";
 
 export const PALETTE_MIME = "application/x-powertree-part";
-const nodeTypes = { block: BlockNode, junction: JunctionNode };
+const nodeTypes = { block: BlockNode, junction: JunctionNode, func: FuncNode };
+
+/** A new data link's interface until the user picks one (as datarate.link_defaults("SpaceWire")). */
+/** Where a smooth-step line turns, 0..1 of the way along (read by React Flow's built-in edge, not in its types). */
+const turn = (at: number | undefined) => ({ pathOptions: { stepPosition: at ?? 0.5 } });
+
+/** A route edge's id on the canvas, and back. */
+const routeKey = (block: string, from: string, to: string) => `route:${block}:${from}>${to}`;
+function parseRouteKey(id: string): { block: string; from: string; to: string } | null {
+  const m = /^route:([^:]+):(.+)>(.+)$/.exec(id);
+  return m ? { block: m[1], from: m[2], to: m[3] } : null;
+}
+
+const SPACEWIRE = {
+  standard: "SpaceWire",
+  lane_rate: 200e6,
+  lanes: 1,
+  efficiency: 0.75,
+  payload: "auto",
+  share: 1,
+} as const;
 
 /** "V · A · W" over several wires on one rail (their currents and powers add up). */
 function railLabel(rs: (EdgeResult | undefined)[]): string | undefined {
@@ -137,12 +176,43 @@ export function Canvas({
   schema,
   library,
   groupResults,
+  dataResult,
 }: {
   analysis?: Analysis;
   schema?: Schema;
   library?: PartTemplate[];
   groupResults?: GroupResult[];
+  dataResult?: DataResult;
 }) {
+  const dataLinks = dataResult?.links;
+  // Wires view (WireView): the kind not being worked on fades; the Data view shows the data path only
+  const wires = useView((s) => s.wires);
+  const dataMode = wires === "data";
+  // entering the Data view frames the data path
+  const flow = useReactFlow();
+  useEffect(() => {
+    if (!dataMode) return;
+    const p = useStore.getState().project;
+    const ids = new Set([
+      ...p.blocks.filter((b) => (b.params.data_role ?? "none") !== "none").map((b) => b.id),
+      ...linksOf(p)
+        .filter((l) => l.data)
+        .flatMap((l) => [l.provider, l.dependent]),
+    ]);
+    if (!ids.size) return;
+    // after the blocks have redrawn with their data figures (a different size)
+    const t = setTimeout(
+      () =>
+        void flow.fitView({
+          nodes: [...ids].map((id) => ({ id })),
+          padding: 0.15,
+          maxZoom: 1,
+          duration: 300,
+        }),
+      250,
+    );
+    return () => clearTimeout(t);
+  }, [dataMode, flow]);
   const project = useStore((s) => s.project);
   const selected = useStore((s) => s.selected);
   const selectedEdge = useStore((s) => s.selectedEdge);
@@ -242,40 +312,275 @@ export function Canvas({
       ];
     });
   }, [project, measured, dragPos, barSize]);
-  const nodes: (BlockNodeType | JunctionNodeType)[] = useMemo(
-    () => [
-      ...project.blocks.map((b): BlockNodeType => ({
-        id: b.id,
-        type: "block",
-        position: dragPos[b.id] ?? { x: b.x, y: b.y },
-        measured: measured[b.id],
-        selected: selected.includes(b.id),
-        data: { block: b, result: analysis?.blocks[b.id], showMpn, ambient },
-      })),
-      ...junctions.map(({ bus, off, position, height, caption }): JunctionNodeType => ({
-        id: bus.id,
-        type: "junction",
-        position,
-        measured: measured[bus.id],
-        selectable: false, // draggable: dropping it saves where it goes (see onNodesChange)
-        deletable: false,
-        data: {
-          title: "Redundant branches joined in parallel",
-          caption,
-          count: bus.sources.length,
-          height,
-          // dragging an end: shown live, saved (one undo step) when it's let go
-          onResize: (h, shift, done) => {
-            if (!done) return setBarSize((s) => ({ ...s, [bus.id]: { h, shift } }));
-            const base = off ?? { dx: 0, dy: 0 };
-            edit((p) => setBusOffset(p, bus.group, bus.key, { ...base, dy: base.dy + shift, h }));
-            setBarSize(({ [bus.id]: _done, ...rest }) => rest);
-          },
-        },
-      })),
-    ],
-    [project.blocks, selected, analysis, showMpn, ambient, dragPos, measured, junctions, edit],
+  // Data view: a processor with functions is drawn as a box holding them
+  const fnLayouts = useMemo(() => {
+    const m = new Map<string, FnLayout>();
+    if (!dataMode) return m;
+    for (const b of project.blocks) {
+      if (b.params.data_role !== "processor") continue;
+      const st = stagesOf(b.params);
+      if (!st.length) continue;
+      m.set(b.id, layoutFunctions(st));
+    }
+    return m;
+  }, [project, dataMode]);
+  // Data view: which blocks are on the data path, and where they sit there - their own place if moved on the
+  // Data view, otherwise laid out the way data flows (see layoutDataView)
+  const dataBlocks = useMemo(() => {
+    const onPath = new Set(
+      linksOf(project)
+        .filter((l) => l.data)
+        .flatMap((l) => [l.provider, l.dependent]),
+    );
+    // on the data path, or put on the Data view by hand (dropped or pasted there: a PHY not wired yet)
+    const placed = (b: { params: Record<string, unknown> }) =>
+      typeof (b.params.data_pos as { x?: unknown } | undefined)?.x === "number";
+    return new Set(
+      project.blocks
+        .filter((b) => (b.params.data_role ?? "none") !== "none" || onPath.has(b.id) || placed(b))
+        .map((b) => b.id),
+    );
+  }, [project]);
+  /** Where the function a block is linked to sits inside its processor (for the layout to line them up). */
+  const fnAnchor = useCallback(
+    (bid: string) => {
+      for (const l of linksOf(project)) {
+        if (!l.data) continue;
+        const [hub, fn] =
+          l.provider === bid
+            ? [l.dependent, l.dst_fn]
+            : l.dependent === bid
+              ? [l.provider, l.src_fn]
+              : [];
+        const at = hub && fn ? fnLayouts.get(hub)?.at.get(fn) : undefined;
+        if (hub && at) return { hub, x: at.x + FN_W / 2, y: at.y + FN_H / 2 };
+      }
+      return undefined;
+    },
+    [project, fnLayouts],
   );
+  const dataPlace = useMemo(() => {
+    if (!dataMode) return new Map<string, { x: number; y: number }>();
+    const inData = project.blocks.filter((b) => dataBlocks.has(b.id));
+    const auto = layoutDataView(
+      inData.map((b) => {
+        const box = fnLayouts.get(b.id);
+        const m = measured[b.id];
+        return {
+          id: b.id,
+          role: text(b.params.data_role, "none"),
+          x: b.x,
+          y: b.y,
+          width: box?.width ?? m?.width ?? 224,
+          height: box?.height ?? m?.height ?? 160,
+          to: linksOf(project)
+            .filter((l) => l.data && l.provider === b.id && !isControlLine(project, l))
+            .map((l) => l.dependent),
+          ctl: linksOf(project)
+            .filter(
+              (l) =>
+                l.data &&
+                (l.provider === b.id || l.dependent === b.id) &&
+                isControlLine(project, l),
+            )
+            .map((l) => (l.provider === b.id ? l.dependent : l.provider)),
+          fnAt: fnAnchor(b.id),
+        };
+      }),
+    );
+    return new Map(
+      inData.map((b) => {
+        const own = b.params.data_pos as { x: number; y: number } | undefined;
+        return [b.id, own && typeof own.x === "number" ? own : auto.get(b.id)!];
+      }),
+    );
+  }, [project, dataMode, dataBlocks, fnLayouts, measured, fnAnchor]);
+  useEffect(() => setDataPlaces(dataPlace), [dataPlace]);
+  // where each block is drawn in this view, and how big - for keeping blocks out of each other
+  const drawnRects = useCallback((): Map<string, Rect2> => {
+    const m = new Map<string, Rect2>();
+    for (const b of project.blocks) {
+      if (dataMode && !dataBlocks.has(b.id)) continue;
+      const at = (dataMode ? dataPlace.get(b.id) : undefined) ?? { x: b.x, y: b.y };
+      const box = fnLayouts.get(b.id);
+      const size = box ?? measured[b.id] ?? { width: 224, height: 100 };
+      m.set(b.id, { x: at.x, y: at.y, width: size.width, height: size.height });
+    }
+    return m;
+  }, [project, dataMode, dataBlocks, dataPlace, fnLayouts, measured]);
+  useEffect(() => setDrawn(drawnRects), [drawnRects]);
+  const dataIds = useMemo(() => [...dataPlace.keys()], [dataPlace]);
+  const placeOf = useCallback(
+    (b: { id: string; x: number; y: number }) =>
+      dragPos[b.id] ?? (dataMode ? dataPlace.get(b.id) : undefined) ?? { x: b.x, y: b.y },
+    [dragPos, dataMode, dataPlace],
+  );
+  // the node a link starts or ends on: a function inside a processor (Data view), or the block
+  const endOf = useCallback(
+    (block: string, fn: string | undefined) =>
+      fn && fnLayouts.get(block)?.at.has(fn) ? fnNodeId(block, fn) : block,
+    [fnLayouts],
+  );
+  // each link's own connection points, on the sides of its blocks (or functions) that face each other
+  const ports = useMemo(() => {
+    const rects = new Map<string, Rect>();
+    for (const b of project.blocks) {
+      const at = placeOf(b);
+      const box = fnLayouts.get(b.id);
+      const size = box
+        ? { width: box.width, height: box.height }
+        : (measured[b.id] ?? { width: 224, height: 120 });
+      rects.set(b.id, { ...at, ...size });
+      for (const [fn, rel] of box?.at ?? []) {
+        const id = fnNodeId(b.id, fn);
+        const r = dragPos[id] ?? rel;
+        rects.set(id, { x: at.x + r.x, y: at.y + r.y, width: FN_W, height: FN_H });
+      }
+    }
+    const ends = linksOf(project).map((l) => ({
+      ...l,
+      provider: endOf(l.provider, l.src_fn),
+      dependent: endOf(l.dependent, l.dst_fn),
+    }));
+    const inner = [...fnLayouts.keys()].flatMap((bid) =>
+      routesOf(project.blocks.find((b) => b.id === bid)!.params).routes.map((r) => ({
+        id: routeKey(bid, r.from, r.to),
+        provider: fnNodeId(bid, r.from),
+        dependent: fnNodeId(bid, r.to),
+        label: "",
+      })),
+    );
+    // a function talking to a block outside its processor: in from the left when it is a first function and that
+    // block is to the left, out to the right when it is a last function and the block is to the right, otherwise
+    // over the top - so
+    // a round trip through a memory runs above the row of functions instead of across it
+    const hint = (end: string, other: string, type: "source" | "target") => {
+      const f = parseFnNode(end);
+      if (!f || parseFnNode(other)?.block === f.block) return null;
+      const box = rects.get(f.block);
+      const o = rects.get(other);
+      if (!box || !o) return null;
+      const rel = fnLayouts.get(f.block)?.at;
+      const xs = rel ? [...rel.values()].map((p) => p.x) : [];
+      const first = rel && Math.min(...xs) === rel.get(f.fn)?.x;
+      const last = rel && Math.max(...xs) === rel.get(f.fn)?.x;
+      if (type === "target" && first && o.x + o.width <= box.x) return "left" as const;
+      if (type === "source" && last && o.x >= box.x + box.width) return "right" as const;
+      return "top" as const;
+    };
+    return linkPorts([...ends, ...inner], rects, hint);
+  }, [project, dragPos, measured, fnLayouts, endOf, placeOf]);
+  // where each line turns: as far along as its start point sits on its side, so lines leaving one side don't
+  // run on top of each other
+  const turnAt = useMemo(
+    () => new Map([...ports.values()].flat().map((p) => [p.id, p.at])),
+    [ports],
+  );
+  const nodes: (BlockNodeType | JunctionNodeType | FuncNodeType)[] = useMemo(() => {
+    const dataRows = new Map((dataResult?.blocks ?? []).map((r) => [r.block_id, r]));
+    return [
+      ...project.blocks.map((b): BlockNodeType => {
+        // Data view: blocks with a data role, on a data link or put there by hand show their data figures;
+        // the rest are hidden
+        const inData = dataBlocks.has(b.id);
+        const box = fnLayouts.get(b.id);
+        return {
+          id: b.id,
+          type: "block",
+          position: placeOf(b),
+          ...(box
+            ? {
+                style: { width: box.width, height: box.height },
+                measured: measured[b.id] ?? { width: box.width, height: box.height },
+              }
+            : { measured: measured[b.id] }),
+          selected: selected.includes(b.id),
+          // the Data view shows the data path only
+          hidden: dataMode && !inData,
+          data: {
+            block: b,
+            result: analysis?.blocks[b.id],
+            showMpn,
+            ambient,
+            ports: ports.get(b.id),
+            data:
+              dataMode && inData
+                ? {
+                    row: dataRows.get(b.id) ?? null,
+                    margin: dataResult?.max_util ?? 0.8,
+                    container: !!box,
+                    lanes: box?.lanes,
+                  }
+                : undefined,
+          },
+        };
+      }),
+      // the functions inside each processor (after their parents, as React Flow needs)
+      ...[...fnLayouts].flatMap(([bid, box]) => {
+        const b = project.blocks.find((x) => x.id === bid)!;
+        const rows = new Map((dataRows.get(bid)?.stages ?? []).map((r) => [r.id, r]));
+        return stagesOf(b.params).map((st): FuncNodeType => {
+          const id = fnNodeId(bid, st.id);
+          return {
+            id,
+            type: "func",
+            parentId: bid,
+            extent: "parent",
+            position: dragPos[id] ?? box.at.get(st.id)!,
+            measured: measured[id],
+            selected: selected.includes(id),
+            data: {
+              name: text(st.name, st.id),
+              kind: text(st.kind, "reduce"),
+              stage: st,
+              row: rows.get(st.id),
+              margin: dataResult?.max_util ?? 0.8,
+              ports: ports.get(id),
+            },
+          };
+        });
+      }),
+      ...(dataMode ? [] : junctions).map(
+        ({ bus, off, position, height, caption }): JunctionNodeType => ({
+          id: bus.id,
+          type: "junction",
+          position,
+          measured: measured[bus.id],
+          selectable: false, // draggable: dropping it saves where it goes (see onNodesChange)
+          deletable: false,
+          data: {
+            title: "Redundant branches joined in parallel",
+            caption,
+            count: bus.sources.length,
+            height,
+            // dragging an end: shown live, saved (one undo step) when it's let go
+            onResize: (h, shift, done) => {
+              if (!done) return setBarSize((s) => ({ ...s, [bus.id]: { h, shift } }));
+              const base = off ?? { dx: 0, dy: 0 };
+              edit((p) => setBusOffset(p, bus.group, bus.key, { ...base, dy: base.dy + shift, h }));
+              setBarSize(({ [bus.id]: _done, ...rest }) => rest);
+            },
+          },
+        }),
+      ),
+    ];
+  }, [
+    project,
+    selected,
+    analysis,
+    showMpn,
+    ambient,
+    dragPos,
+    measured,
+    junctions,
+    edit,
+    dataMode,
+    dataResult,
+    dataBlocks,
+    ports,
+    fnLayouts,
+    placeOf,
+  ]);
   // wires drawn through a junction stand for these connections (click selects one, Delete removes them all)
   const busWires = useMemo(() => {
     const m = new Map<string, Connection[]>();
@@ -363,25 +668,130 @@ export function Canvas({
       })
       .concat(joined);
   }, [project.connections, analysis, selectedEdge, junctions, busWires, busPick]);
-  const linkEdges: Edge[] = useMemo(
-    () =>
-      linksOf(project).map((l) => ({
+  const linkEdges: Edge[] = useMemo(() => {
+    const rates = new Map((dataLinks ?? []).map((d) => [d.link_id, d]));
+    return linksOf(project).map((l) => {
+      const base = {
         id: linkEdgeId(l),
-        type: "smoothstep", // right-angled: distinct from the curved power wires, and routed around the ends
-        source: l.provider,
-        sourceHandle: "sig-out",
-        target: l.dependent,
-        targetHandle: "sig-in",
+        type: "smoothstep" as const, // right-angled: distinct from the curved power wires, routed around the ends
+        source: endOf(l.provider, l.src_fn),
+        sourceHandle: sourceHandle(l),
+        target: endOf(l.dependent, l.dst_fn),
+        targetHandle: targetHandle(l),
+        ...turn(turnAt.get(sourceHandle(l))),
         selected: selectedEdge === linkEdgeId(l),
-        label: l.label || undefined,
-        labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
-        labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
-        style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
-      })),
-    [project, selectedEdge],
-  );
-  // Wires view (WireView): the kind not being worked on fades - no labels, and it can't be clicked or deleted
-  const wires = useView((s) => s.wires);
+      };
+      if (!l.data)
+        return {
+          ...base,
+          label: l.label || undefined,
+          labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
+          labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
+          style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)", strokeDasharray: "6 4" },
+        };
+      // a data link: solid sky blue with an arrow the way the data goes, the rate it carries and how busy the
+      // interface is; grey and dashed to a block outside the data budget
+      // a control line (only its own traffic: commands, housekeeping, configuration) is green and dotted
+      const r = rates.get(l.id);
+      const control = (r?.payload ?? l.payload) === "none"; // also "auto" that the engine made one
+      const color = !r
+        ? "slate"
+        : r.severity === "error"
+          ? "red"
+          : r.severity === "warn"
+            ? "amber"
+            : control
+              ? "emerald"
+              : "sky";
+      // both ways: what is written / sent, and what is read back / replied
+      const back = r ? r.back_rate + r.own_back : 0;
+      const twoWay = !!l.read_back || back > 0;
+      // a redundant link carries nothing until the main fails: grey, long dashes, how busy it would be then
+      const standby = !!l.standby;
+      const label = [
+        l.label,
+        standby
+          ? r &&
+            `standby · takes over ${bitRate(r.failover_load)} = ${Math.round((r.failover_util ?? 0) * 100)} %`
+          : r && (twoWay ? `→ ${bitRate(r.rate)} ⇄ ${bitRate(back)} ←` : bitRate(r.rate)),
+        !standby && r && r.util !== null
+          ? `${r.bus ? `bus ${r.bus} ` : ""}${Math.round(r.util * 100)} %`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        ...base,
+        label: label || undefined,
+        labelStyle: { fontSize: 10, fill: `var(--color-${color}-700)` },
+        labelBgStyle: { fill: `var(--color-${color}-50)`, fillOpacity: 0.9 },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 14,
+          height: 14,
+          color: `var(--color-${color}-500)`,
+        },
+        // a two-way link (written and read back over one bus): an arrow at each end
+        ...(twoWay
+          ? {
+              markerStart: {
+                type: MarkerType.ArrowClosed,
+                width: 14,
+                height: 14,
+                color: `var(--color-${color}-500)`,
+              },
+            }
+          : {}),
+        style: {
+          strokeWidth: control || standby ? 1.5 : 2,
+          stroke: `var(--color-${standby && color !== "red" ? "slate" : color}-500)`,
+          ...(!r
+            ? { strokeDasharray: "4 3" }
+            : standby
+              ? { strokeDasharray: "8 5" }
+              : control
+                ? { strokeDasharray: "2 3" }
+                : {}),
+        },
+      };
+    });
+  }, [project, selectedEdge, dataLinks, endOf, turnAt]);
+  // Data view: the routes between the functions inside each processor, with what each carries
+  const routeEdges: Edge[] = useMemo(() => {
+    const rows = new Map((dataResult?.blocks ?? []).map((r) => [r.block_id, r]));
+    return [...fnLayouts.keys()].flatMap((bid) => {
+      const b = project.blocks.find((x) => x.id === bid)!;
+      const row = rows.get(bid);
+      return routesOf(b.params).routes.map((r): Edge => {
+        const id = routeKey(bid, r.from, r.to);
+        const rate =
+          row?.routes.find((x) => x.from === r.from && x.to === r.to)?.rate ??
+          (row?.stages.find((x) => x.id === r.from)?.rate_out ?? 0) * (r.share ?? 1);
+        return {
+          id,
+          type: "smoothstep",
+          source: fnNodeId(bid, r.from),
+          sourceHandle: `ls-${id}`,
+          target: fnNodeId(bid, r.to),
+          targetHandle: `lt-${id}`,
+          selected: selectedEdge === id,
+          ...turn(turnAt.get(`ls-${id}`)),
+          label: row ? bitRate(rate) : undefined,
+          labelStyle: { fontSize: 10, fill: "var(--color-violet-700)" },
+          labelBgStyle: { fill: "var(--color-violet-50)", fillOpacity: 0.9 },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            width: 12,
+            height: 12,
+            color: "var(--color-violet-500)",
+          },
+          style: { strokeWidth: 1.5, stroke: "var(--color-violet-500)" },
+          zIndex: 1, // above the processor box
+        };
+      });
+    });
+  }, [project, fnLayouts, dataResult, selectedEdge, turnAt]);
+  // the kind not being worked on fades - no labels, and it can't be clicked or deleted
   const allEdges = useMemo(() => {
     const fade = (e: Edge): Edge => ({
       ...e,
@@ -394,14 +804,19 @@ export function Canvas({
       className: "wire-faded",
       style: { ...e.style, opacity: 0.12 },
     });
+    const links = linksOf(project);
+    const isData = (e: Edge) => links.some((l) => l.data && linkEdgeId(l) === e.id);
+    // the Data view shows data links and the routes inside processors only
+    if (wires === "data")
+      return [...linkEdges.filter(isData).map((e) => ({ ...e, zIndex: 1 })), ...routeEdges];
     return [
       ...(wires === "signal" ? edges.map(fade) : edges),
       ...(wires === "power" ? linkEdges.map(fade) : linkEdges),
     ];
-  }, [edges, linkEdges, wires]);
+  }, [edges, linkEdges, routeEdges, wires, project]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChangeset<BlockNodeType | JunctionNodeType>) => {
+    (changes: NodeChangeset<BlockNodeType | JunctionNodeType | FuncNodeType>) => {
       const moving: Record<string, { x: number; y: number }> = {};
       const done: Record<string, { x: number; y: number }> = {};
       let sel: string[] | null = null;
@@ -428,19 +843,56 @@ export function Canvas({
         delete done[id];
       }
       if (bars.length && !Object.keys(done).length) setDragPos({});
+      // a function dropped somewhere new inside its processor
+      for (const id of Object.keys(done)) {
+        const f = parseFnNode(id);
+        if (!f) continue;
+        edit((p) =>
+          updateStage(p, f.block, f.fn, { x: Math.round(done[id].x), y: Math.round(done[id].y) }),
+        );
+        delete done[id];
+        setDragPos({});
+      }
       if (Object.keys(done).length) {
+        // only a processor's functions go inside it: a block dropped onto others moves just outside them
+        const rects = drawnRects();
+        for (const id of Object.keys(done)) {
+          const r = rects.get(id);
+          if (!r) continue;
+          const others = [...rects].filter(([o]) => o !== id && !(o in done)).map(([, x]) => x);
+          done[id] = freeSpot({ ...r, ...done[id] }, others);
+          rects.set(id, { ...r, ...done[id] });
+        }
+        // moved on the Data view: its place there only, the power diagram keeps its own
+        const onData = useView.getState().wires === "data";
         edit((p) => ({
           ...p,
           blocks: p.blocks.map((b) =>
-            done[b.id] ? { ...b, x: done[b.id].x, y: done[b.id].y } : b,
+            !done[b.id]
+              ? b
+              : onData
+                ? {
+                    ...b,
+                    params: {
+                      ...b.params,
+                      data_pos: { x: Math.round(done[b.id].x), y: Math.round(done[b.id].y) },
+                    },
+                  }
+                : { ...b, x: done[b.id].x, y: done[b.id].y },
           ),
         }));
         setDragPos({});
       }
+      for (const id of [...removed]) {
+        const f = parseFnNode(id);
+        if (!f) continue;
+        removed.delete(id);
+        if (!removed.has(f.block)) edit((p) => removeStage(p, f.block, f.fn));
+      }
       if (removed.size) edit((p) => removeBlocks(p, removed));
       if (sel) select(sel);
     },
-    [edit, select, junctions],
+    [edit, select, junctions, drawnRects],
   );
 
   const onEdgesChange = useCallback(
@@ -450,7 +902,10 @@ export function Canvas({
       for (const ch of changes) {
         if (ch.type === "remove" && ch.id.startsWith("link:"))
           edit((p) => removeLink(p, ch.id.slice(5)));
-        else if (ch.type === "remove" && busWires.has(ch.id)) {
+        else if (ch.type === "remove" && ch.id.startsWith("route:")) {
+          const r = parseRouteKey(ch.id);
+          if (r) edit((p) => removeRoute(p, r.block, r.from, r.to));
+        } else if (ch.type === "remove" && busWires.has(ch.id)) {
           const gone = new Set(busWires.get(ch.id)!.map(edgeId));
           edit((p) => ({ ...p, connections: p.connections.filter((c) => !gone.has(edgeId(c))) }));
         } else if (ch.type === "remove")
@@ -468,15 +923,33 @@ export function Canvas({
   });
 
   const isSignal = (c: FlowConnection) =>
-    c.sourceHandle === "sig-out" || c.targetHandle === "sig-in";
+    c.sourceHandle === "sig-out" ||
+    c.targetHandle === "sig-in" ||
+    c.sourceHandle === "fn-out" ||
+    c.targetHandle === "fn-in";
+  /** A link or route drawn to or from a function inside a processor: what it joins, or why it can't. */
+  const fnEnds = (c: FlowConnection) => {
+    const a = parseFnNode(c.source) ?? { block: c.source, fn: undefined };
+    const b = parseFnNode(c.target) ?? { block: c.target, fn: undefined };
+    const err =
+      a.block === b.block
+        ? a.fn && b.fn
+          ? a.fn === b.fn
+            ? "a function can't feed itself"
+            : null
+          : "inside a processor, join its functions to each other"
+        : linkError(useStore.getState().project, a.block, b.block, dataMode);
+    return { a, b, err };
+  };
   const busOf = (id: string) => junctions.find((j) => j.bus.id === id)?.bus;
   const validity = (c: FlowConnection) =>
     c.source.startsWith("bus:")
       ? busError(c)
       : isSignal(c)
-        ? c.sourceHandle === "sig-out" && c.targetHandle === "sig-in"
-          ? linkError(useStore.getState().project, c.source, c.target)
-          : "a signal link goes from a block's bottom diamond to another block's top diamond"
+        ? (c.sourceHandle === "sig-out" || c.sourceHandle === "fn-out") &&
+          (c.targetHandle === "sig-in" || c.targetHandle === "fn-in")
+          ? fnEnds(c).err
+          : "a link goes from a block's bottom diamond (or a function's right square) to another block's top diamond (or a function's left square)"
         : connectError(useStore.getState().project, toConn(c));
 
   /** Why a wire dragged from a bus bar can't go here, or null (see connectBus). */
@@ -511,7 +984,40 @@ export function Canvas({
         setTimeout(() => setToast(null), 3500);
         return;
       }
-      edit((p) => addLink(p, c.source, c.target));
+      const { a, b } = fnEnds(c);
+      if (a.block === b.block && a.fn && b.fn) {
+        edit((p) => addRoute(p, a.block, a.fn!, b.fn!)); // a route between two functions
+        return;
+      }
+      // drawn in the Data view: a data link, over the interface it most likely uses (suggestStandard) - the
+      // memory / NAND bus, what the function is called, what the chain it continues uses ...
+      edit((p) => {
+        // a second data link between the same two blocks: the redundant one (main + redundant SpaceWire, ...)
+        const again = linksOf(p).some(
+          (l) => l.data && l.provider === a.block && l.dependent === b.block,
+        );
+        const next = addLink(p, a.block, b.block, again ? "redundant" : "", dataMode);
+        if (!dataMode) return next;
+        const id = linksOf(next).at(-1)!.id;
+        const name = suggestStandard(p, a, b);
+        const { note: _note, ...typical } = schema?.data.link_standards[name] ?? {};
+        const std: Record<string, unknown> = { ...SPACEWIRE, ...typical, standard: name };
+        // enough lanes for what the provider sends now (a sensor's or an ADC's output), with margin
+        const lanes = lanesFor(
+          name,
+          Number(std.lane_rate),
+          Number(std.efficiency),
+          a.fn ? 0 : (dataResult?.blocks.find((x) => x.block_id === a.block)?.rate_out ?? 0),
+          dataResult?.max_util || 0.8,
+        );
+        if (lanes) std.lanes = lanes;
+        return updateLink(next, id, {
+          ...std,
+          ...(again ? { standby: true } : {}),
+          ...(a.fn ? { src_fn: a.fn } : {}),
+          ...(b.fn ? { dst_fn: b.fn } : {}),
+        });
+      });
       return;
     }
     const conn = toConn(c);
@@ -531,11 +1037,26 @@ export function Canvas({
       const t = library?.find((x) => x.key === key);
       if (!t || !schema) return;
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      const b = blockFromTemplate(useStore.getState().project, schema, t, pos.x, pos.y);
+      // never onto another block
+      const spot = freeSpot({ x: pos.x, y: pos.y, width: 224, height: 120 }, [
+        ...drawnRects().values(),
+      ]);
+      const made = blockFromTemplate(useStore.getState().project, schema, t, spot.x, spot.y);
+      // dropped on the Data view: it stays where it was dropped there (the power diagram gets the same spot)
+      const b =
+        useView.getState().wires === "data"
+          ? {
+              ...made,
+              params: {
+                ...made.params,
+                data_pos: { x: Math.round(spot.x), y: Math.round(spot.y) },
+              },
+            }
+          : made;
       edit((p) => ({ ...p, blocks: [...p.blocks, b] }));
       select([b.id]);
     },
-    [library, schema, screenToFlowPosition, edit, select],
+    [library, schema, screenToFlowPosition, edit, select, drawnRects],
   );
 
   return (
@@ -566,6 +1087,38 @@ export function Canvas({
         // a selected wire or link stays under the blocks, so it never stops a block being clicked
         elevateEdgesOnSelect={false}
         onConnect={onConnect}
+        // magnetic: a link dropped near a diamond / square snaps to it, and one dropped anywhere on a block or a
+        // function joins it there
+        connectionRadius={40}
+        onConnectEnd={(event, cs) => {
+          if (!cs.fromHandle || cs.toHandle || !cs.fromNode) return; // nothing drawn, or it found a handle
+          const fromId = cs.fromHandle.id ?? "";
+          if (!["sig-out", "fn-out", "sig-in", "fn-in"].includes(fromId)) return;
+          const pt = "changedTouches" in event ? event.changedTouches[0] : event;
+          const over = document
+            .elementsFromPoint(pt.clientX, pt.clientY)
+            .map((el) => el.closest(".react-flow__node"))
+            .find((el) => el && el.getAttribute("data-id") !== cs.fromNode!.id);
+          const id = over?.getAttribute("data-id");
+          if (!id || id.startsWith("bus:")) return;
+          const fn = !!parseFnNode(id);
+          const from = cs.fromNode.id;
+          onConnect(
+            fromId.endsWith("out")
+              ? {
+                  source: from,
+                  sourceHandle: fromId,
+                  target: id,
+                  targetHandle: fn ? "fn-in" : "sig-in",
+                }
+              : {
+                  source: id,
+                  sourceHandle: fn ? "fn-out" : "sig-out",
+                  target: from,
+                  targetHandle: fromId,
+                },
+          );
+        }}
         isValidConnection={(c) => validity(c as FlowConnection) === null}
         onPaneClick={() => select([])}
         deleteKeyCode={["Backspace", "Delete"]}
@@ -582,7 +1135,7 @@ export function Canvas({
       >
         <Background variant={BackgroundVariant.Lines} gap={20} color="var(--color-slate-200)" />
         <GroupOutlines at={boxAt} results={groupResults} />
-        <ArrangeBar sizes={measured} />
+        <ArrangeBar sizes={measured} dataIds={dataIds} />
         <WireView />
         <Controls showInteractive={false} />
         {showMinimap && (

@@ -52,6 +52,29 @@ export interface SignalLink {
   provider: string;
   dependent: string;
   label: string;
+  /** a data link: data flows provider -> dependent over this interface (see datarate.py) */
+  data?: boolean;
+  standard?: string;
+  lane_rate?: number; // bit/s per lane
+  lanes?: number;
+  efficiency?: number;
+  // stage:N = the data after pipeline stage N; none = a control line, only its own traffic
+  payload?: "auto" | "processed" | "raw" | "none" | `stage:${number}`;
+  /** traffic of its own (bit/s), not from the data path: telemetry / status → and commands / replies ← */
+  own_fwd?: number;
+  own_back?: number;
+  own_join?: boolean; // the own traffic → joins the data at the dependent (stored, downlinked)
+  duplex?: "as the standard" | "full" | "half";
+  bus?: string; // links with the same bus name share one capacity
+  standby?: boolean; // a redundant link (main / redundant SpaceWire, Ethernet)
+  fill?: boolean; // the links out of a block with this set split its data by what each can take
+  /** into a memory: what is written is read back over the same link (one bus, both ways) */
+  read_back?: boolean;
+  back_share?: number;
+  /** the function inside a processor the link starts from / ends on (a stage id; see project.stagesOf) */
+  src_fn?: string;
+  dst_fn?: string;
+  share?: number; // 0..1
 }
 
 export interface Project {
@@ -86,6 +109,10 @@ export interface FieldSpec {
   decimals: number;
   choices: string[];
   tip: string;
+  /** other display units: [label, scale] (display = stored / scale); the choice is kept as "<key>__unit" */
+  units?: [string, number][];
+  /** choice fields: text to show for each choice (default: the choice itself) */
+  labels?: string[];
 }
 
 export interface Schema {
@@ -99,6 +126,66 @@ export interface Schema {
   severity_choices: string[];
   redundancy_choices: string[];
   defaults: Record<Kind, { params: Params; ports: Port[] }>;
+  data: DataSchema;
+}
+
+export type DataRole =
+  | "none"
+  | "producer"
+  | "processor"
+  | "memory"
+  | "storage"
+  | "downlink"
+  | "config";
+
+export interface DataSchema {
+  roles: DataRole[];
+  block_fields: FieldSpec[];
+  producer_fields: FieldSpec[];
+  channel_fields: FieldSpec[];
+  processor_fields: FieldSpec[];
+  buffer_fields: FieldSpec[];
+  memory_fields: FieldSpec[];
+  storage_fields: FieldSpec[];
+  link_fields: FieldSpec[];
+  downlink_fields: FieldSpec[];
+  stage_fields: FieldSpec[];
+  config_fields: FieldSpec[];
+  modulations: Record<string, number>;
+  link_standards: Record<string, Params & { note: string }>;
+  memory_standards: Record<string, Params>;
+  nand_interfaces: Record<string, number>;
+  /** catalogue FPGA -> the processor fields it fills (RAM, block size, transceivers, I/O) */
+  fpga_parts: Record<string, Params>;
+}
+
+/** One line of the calculation sheet (datacalc.py): a row, a heading or a table. */
+export type SheetItem =
+  | {
+      label: string;
+      value: number | string;
+      unit: string;
+      how: string;
+      note: string;
+      status: "ok" | "warn" | "error" | null;
+    }
+  | { head: string }
+  | {
+      columns: string[];
+      rows: (number | string)[][];
+      status: ("ok" | "warn" | "error" | null)[];
+      info: boolean;
+      wrap?: boolean; // long cells wrap (the lifecycle's paths)
+    };
+
+export interface SheetSection {
+  id: string;
+  title: string;
+  kind: "summary" | "orbit" | "producer" | "processor" | "memory" | "storage" | "downlink" | "link";
+  block_id: string | null;
+  link_id: string | null;
+  status: "ok" | "warn" | "error";
+  items: SheetItem[];
 }
 
 export interface PartTemplate {
@@ -250,9 +337,187 @@ export interface Reliability {
   redundancy_groups: GroupResult[];
 }
 
+export interface DataBuffer {
+  name: string;
+  place: "internal" | "external";
+  bits: number;
+  blocks: number;
+}
+
+/** One block's data budget (datarate.DataBlock): rates in bit/s, sizes in bits / bytes as named. */
+export interface DataBlockResult {
+  block_id: string;
+  name: string;
+  role: DataRole;
+  state: string;
+  rate_in: number;
+  rate_out: number;
+  raw_out: number;
+  mission_avg_in: number;
+  mission_avg_out: number;
+  produced: { name: string; rate: number; line_rate: number | null }[];
+  line_rate: number | null;
+  buffers: DataBuffer[];
+  ram_int_need: number;
+  ram_int: number;
+  ram_blocks_need: number;
+  ram_blocks: number;
+  ram_ext_need: number;
+  comp_cores: number;
+  stages: {
+    id: string;
+    needed: number;
+    fitted: number;
+    util: number | null;
+    x?: number | null;
+    y?: number | null;
+    name: string;
+    kind: "pass" | "discard" | "reduce" | "add";
+    factor: number;
+    pct: number;
+    ratio: number;
+    rate_in: number; // includes rate_read
+    rate_out: number;
+    rate_read?: number; // bit/s played back from a storage through it (a two-way link)
+    area: string; // the part of the design it belongs to
+    lut: number; // x instances
+    ff: number;
+    dsp: number;
+    core_rate: number;
+    cores: number;
+    core_ram: number;
+  }[];
+  controllers: { what: string; to: string; count: number; detail: string }[];
+  // processor: its logic against the part's, and its functions by area of the design
+  resources: { what: string; need: number; avail: number; util: number | null }[];
+  areas: {
+    name: string;
+    functions: string[];
+    lut: number;
+    ff: number;
+    dsp: number;
+    ram: number;
+    rate_in: number;
+    rate_out: number;
+    links: number;
+  }[];
+  // configuration memory
+  cfg_bits: number;
+  cfg_need: number;
+  cfg_size: number;
+  cfg_time: number | null;
+  cfg_for: { name: string; standard: string; bits: number; rate: number; time: number | null }[];
+  routes: { from: string; to: string; share: number; rate: number }[];
+  mem_read: number; // bit/s read back along a memory's outgoing links
+  // a memory as a buffer (datarate.DataBlock): read back no faster than what follows takes
+  drain: number | null; // bit/s, null = as fast as written
+  drain_eol: number | null;
+  fill_rate: number; // bit/s it fills at
+  fill_rate_eol: number;
+  mem_free: number; // bytes
+  run_fill: number; // bytes held at the end of the longest run
+  run_fill_eol: number;
+  overflow_s: number | null;
+  overflow_eol_s: number | null;
+  empty_s: number | null;
+  proc_capacity: number; // bit/s, 0 = not set
+  proc_util: number | null;
+  xcvr_need: number;
+  xcvr_avail: number;
+  io_need: number;
+  io_avail: number;
+  io_detail: { what: string; standard: string; pins: number; xcvr: number; note: string }[];
+  pixel_bits: number;
+  mem_peak: number; // B/s
+  mem_usable: number;
+  mem_demand: number;
+  mem_packing: number;
+  mem_need: number; // bits
+  mem_size: number;
+  sto_write_typ: number; // B/s per device
+  sto_write_eol: number;
+  devices: number;
+  devices_typ: number;
+  devices_eol: number;
+  capacity: number; // bytes
+  fill_s: number | null;
+  run_need: number; // bytes
+  mission_bytes: number;
+  mission_writes: number;
+  endurance: number;
+  sto_read: number; // B/s per device, 0 = reads not counted
+  read_util: number | null;
+  day_in: number; // bytes per day, mission average
+  day_out: number;
+  // played back through processors / relays during contacts, per downlink
+  playback_via: { downlink: string; name: string; rate: number; contact_s: number }[];
+  days_to_full: number | null;
+  dl_capacity: number; // bit/s
+  dl_live: number;
+  dl_playback: number;
+  dl_info_rate: number;
+  contact_s: number; // ground contact seconds per day
+  day_capacity: number; // bytes a day
+  util: number | null;
+  util_eol: number | null;
+  severity: "ok" | "warn" | "error";
+}
+
+export interface DataLinkResult {
+  link_id: string;
+  provider: string;
+  dependent: string;
+  src_name: string;
+  dst_name: string;
+  label: string;
+  standard: string;
+  rate: number; // bit/s
+  capacity: number; // bit/s usable, 0 = checked on the memory / storage block
+  util: number | null;
+  payload: string; // processed | raw | none | stage:N
+  mission_avg: number;
+  back_rate: number; // two-way: bit/s read back over it
+  own_fwd: number; // bit/s of its own traffic →, included in rate
+  own_back: number; // bit/s of its own traffic ←
+  half_duplex: boolean;
+  bus: string; // shared bus: util is the whole bus's
+  bus_rate: number; // bit/s over every link on the bus, both ways
+  bus_links: number;
+  standby: boolean; // redundant: carries nothing until the main fails
+  failover_load: number; // bit/s it would carry alone
+  failover_util: number | null;
+  severity: "ok" | "warn" | "error";
+}
+
+export interface DataResult {
+  blocks: DataBlockResult[];
+  links: DataLinkResult[];
+  issues: Issue[];
+  state: string | null;
+  max_util: number;
+  run_s: number;
+  mission_h: number;
+  total_produced: number;
+  total_stored: number;
+  mission_stored: number;
+  day_produced: number; // bytes per day
+  day_downlinked: number;
+  /** each way data goes, producer first: what arrives at each step (bit/s) and what happens there */
+  paths: {
+    block_id: string;
+    name: string;
+    role: DataRole;
+    rate: number;
+    note: string;
+    via: string;
+    label: string;
+  }[][];
+}
+
 export interface AnalyzeResponse {
   analysis: Analysis;
   reliability: Reliability;
+  data?: DataResult;
 }
 
 export interface ImportReport {

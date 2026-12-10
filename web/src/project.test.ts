@@ -26,10 +26,23 @@ import {
   newProject,
   pushPartReliability,
   setPorts,
+  setStages,
+  linksOf,
+  updateLink,
+  stagesOf,
+  routesOf,
+  addRoute,
+  removeStage,
+  parseFnNode,
+  fnNodeId,
   uniqueName,
+  namedStandard,
+  suggestStandard,
+  reverseLink,
+  lanesFor,
 } from "./project";
 import { useStore, useView } from "./store";
-import type { Block, Kind, Project, Schema } from "./types";
+import type { Block, Kind, Project, Schema, SignalLink } from "./types";
 
 const block = (
   id: string,
@@ -677,5 +690,309 @@ describe("wire a redundancy group in parallel", () => {
     const r = wireParallel(base("active", 5), "g");
     expect(r.added).toBe(0);
     expect(r.problems[0]).toMatch(/branch 1 has no regulator 3.6 V output/);
+  });
+});
+
+describe("reordering a processor's pipeline stages", () => {
+  const withStages = (payloads: SignalLink["payload"][]): Project => {
+    let p: Project = {
+      ...newProject(),
+      blocks: ["F", "A", "B", "C"].map((id) => ({
+        id,
+        kind: "load" as const,
+        name: id,
+        x: 0,
+        y: 0,
+        scale: 1,
+        state_overrides: {},
+        params: id === "F" ? { data_role: "processor" } : {},
+        ports: [],
+      })),
+    };
+    ["A", "B", "C"].forEach((to, i) => {
+      p = addLink(p, "F", to);
+      p = updateLink(p, linksOf(p)[i].id, { data: true, payload: payloads[i] });
+    });
+    return p;
+  };
+  const stages = [{ name: "drop" }, { name: "compress" }, { name: "packets" }];
+  const payloads = (p: Project) => linksOf(p).map((l) => l.payload);
+
+  it("keeps each link on the stage it took the data after", () => {
+    const p = withStages(["stage:1", "stage:2", "processed"]);
+    // drop moved from first to last: [compress, packets, drop]
+    const next = setStages(p, "F", [stages[1], stages[2], stages[0]], [2, 0, 1]);
+    expect(payloads(next)).toEqual(["stage:3", "stage:1", "processed"]);
+    const saved = next.blocks[0].params.data_stages as { name: string; id: string }[];
+    expect(saved.map((x) => x.name)).toEqual(["compress", "packets", "drop"]);
+    expect(saved.every((x) => x.id)).toBe(true); // routes and links refer to functions by id
+  });
+
+  it("moves a link to the stage before when its stage is removed, or to the raw input", () => {
+    const p = withStages(["stage:1", "stage:2", "stage:3"]);
+    const next = setStages(p, "F", [stages[1], stages[2]], [null, 0, 1]); // drop removed
+    expect(payloads(next)).toEqual(["raw", "stage:1", "stage:2"]);
+    const next2 = setStages(p, "F", [stages[0], stages[2]], [0, null, 1]); // compress removed
+    expect(payloads(next2)).toEqual(["stage:1", "stage:1", "stage:2"]);
+  });
+});
+
+describe("functions inside a processor", () => {
+  const proc = (): Project => ({
+    ...newProject(),
+    blocks: [
+      {
+        id: "F",
+        kind: "load",
+        name: "F",
+        x: 0,
+        y: 0,
+        scale: 1,
+        state_overrides: {},
+        params: {
+          data_role: "processor",
+          data_stages: [{ name: "a" }, { name: "b" }, { name: "c" }],
+        },
+        ports: [],
+      },
+    ],
+  });
+
+  it("reads saved functions with ids and a chain of routes until routes are drawn", () => {
+    const p = proc();
+    expect(stagesOf(p.blocks[0].params).map((x) => x.id)).toEqual(["s1", "s2", "s3"]);
+    expect(routesOf(p.blocks[0].params)).toEqual({
+      explicit: false,
+      routes: [
+        { from: "s1", to: "s2" },
+        { from: "s2", to: "s3" },
+      ],
+    });
+  });
+
+  it("adds a parallel route, keeping the chain it had", () => {
+    const p = addRoute(proc(), "F", "s1", "s3");
+    expect(routesOf(p.blocks[0].params).routes).toEqual([
+      { from: "s1", to: "s2" },
+      { from: "s2", to: "s3" },
+      { from: "s1", to: "s3" },
+    ]);
+  });
+
+  it("removes a function with its routes, and links to it attach to the processor", () => {
+    let p = proc();
+    p = { ...p, blocks: [...p.blocks, { ...p.blocks[0], id: "N", name: "N", params: {} }] };
+    p = addLink(p, "F", "N");
+    p = updateLink(p, linksOf(p)[0].id, { data: true, src_fn: "s2" });
+    p = removeStage(p, "F", "s2");
+    expect(stagesOf(p.blocks[0].params).map((x) => x.name)).toEqual(["a", "c"]);
+    expect(routesOf(p.blocks[0].params).routes).toEqual([]);
+    expect(linksOf(p)[0].src_fn).toBeUndefined();
+  });
+
+  it("names function nodes on the canvas and reads them back", () => {
+    expect(parseFnNode(fnNodeId("F", "s2"))).toEqual({ block: "F", fn: "s2" });
+    expect(parseFnNode("F")).toBeNull();
+  });
+});
+
+describe("copying functions inside a processor", () => {
+  const fpga = (): Project => ({
+    ...newProject(),
+    blocks: [
+      block("F", "load", [{ name: "P" }], {
+        data_role: "processor",
+        data_stages: [
+          { id: "ram", name: "RAM controller", kind: "pass", count: 1 },
+          { id: "cmp", name: "Compression", kind: "reduce", ratio: 2, x: 300, y: 140 },
+        ],
+        data_routes: [{ from: "ram", to: "cmp" }],
+      }),
+    ],
+  });
+
+  it("pastes unconnected copies with their own ids and names, keeping routes between copies", () => {
+    useStore.getState().load(fpga(), "f.json");
+    useStore.getState().select([fnNodeId("F", "ram"), fnNodeId("F", "cmp")]);
+    expect(copy()).toBe(true);
+    expect(paste()).toBe(true);
+    const b = useStore.getState().project.blocks[0];
+    const st = stagesOf(b.params);
+    expect(st.map((x) => x.name)).toEqual([
+      "RAM controller",
+      "Compression",
+      "RAM controller (copy)",
+      "Compression (copy)",
+    ]);
+    expect(new Set(st.map((x) => x.id)).size).toBe(4);
+    expect(st[3]).toMatchObject({ x: 324, y: 164, ratio: 2 }); // placed by hand: a step away
+    const routes = routesOf(b.params).routes;
+    expect(routes).toContainEqual({ from: st[2].id, to: st[3].id });
+    expect(routes.filter((r) => r.to === st[2].id)).toEqual([]); // the copy starts unwired
+    expect(useStore.getState().selected).toEqual([
+      fnNodeId("F", st[2].id),
+      fnNodeId("F", st[3].id),
+    ]);
+    paste();
+    expect(stagesOf(useStore.getState().project.blocks[0].params)[4].name).toBe(
+      "RAM controller (copy 2)",
+    );
+  });
+});
+
+describe("copying blocks on the data path", () => {
+  it("keeps the data links' settings and moves the Data-view place too", () => {
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("A", "load", [{ name: "P" }], {
+          data_role: "processor",
+          data_pos: { x: 100, y: 50 },
+        }),
+        block("B", "load", [{ name: "P" }], { data_role: "storage" }),
+      ],
+      signal_links: [
+        {
+          id: "l1",
+          provider: "A",
+          dependent: "B",
+          label: "nand",
+          data: true,
+          standard: "Memory / NAND bus",
+          src_fn: "nc",
+          read_back: true,
+          own_fwd: 1000,
+        },
+      ],
+    };
+    const { project, ids } = pasteClip(p, copySelection(p, ["A", "B"])!, 40);
+    const link = linksOf(project).find((l) => l.provider === ids[0])!;
+    expect(link).toMatchObject({
+      dependent: ids[1],
+      label: "nand",
+      data: true,
+      standard: "Memory / NAND bus",
+      src_fn: "nc",
+      read_back: true,
+      own_fwd: 1000,
+    });
+    expect(link.id).not.toBe("l1");
+    expect(project.blocks.find((b) => b.id === ids[0])!.params.data_pos).toEqual({ x: 140, y: 90 });
+  });
+});
+
+describe("pasting on the Data view", () => {
+  it("puts the copies next to where the originals are drawn there", async () => {
+    const { setDataPlaces } = await import("./dataPlaces");
+    const p: Project = {
+      ...newProject(),
+      blocks: [block("PHY", "load", [{ name: "P" }], { data_role: "none" })],
+    };
+    useStore.getState().load(p, "p.json");
+    useView.getState().setWires("data");
+    setDataPlaces(new Map([["PHY", { x: 500, y: 300 }]])); // the automatic layout put it here
+    useStore.getState().select(["PHY"]);
+    expect(copy()).toBe(true);
+    expect(paste()).toBe(true);
+    const copyOf = useStore.getState().project.blocks[1];
+    expect(copyOf.params.data_pos).toEqual({ x: 540, y: 340 });
+    useView.getState().setWires("both");
+  });
+});
+
+describe("a new data link's interface and turning a link round", () => {
+  const fpga = block("F", "load", [{ name: "P" }], {
+    data_role: "processor",
+    data_stages: [
+      { id: "eth", name: "10G Ethernet MAC", kind: "pass" },
+      { id: "hk", name: "HK SPI master", kind: "control" },
+      { id: "nc", name: "NAND controller", kind: "pass" },
+    ],
+  });
+  const p = (): Project => ({
+    ...newProject(),
+    blocks: [
+      fpga,
+      block("PHY", "load", [{ name: "P" }], { data_role: "none" }),
+      block("OBC", "load", [{ name: "P" }], { data_role: "none" }),
+      block("OBC2", "load", [{ name: "P" }], { data_role: "none" }),
+      block("TX", "load", [{ name: "P" }], { data_role: "downlink" }),
+      block("NAND", "load", [{ name: "P" }], { data_role: "storage" }),
+      block("CFG", "load", [{ name: "P" }], { data_role: "config" }),
+      block("ADC", "load", [{ name: "P" }], { data_role: "producer" }),
+    ],
+    signal_links: [
+      {
+        id: "l1",
+        provider: "F",
+        dependent: "PHY",
+        label: "",
+        data: true,
+        standard: "Ethernet 10G",
+      },
+      {
+        id: "l2",
+        provider: "OBC",
+        dependent: "TX",
+        label: "",
+        data: true,
+        standard: "SERDES 8b/10b",
+      },
+    ],
+  });
+
+  it("follows the function's name, the chain, the far block's other links and the roles", () => {
+    expect(namedStandard("10G Ethernet MAC")).toBe("Ethernet 10G");
+    expect(namedStandard("SpaceWire codec (TC/HK)")).toBe("SpaceWire");
+    expect(namedStandard("Sensor SPI master")).toBe("SPI");
+    expect(suggestStandard(p(), { block: "F", fn: "eth" }, { block: "OBC" })).toBe("Ethernet 10G");
+    expect(suggestStandard(p(), { block: "F", fn: "hk" }, { block: "ADC" })).toBe("SPI");
+    expect(suggestStandard(p(), { block: "PHY" }, { block: "OBC" })).toBe("Ethernet 10G"); // the chain
+    expect(suggestStandard(p(), { block: "OBC2" }, { block: "TX" })).toBe("SERDES 8b/10b"); // as into TX
+    expect(suggestStandard(p(), { block: "F", fn: "nc" }, { block: "NAND" })).toBe(
+      "Memory / NAND bus",
+    );
+    expect(suggestStandard(p(), { block: "CFG" }, { block: "F" })).toBe("Quad SPI");
+    expect(suggestStandard(p(), { block: "F" }, { block: "ADC" })).toBe("SPI");
+  });
+
+  it("reverses a link with its functions", () => {
+    const q: Project = {
+      ...p(),
+      signal_links: [
+        {
+          id: "r",
+          provider: "NAND",
+          dependent: "F",
+          label: "",
+          data: true,
+          dst_fn: "nc",
+          read_back: true,
+        },
+      ],
+    };
+    const l = linksOf(reverseLink(q, "r"))[0];
+    expect(l).toMatchObject({ provider: "F", dependent: "NAND", src_fn: "nc", read_back: true });
+    expect(l.dst_fn).toBeUndefined();
+  });
+});
+
+describe("a new link from something that makes data", () => {
+  it("uses its usual interface and enough lanes", () => {
+    const p: Project = {
+      ...newProject(),
+      blocks: [
+        block("ADC", "load", [{ name: "P" }], {
+          data_role: "producer",
+          data_channels: [{ type: "samples", adc_ch: 2, sps: 125e6, bits: 14 }],
+        }),
+        block("F", "load", [{ name: "P" }], { data_role: "processor" }),
+      ],
+    };
+    expect(suggestStandard(p, { block: "ADC" }, { block: "F" })).toBe("LVDS (raw)");
+    // 3.5 Gbit/s over 1 Gbit/s LVDS lanes, 80 % busy at most: 5 lanes
+    expect(lanesFor("LVDS (raw)", 1e9, 1, 3.5e9)).toBe(5);
+    expect(lanesFor("SpaceWire", 200e6, 0.75, 1e9)).toBeNull(); // no lanes to add
+    expect(lanesFor("LVDS (raw)", 1e9, 1, 0.5e9)).toBeNull(); // one is enough
   });
 });

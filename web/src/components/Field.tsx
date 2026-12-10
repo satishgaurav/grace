@@ -10,12 +10,37 @@ export function FieldInput({
   spec,
   value,
   onChange,
+  unit,
+  onUnit,
 }: {
   spec: FieldSpec;
   value: unknown;
   onChange: (v: unknown) => void;
+  /** the display unit chosen (one of spec.units), and choosing another */
+  unit?: unknown;
+  onUnit?: (u: string) => void;
 }) {
   const v = value ?? spec.default;
+  if (spec.units?.length && onUnit) {
+    const label = spec.units.some(([u]) => u === unit) ? String(unit) : spec.unit;
+    const scale = spec.units.find(([u]) => u === label)?.[1] ?? spec.scale;
+    return (
+      <div className="flex min-w-0 gap-0.5">
+        <NumberInput spec={{ ...spec, scale }} value={Number(v)} onCommit={onChange} />
+        <select
+          className="w-[4.6rem] shrink-0 rounded border border-slate-300 bg-white px-0.5 py-0.5 text-[11px] text-slate-700"
+          value={label}
+          title="Unit to enter and show this value in (the value itself doesn't change)"
+          aria-label={`${spec.label} unit`}
+          onChange={(e) => onUnit(e.target.value)}
+        >
+          {spec.units.map(([u]) => (
+            <option key={u}>{u}</option>
+          ))}
+        </select>
+      </div>
+    );
+  }
   if (spec.type === "bool")
     return (
       <input
@@ -33,8 +58,10 @@ export function FieldInput({
         title={spec.tip}
         onChange={(e) => onChange(e.target.value)}
       >
-        {spec.choices.map((c) => (
-          <option key={c}>{c}</option>
+        {spec.choices.map((c, i) => (
+          <option key={c} value={c}>
+            {spec.labels?.[i] ?? c}
+          </option>
         ))}
       </select>
     );
@@ -78,8 +105,7 @@ function NumberInput({
   value: number;
   onCommit: (v: number) => void;
 }) {
-  const shown =
-    spec.type === "int" ? value : Number((value / spec.scale).toFixed(Math.max(spec.decimals, 6)));
+  const shown = spec.type === "int" ? value : Number((value / spec.scale).toPrecision(6));
   const [draft, setDraft] = useState(String(shown));
   const [seen, setSeen] = useState(shown);
   if (seen !== shown) {
@@ -89,6 +115,7 @@ function NumberInput({
   const commit = () => {
     const n = Number(draft);
     if (draft.trim() === "" || Number.isNaN(n)) return setDraft(String(shown));
+    if (draft === String(shown)) return; // not edited: keep the exact stored value, not its rounded display
     const lo = spec.lo / spec.scale;
     const hi = spec.hi / spec.scale;
     const clamped = Math.min(Math.max(n, lo), hi);
@@ -124,9 +151,15 @@ export function FieldRows({
       {specs.map((f) => (
         <label key={f.key} className="contents">
           <span className="truncate text-xs text-slate-600" title={f.tip || fieldLabel(f)}>
-            {fieldLabel(f)}
+            {f.units?.length ? f.label : fieldLabel(f)}
           </span>
-          <FieldInput spec={f} value={values[f.key]} onChange={(v) => onChange(f.key, v)} />
+          <FieldInput
+            spec={f}
+            value={values[f.key]}
+            onChange={(v) => onChange(f.key, v)}
+            unit={values[`${f.key}__unit`]}
+            onUnit={(u) => onChange(`${f.key}__unit`, u)}
+          />
         </label>
       ))}
     </div>

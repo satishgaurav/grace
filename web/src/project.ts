@@ -152,19 +152,38 @@ export function removeBlocks(project: Project, ids: Set<string>): Project {
 export const linksOf = (p: Project) => p.signal_links ?? [];
 export const linkEdgeId = (l: SignalLink) => `link:${l.id}`;
 
-export function linkError(p: Project, provider: string, dependent: string): string | null {
+/** Why a link can't be drawn, or null. Two blocks have one plain link, but any number of data links (main and
+ * redundant SpaceWire, two Ethernet ports) - ``data``: the new one is a data link (model.add_signal_link). */
+export function linkError(
+  p: Project,
+  provider: string,
+  dependent: string,
+  data = false,
+): string | null {
   if (provider === dependent) return "a block can't depend on itself";
   if (!p.blocks.some((b) => b.id === provider) || !p.blocks.some((b) => b.id === dependent))
     return "unknown block";
-  if (linksOf(p).some((l) => l.provider === provider && l.dependent === dependent))
-    return "these blocks are already linked";
+  const same = linksOf(p).filter((l) => l.provider === provider && l.dependent === dependent);
+  if (same.length && !(data && same.every((l) => l.data))) return "these blocks are already linked";
   return null;
 }
 
-export function addLink(p: Project, provider: string, dependent: string, label = ""): Project {
-  const err = linkError(p, provider, dependent);
+export function addLink(
+  p: Project,
+  provider: string,
+  dependent: string,
+  label = "",
+  data = false,
+): Project {
+  const err = linkError(p, provider, dependent, data);
   if (err) throw new Error(err);
-  const link = { id: randomId(4), provider, dependent, label: label.trim() };
+  const link = {
+    id: randomId(4),
+    provider,
+    dependent,
+    label: label.trim(),
+    ...(data ? { data } : {}),
+  };
   return { ...p, signal_links: [...linksOf(p), link] };
 }
 
@@ -517,6 +536,428 @@ export function updateBlock(project: Project, id: string, fn: (b: Block) => Bloc
   return { ...project, blocks: project.blocks.map((b) => (b.id === id ? fn(b) : b)) };
 }
 
+/** Replace a processor's pipeline stages. ``moved[i]`` is where old stage i went (its new index, or null if it
+ * was removed; omit it when only fields changed). A data link carrying "the data after stage k" follows that
+ * stage to its new place; if the stage is gone it carries the data after the stage before it (or the raw input).
+ * The older compression / overhead fields are cleared: the stages replace them. */
+export function setStages(
+  project: Project,
+  id: string,
+  stages: Record<string, unknown>[],
+  moved?: (number | null)[],
+): Project {
+  // every function keeps an id (routes and links refer to it); a new one gets a fresh id
+  const withIds = stages.map((x) => (x.id ? x : { ...x, id: randomId(3) }));
+  const ids = new Set(withIds.map((x) => String(x.id)));
+  const before = project.blocks.find((x) => x.id === id);
+  const routes = before ? routesOf(before.params) : { routes: [], explicit: false };
+  let p = updateBlock(project, id, (b) => ({
+    ...b,
+    params: {
+      ...b.params,
+      data_stages: withIds,
+      // explicit routes keep only those between functions still there; a chain stays a chain (list order)
+      ...(routes.explicit
+        ? { data_routes: routes.routes.filter((r) => ids.has(r.from) && ids.has(r.to)) }
+        : {}),
+      compression: 1,
+      proc_overhead: 0,
+      comp_rate: 0,
+      comp_ram: 0,
+    },
+  }));
+  // links that started or ended on a function that is gone attach to the processor itself
+  for (const l of linksOf(p)) {
+    const gone = {
+      ...(l.provider === id && l.src_fn && !ids.has(l.src_fn) ? { src_fn: undefined } : {}),
+      ...(l.dependent === id && l.dst_fn && !ids.has(l.dst_fn) ? { dst_fn: undefined } : {}),
+    };
+    if (Object.keys(gone).length) p = updateLink(p, l.id, gone);
+  }
+  if (!moved) return p;
+  const after = (k: number): SignalLink["payload"] => {
+    // the stage whose output a link took (1-based k), or failing that the nearest one before it that survives
+    for (let old = k - 1; old >= 0; old--) {
+      const now = moved[old];
+      if (now !== null && now !== undefined) return `stage:${now + 1}`;
+    }
+    return "raw";
+  };
+  for (const l of linksOf(p)) {
+    const m = /^stage:(\d+)$/.exec(String(l.payload ?? ""));
+    if (l.provider === id && m) p = updateLink(p, l.id, { payload: after(Number(m[1])) });
+  }
+  return p;
+}
+
+// -- functions inside a processor (datarate.stages / routes) -------------------------------------------------
+type Stage = Record<string, unknown> & { id: string };
+export interface Route {
+  from: string;
+  to: string;
+  share?: number;
+}
+
+/** A processor's functions, each with its id ("s<n>" for ones saved without), as datarate.stages. Files from
+ * before functions keep their compression / overhead fields: they become one or two functions. */
+export function stagesOf(params: Record<string, unknown>): Stage[] {
+  if (Array.isArray(params.data_stages))
+    return (params.data_stages as Record<string, unknown>[]).map((x, k) => ({
+      ...x,
+      id: typeof x.id === "string" && x.id ? x.id : `s${k + 1}`,
+    }));
+  const out: Record<string, unknown>[] = [];
+  const comp = Number(params.compression ?? 1);
+  if (comp > 1 || Number(params.comp_rate ?? 0) > 0)
+    out.push({
+      name: "Compression",
+      kind: "reduce",
+      ratio: Math.max(comp, 1),
+      core_rate: Number(params.comp_rate ?? 0),
+      core_ram: Number(params.comp_ram ?? 0),
+    });
+  if (Number(params.proc_overhead ?? 0) > 0)
+    out.push({ name: "Packetisation", kind: "add", pct: Number(params.proc_overhead) });
+  return out.map((x, k) => ({ ...x, id: `s${k + 1}` }));
+}
+
+/** The routes between a processor's functions: its own, or (none set) a chain in list order. */
+export function routesOf(params: Record<string, unknown>): { routes: Route[]; explicit: boolean } {
+  const ids = stagesOf(params).map((x) => x.id);
+  if (Array.isArray(params.data_routes))
+    return {
+      explicit: true,
+      routes: (params.data_routes as Route[]).filter(
+        (r) => ids.includes(r.from) && ids.includes(r.to) && r.from !== r.to,
+      ),
+    };
+  return { explicit: false, routes: ids.slice(1).map((to, i) => ({ from: ids[i], to })) };
+}
+
+// interface named in a function's or block's name -> link standard (first match wins)
+const NAMED_STANDARDS: [RegExp, string][] = [
+  [/100 ?g(be|bit)?\b.*(eth|mac)|(eth|mac).*100 ?g\b/i, "Ethernet 100G"],
+  [/25 ?g(be|bit)?\b.*(eth|mac)|(eth|mac).*25 ?g\b/i, "Ethernet 25G"],
+  [/\b10 ?g(be|bit|base)?|xfi|sfi\b/i, "Ethernet 10G"],
+  [/2\.5 ?g(be|bit|base)?/i, "Ethernet 2.5G"],
+  [/\b100 ?m(bit)?\b.*eth|eth.*\b100 ?m\b|100base/i, "Ethernet 100M"],
+  [/10base-?t1s|\bt1s\b/i, "Ethernet 10M (T1S)"],
+  [/ethernet|\b1 ?g(be|bit)?\b|sgmii|rgmii|\bphy\b|\bmac\b/i, "Ethernet 1G"],
+  [/spacefibre/i, "SpaceFibre"],
+  [/spacewire|\bspw\b/i, "SpaceWire"],
+  [/quad ?spi|\bqspi\b/i, "Quad SPI"],
+  [/octal ?spi|\bospi\b|\bxspi\b/i, "Octal SPI"],
+  [/selectmap/i, "SelectMAP"],
+  [/\bbpi\b/i, "Parallel NOR (BPI)"],
+  [/\bspi\b/i, "SPI"],
+  [/\bi2c\b|\biic\b/i, "I2C"],
+  [/rs-?4(22|85)/i, "RS-422/485"],
+  [/\buart\b|rs-?232/i, "UART"],
+  [/can ?fd/i, "CAN FD"],
+  [/\bcan\b/i, "CAN 2.0"],
+  [/1553/i, "MIL-STD-1553B"],
+  [/jesd ?204 ?c/i, "JESD204C"],
+  [/jesd/i, "JESD204B"],
+  [/camera ?link/i, "Camera Link"],
+  [/coaxpress|\bcxp\b/i, "CoaXPress"],
+  [/mipi|csi-?2/i, "MIPI CSI-2 (D-PHY)"],
+  [/pcie/i, "PCIe Gen3"],
+  [/usb ?3/i, "USB 3.x"],
+  [/\busb\b/i, "USB 2.0"],
+  [/aurora|64b\/66b/i, "SERDES 64b/66b"],
+  [/tlk ?2711|wizardlink/i, "WizardLink / TLK2711"],
+  [/serdes/i, "SERDES 8b/10b"],
+  [/lvds/i, "LVDS (raw)"],
+];
+
+/** The standard a name points to ("10G Ethernet MAC" -> Ethernet 10G, "HK SPI master" -> SPI), or null. */
+export function namedStandard(name: string): string | null {
+  return NAMED_STANDARDS.find(([re]) => re.test(name))?.[1] ?? null;
+}
+
+/** The interface a new data link most likely uses, from what it joins: a memory / NAND bus to a memory or
+ * storage; else what the function at either end is called (10G Ethernet MAC, SpaceWire codec, SPI master);
+ * else what the other links into the same block use (a second OBC to the same transmitter); else what the rest
+ * of a relay's chain uses (a PHY between an Ethernet MAC and the OBC); else Quad SPI to a configuration memory,
+ * SPI into an ADC or a sensor; else what the blocks are called; else SpaceWire. */
+export function suggestStandard(
+  p: Project,
+  a: { block: string; fn?: string },
+  b: { block: string; fn?: string },
+): string {
+  const block = (id: string) => p.blocks.find((x) => x.id === id);
+  const src = block(a.block);
+  const dst = block(b.block);
+  const role = (x: Block | undefined) => text(x?.params.data_role, "none");
+  if ([role(src), role(dst)].some((r) => r === "memory" || r === "storage"))
+    return "Memory / NAND bus";
+  const fnName = (x: Block | undefined, fn?: string) =>
+    x && fn ? text(stagesOf(x.params).find((s) => s.id === fn)?.name) : "";
+  for (const n of [fnName(src, a.fn), fnName(dst, b.fn)]) {
+    const std = n && namedStandard(n);
+    if (std) return std;
+  }
+  // what other data links use - control lines (SPI, a SpaceWire command line) say nothing about a data link
+  const data = linksOf(p).filter((l) => l.data && l.standard && !isControlLine(p, l));
+  const common = (ls: SignalLink[]) => {
+    const count = new Map<string, number>();
+    for (const l of ls) count.set(l.standard!, (count.get(l.standard!) ?? 0) + 1);
+    return [...count].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+  };
+  if (role(dst) !== "processor") {
+    const into = common(data.filter((l) => l.dependent === b.block));
+    if (into) return into;
+  }
+  for (const [x, id] of [
+    [src, a.block],
+    [dst, b.block],
+  ] as const) {
+    if (role(x) !== "none") continue;
+    const chain = common(data.filter((l) => l.provider === id || l.dependent === id));
+    if (chain) return chain;
+  }
+  if (role(src) === "config" || role(dst) === "config") return "Quad SPI";
+  if (role(dst) === "producer") return "SPI";
+  // out of something that makes data: what its channels usually come over
+  if (role(src) === "producer") {
+    const kinds = ((src!.params.data_channels as { type?: string }[] | undefined) ?? []).map(
+      (c) => c.type ?? "image",
+    );
+    if (kinds.includes("samples")) return "LVDS (raw)";
+    if (kinds.includes("frame")) return "Camera Link";
+    if (kinds.includes("image")) return "SERDES 8b/10b";
+  }
+  for (const x of [src, dst]) {
+    const std = x && namedStandard(`${x.name} ${text(x.params.mpn)}`);
+    if (std) return std;
+  }
+  return "SpaceWire";
+}
+
+// standards whose capacity grows with lanes (a new link gets enough of them for what flows on it)
+const LANED = new Set([
+  "LVDS (raw)",
+  "SERDES 8b/10b",
+  "SERDES 64b/66b",
+  "JESD204B",
+  "JESD204C",
+  "WizardLink / TLK2711",
+  "MIPI CSI-2 (D-PHY)",
+  "SpaceFibre",
+  "CoaXPress",
+  "PCIe Gen3",
+  "Parallel bus",
+]);
+
+/** Lanes a new link needs to carry ``rate`` bit/s with ``margin`` to spare (null: the standard has no lanes to
+ * add, or one is enough). */
+export function lanesFor(
+  standard: string,
+  laneRate: number,
+  efficiency: number,
+  rate: number,
+  margin = 0.8,
+): number | null {
+  if (!LANED.has(standard) || !(laneRate > 0) || !(efficiency > 0) || !(rate > 0)) return null;
+  const n = Math.ceil(rate / (laneRate * efficiency * margin) - 1e-9);
+  return n > 1 ? n : null;
+}
+
+/** A data link the other way round: its ends and the functions on them swap (two-way stays only into a memory
+ * or storage). */
+export function reverseLink(p: Project, id: string): Project {
+  const l = linksOf(p).find((x) => x.id === id);
+  if (!l) return p;
+  const to = p.blocks.find((b) => b.id === l.provider);
+  const buffer = ["memory", "storage"].includes(String(to?.params.data_role));
+  return {
+    ...p,
+    signal_links: linksOf(p).map((x) =>
+      x.id !== id
+        ? x
+        : {
+            ...x,
+            provider: l.dependent,
+            dependent: l.provider,
+            src_fn: l.dst_fn,
+            dst_fn: l.src_fn,
+            read_back: buffer ? l.read_back : undefined,
+          },
+    ),
+  };
+}
+
+/** Whether a data link is a control line - its own traffic only, not the data (as datarate._payload): set so,
+ * or "auto" into an ADC / a sensor, to or from a configuration memory, or on a control function. */
+export function isControlLine(p: Project, l: SignalLink): boolean {
+  const pay = l.payload ?? "auto";
+  if (pay === "none") return true;
+  if (pay !== "auto") return false;
+  const block = (id: string) => p.blocks.find((b) => b.id === id);
+  const src = block(l.provider);
+  const dst = block(l.dependent);
+  const kind = (b: Block | undefined, fn: string | undefined) =>
+    b?.params.data_role === "processor" && fn
+      ? stagesOf(b.params).find((x) => x.id === fn)?.kind
+      : undefined;
+  return (
+    ["producer", "config"].includes(String(dst?.params.data_role)) ||
+    src?.params.data_role === "config" ||
+    kind(src, l.src_fn) === "control" ||
+    kind(dst, l.dst_fn) === "control"
+  );
+}
+
+/** The canvas node of a function inside a processor, and back. */
+export const fnNodeId = (block: string, fn: string) => `${block}::${fn}`;
+export function parseFnNode(id: string): { block: string; fn: string } | null {
+  const i = id.indexOf("::");
+  return i > 0 ? { block: id.slice(0, i), fn: id.slice(i + 2) } : null;
+}
+
+const setParams = (p: Project, id: string, patch: Record<string, unknown>) =>
+  updateBlock(p, id, (b) => ({ ...b, params: { ...b.params, ...patch } }));
+
+/** The block's functions written with their ids and its routes made explicit, so a change keeps meaning. */
+function pinned(b: Block) {
+  return { data_stages: stagesOf(b.params), data_routes: routesOf(b.params).routes };
+}
+
+/** Route data from one function to another inside a processor. */
+export function addRoute(p: Project, block: string, from: string, to: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b || from === to) return p;
+  const { data_stages, data_routes } = pinned(b);
+  if (data_routes.some((r) => r.from === from && r.to === to)) return p;
+  return setParams(p, block, { data_stages, data_routes: [...data_routes, { from, to }] });
+}
+
+export function removeRoute(p: Project, block: string, from: string, to: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages,
+    data_routes: data_routes.filter((r) => !(r.from === from && r.to === to)),
+  });
+}
+
+/** Change one route's share of what leaves its function (0..1). */
+export function setRouteShare(
+  p: Project,
+  block: string,
+  from: string,
+  to: string,
+  share: number,
+): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages,
+    data_routes: data_routes.map((r) => (r.from === from && r.to === to ? { ...r, share } : r)),
+  });
+}
+
+/** Change a function's fields, or where it sits inside its processor (x, y). */
+export function updateStage(
+  p: Project,
+  block: string,
+  fn: string,
+  patch: Record<string, unknown>,
+): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  const { data_stages, data_routes } = pinned(b);
+  return setParams(p, block, {
+    data_stages: data_stages.map((x) => (x.id === fn ? { ...x, ...patch } : x)),
+    data_routes,
+  });
+}
+
+/** Add a function to a processor; it starts unconnected (draw its routes and links). */
+export function addStage(
+  p: Project,
+  block: string,
+  stage: Record<string, unknown>,
+): { project: Project; id: string } {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return { project: p, id: "" };
+  const id = randomId(3);
+  const { data_stages, data_routes } = pinned(b);
+  return {
+    id,
+    project: setParams(p, block, { data_stages: [...data_stages, { ...stage, id }], data_routes }),
+  };
+}
+
+/** Copies of some functions (as stagesOf gives them), and the routes between them. */
+export interface FnClip {
+  stages: Stage[];
+  routes: Route[];
+}
+
+export function copyFunctions(p: Project, block: string, fns: string[]): FnClip | null {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return null;
+  const stages = stagesOf(b.params).filter((x) => fns.includes(x.id));
+  if (!stages.length) return null;
+  const ids = new Set(stages.map((x) => x.id));
+  return {
+    stages,
+    routes: routesOf(b.params).routes.filter((r) => ids.has(r.from) && ids.has(r.to)),
+  };
+}
+
+/** Paste copied functions into a processor: new ids, "(copy)" names, the routes between them kept, nothing
+ * else wired - connect each copy to its own RAM, NAND, ... as you like. A function placed by hand lands a
+ * step down and right of the original; the others join the end of the row. */
+export function pasteFunctions(
+  p: Project,
+  block: string,
+  clip: FnClip,
+  offset = 24,
+): { project: Project; ids: string[] } {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return { project: p, ids: [] };
+  const { data_stages, data_routes } = pinned(b);
+  const names = new Set(data_stages.map((x) => text(x.name, x.id)));
+  const fresh = new Map(clip.stages.map((x) => [x.id, randomId(3)]));
+  const copies = clip.stages.map((x) => {
+    const base = text(x.name, x.id).replace(/ \(copy( \d+)?\)$/, "");
+    let name = `${base} (copy)`;
+    for (let k = 2; names.has(name); k++) name = `${base} (copy ${k})`;
+    names.add(name);
+    const placed = typeof x.x === "number" && typeof x.y === "number";
+    return {
+      ...x,
+      id: fresh.get(x.id)!,
+      name,
+      x: placed ? (x.x as number) + offset : undefined,
+      y: placed ? (x.y as number) + offset : undefined,
+    };
+  });
+  const routes = clip.routes.map((r) => ({ ...r, from: fresh.get(r.from)!, to: fresh.get(r.to)! }));
+  return {
+    ids: copies.map((x) => x.id),
+    project: setParams(p, block, {
+      data_stages: [...data_stages, ...copies],
+      data_routes: [...data_routes, ...routes],
+    }),
+  };
+}
+
+/** Remove a function: its routes go, and data links that started or ended on it attach to the processor. */
+export function removeStage(p: Project, block: string, fn: string): Project {
+  const b = p.blocks.find((x) => x.id === block);
+  if (!b) return p;
+  return setStages(
+    setParams(p, block, pinned(b)),
+    block,
+    stagesOf(b.params).filter((x) => x.id !== fn),
+  );
+}
+
 /** Replace a block's ports, dropping connections to ports that no longer exist (Project.set_ports). */
 export function setPorts(project: Project, id: string, ports: Block["ports"]): Project {
   const p = updateBlock(project, id, (b) => ({ ...b, ports }));
@@ -630,6 +1071,10 @@ export function pasteClip(
       x: b.x + offset,
       y: b.y + offset,
     };
+    // its own place on the Data view moves by the same step, so it doesn't land on the original there
+    const dp = b.params.data_pos as { x?: unknown; y?: unknown } | undefined;
+    if (dp && typeof dp.x === "number" && typeof dp.y === "number")
+      copy.params = { ...copy.params, data_pos: { x: dp.x + offset, y: dp.y + offset } };
     idMap.set(b.id, copy.id);
     project.blocks.push(copy);
   }
@@ -646,8 +1091,16 @@ export function pasteClip(
         connections: [...project.connections, { ...conn, priority: c.priority, share: c.share }],
       };
   }
-  for (const l of clip.links ?? [])
-    project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label);
+  for (const l of clip.links ?? []) {
+    // the link with all its settings (data link, interface, lanes, functions, two-way, own traffic ...)
+    const before = new Set(linksOf(project).map((x) => x.id));
+    project = addLink(project, idMap.get(l.provider)!, idMap.get(l.dependent)!, l.label, !!l.data);
+    const made = linksOf(project).find((x) => !before.has(x.id));
+    if (made) {
+      const { id: _id, provider: _p, dependent: _d, ...rest } = structuredClone(l);
+      project = updateLink(project, made.id, rest);
+    }
+  }
   for (const g of clip.groups)
     project = addGroup(
       project,

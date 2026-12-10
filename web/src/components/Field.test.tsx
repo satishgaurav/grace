@@ -82,3 +82,43 @@ describe("FieldInput", () => {
     expect(onChange).toHaveBeenCalledWith("off");
   });
 });
+
+describe("FieldInput with a choice of units", () => {
+  const rate = spec({
+    key: "lane_rate",
+    label: "Lane rate",
+    unit: "Mbit/s",
+    scale: 1e6,
+    hi: 1e15,
+    units: [
+      ["Mbit/s", 1e6],
+      ["Gbit/s", 1e9],
+      ["MB/s", 8e6],
+    ],
+  });
+
+  it("shows the value in the unit chosen and stores what is typed in base units", () => {
+    const onChange = vi.fn();
+    const onUnit = vi.fn();
+    const { rerender } = render(
+      <FieldInput spec={rate} value={2.5e9} onChange={onChange} unit={undefined} onUnit={onUnit} />,
+    );
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    expect(input.value).toBe("2500"); // the field's own unit until another is picked
+    fireEvent.change(screen.getByRole("combobox", { name: "Lane rate unit" }), {
+      target: { value: "Gbit/s" },
+    });
+    expect(onUnit).toHaveBeenCalledWith("Gbit/s");
+    rerender(
+      <FieldInput spec={rate} value={2.5e9} onChange={onChange} unit="Gbit/s" onUnit={onUnit} />,
+    );
+    expect(input.value).toBe("2.5");
+    rerender(
+      <FieldInput spec={rate} value={2.5e9} onChange={onChange} unit="MB/s" onUnit={onUnit} />,
+    );
+    expect(input.value).toBe("312.5");
+    fireEvent.change(input, { target: { value: "100" } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenCalledWith(800e6); // 100 MB/s = 800 Mbit/s
+  });
+});
