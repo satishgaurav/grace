@@ -13,6 +13,7 @@ import {
   updateItem,
 } from "../system";
 import type { FieldSpec, Schema, SystemItem, SystemResult } from "../types";
+import { modesOf } from "../thermal";
 import { FieldRows } from "./Field";
 import { Section } from "./Section";
 
@@ -87,6 +88,7 @@ export function ItemPanel({
   const edit = useStore((s) => s.edit);
   const selected = useSatellite((s) => s.selected);
   const items = itemsOf(project);
+  const modes = modesOf(project);
   const item = items.find((i) => i.id === (selected ?? fallback));
   const settings = (
     <Section title="Satellite">
@@ -133,13 +135,30 @@ export function ItemPanel({
               {num(r.mass, 4)} kg · {num(r.mass_margin, 4)} kg with margin
             </dd>
             <dt className="text-slate-500">Power</dt>
-            <dd>{num(r.power, 3)} W orbit average</dd>
+            <dd>
+              {num(r.power, 3)} W orbit average
+              {modes.length > 0 && r.share < 1 && (
+                <span className="text-slate-500"> · on {num(r.share * 100, 3)} % (modes)</span>
+              )}
+            </dd>
             <dt className="text-slate-500">R(mission)</dt>
             <dd>{r.has_rel ? rPct(r.r_mission) : "no reliability data"}</dd>
             <dt className="text-slate-500">Temperature</dt>
             <dd>
-              {r.t_env ? `${r.t_env[0]} to ${r.t_env[1]} °C predicted` : "no prediction"}
+              {r.t_env ? `${r.t_env[0]} to ${r.t_env[1]} °C` : "no prediction"}
               {r.t_margin !== null && ` · margin ${num(r.t_margin, 3)} °C`}
+              {r.t_source && (
+                <span className="block text-slate-500">
+                  {
+                    {
+                      thermal: "from the thermal network",
+                      entered: "entered below",
+                      parent: "its parent's",
+                    }[r.t_source]
+                  }
+                  {r.t_board !== null && `; its board's failure rates at ${num(r.t_board, 3)} °C`}
+                </span>
+              )}
             </dd>
             <dt className="text-slate-500">Parts</dt>
             <dd>{r.n_parts}</dd>
@@ -150,7 +169,27 @@ export function ItemPanel({
         .filter(([g]) => g !== "Item")
         .map(([g, specs]) => (
           <Section key={g} title={g}>
-            <FieldRows specs={specs.filter((f) => shown(f, item))} values={item} onChange={set} />
+            <FieldRows
+              specs={specs.filter((f) => shown(f, item) && !(f.key === "duty" && modes.length))}
+              values={item}
+              onChange={set}
+            />
+            {g === "Power" && modes.length > 0 && (
+              <p className="mt-1 text-slate-500">
+                On in{" "}
+                {modes
+                  .filter((m) => m.on.includes(item.id))
+                  .map((m) => m.name)
+                  .join(", ") || "no mode"}
+                : set on the Mission tab.
+              </p>
+            )}
+            {g === "Temperature" && r?.t_source === "thermal" && (
+              <p className="mt-1 text-slate-500">
+                A thermal network node stands for it: its predicted range is the network&apos;s, not
+                the one entered here.
+              </p>
+            )}
           </Section>
         ))}
       <Section title="Board">

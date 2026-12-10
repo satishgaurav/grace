@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-from .. import datarate, system
+from .. import datarate, mission, system, thermal
 from ..analysis import AnalysisResult, subset_summary
 from ..library import Template
 from ..model import (BLOCK_FIELDS, COMPONENT_FIELDS, FAILURE_EFFECTS, KINDS, PORT_FIELDS, REDUNDANCY_CHOICES,
@@ -37,6 +37,10 @@ def schema() -> dict:
             "interface_fields": [field_spec(f) for f in system.INTERFACE_FIELDS],
             "interface_type_fields": {k: list(v) for k, v in system.INTERFACE_TYPE_FIELDS.items()},
             "model_names": system.MODEL_NAMES,
+            "mission_fields": {g: [field_spec(f) for f in fs] for g, fs in mission.MISSION_FIELDS.items()},
+            "mode_fields": [field_spec(f) for f in mission.MODE_FIELDS],
+            "thermal_node_fields": [field_spec(f) for f in thermal.NODE_FIELDS],
+            "thermal_link_fields": [field_spec(f) for f in thermal.LINK_FIELDS],
         },
         "data": {
             "roles": list(datarate.ROLES),

@@ -130,8 +130,9 @@ export type WireMode = "both" | "power" | "signal" | "data";
 export type Theme = "system" | "light" | "dark";
 
 /** What the main area shows of the item navigated to: its diagram (its parts and the lines between them),
- * its board (power tree, reliability, data rates) or its product tree as a table. */
-export type Tab = "diagram" | "board" | "table";
+ * a discipline's own model of it - its board (electrical: power tree, reliability, data rates), its thermal
+ * network - or its product tree as a table; or the mission (orbit, thermal cases, modes), the same for all. */
+export type Tab = "diagram" | "board" | "thermal" | "table" | "mission";
 
 interface ViewState {
   shown: Record<Pane, boolean>;
@@ -229,6 +230,19 @@ export const useSatellite = create<{
   pair: null,
   select: (selected) => set({ selected, pair: null }),
   selectPair: (pair) => set({ pair, selected: null }),
+}));
+
+/** The node or link selected on a thermal network (not persisted). */
+export const useThermalSel = create<{
+  node: string | null;
+  link: string | null;
+  selectNode: (id: string | null) => void;
+  selectLink: (id: string | null) => void;
+}>()((set) => ({
+  node: null,
+  link: null,
+  selectNode: (node) => set({ node, link: null }),
+  selectLink: (link) => set({ link, node: null }),
 }));
 
 /** Whether the review of a KiCad import's signal-link suggestions is open (see LinkSuggestionsDialog). */

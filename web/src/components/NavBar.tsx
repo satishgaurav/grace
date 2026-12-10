@@ -1,10 +1,19 @@
 import clsx from "clsx";
-import { ChevronRight, CircuitBoard, GitBranch, Network, Table2 } from "lucide-react";
+import {
+  ChevronRight,
+  CircuitBoard,
+  GitBranch,
+  Network,
+  Orbit,
+  Table2,
+  Thermometer,
+} from "lucide-react";
 import { useState } from "react";
 import { useStore, useView, type Tab } from "../store";
 import {
   activeModel,
   ancestors,
+  boardSize,
   currentItem,
   itemsOf,
   modelLabel,
@@ -15,6 +24,7 @@ import {
   switchModel,
 } from "../system";
 
+// the diagram, each discipline's own model of the item, and the table
 const TABS: { tab: Tab; label: string; icon: React.ReactNode; tip: string }[] = [
   {
     tab: "diagram",
@@ -24,9 +34,15 @@ const TABS: { tab: Tab; label: string; icon: React.ReactNode; tip: string }[] = 
   },
   {
     tab: "board",
-    label: "Board",
+    label: "Electrical",
     icon: <CircuitBoard size={13} />,
-    tip: "Its electronics: power tree, reliability, FMECA and data rates",
+    tip: "Electrical: its board - power tree, reliability, FMECA and data rates",
+  },
+  {
+    tab: "thermal",
+    label: "Thermal",
+    icon: <Thermometer size={13} />,
+    tip: "Thermal: its lumped network, solved for the hot and cold cases",
   },
   {
     tab: "table",
@@ -46,6 +62,12 @@ export function NavBar() {
   const here = currentItem(project, nav.item);
   const path = ancestors(items, here);
   const top = rootItem(items);
+  // which disciplines have a model of the item shown
+  const has: Partial<Record<Tab, boolean>> = {
+    board: here !== null && boardSize(project, here) > 0,
+    thermal: !!items.find((i) => i.id === here)?.thermal?.nodes.length,
+  };
+  const up = (t: Tab): Tab => (t === "board" || t === "mission" ? "diagram" : t);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 bg-slate-50 px-3 py-1 text-xs">
       <nav aria-label="Where you are" className="flex min-w-0 items-center gap-0.5">
@@ -55,7 +77,7 @@ export function NavBar() {
               "rounded px-1.5 py-0.5 hover:bg-slate-200",
               here === null && "font-semibold text-slate-900",
             )}
-            onClick={() => go(null, nav.tab === "board" && items.length ? "diagram" : nav.tab)}
+            onClick={() => go(null, items.length ? up(nav.tab) : nav.tab)}
           >
             Project
           </button>
@@ -66,10 +88,12 @@ export function NavBar() {
             <button
               className={clsx(
                 "max-w-48 truncate rounded px-1.5 py-0.5 hover:bg-slate-200",
-                i.id === here ? "font-semibold text-slate-900" : "text-slate-600",
+                i.id === here && nav.tab !== "mission"
+                  ? "font-semibold text-slate-900"
+                  : "text-slate-600",
               )}
-              // going up from a board shows what the item is made of
-              onClick={() => go(i.id, nav.tab === "board" ? "diagram" : nav.tab)}
+              // going up from a board (or the mission) shows what the item is made of
+              onClick={() => go(i.id, up(nav.tab))}
             >
               {i.name}
             </button>
@@ -91,9 +115,34 @@ export function NavBar() {
           >
             {t.icon}
             {t.label}
+            {has[t.tab] && (
+              <span
+                className={clsx(
+                  "h-1.5 w-1.5 rounded-full",
+                  nav.tab === t.tab ? "bg-white" : "bg-sky-500",
+                )}
+                aria-label="has one"
+              />
+            )}
           </button>
         ))}
       </div>
+      {items.length > 0 && (
+        <button
+          role="tab"
+          aria-selected={nav.tab === "mission"}
+          title="The mission: orbit, thermal cases and the operating modes every discipline works against"
+          onClick={() => go(here, "mission")}
+          className={clsx(
+            "flex items-center gap-1 rounded border px-2 py-0.5",
+            nav.tab === "mission"
+              ? "border-slate-800 bg-slate-800 text-white"
+              : "border-slate-300 bg-white text-slate-600 hover:bg-slate-100",
+          )}
+        >
+          <Orbit size={13} /> Mission
+        </button>
+      )}
       {items.length > 0 && <ModelControls />}
     </div>
   );

@@ -31,6 +31,15 @@ temperature   each item's predicted range (or its nearest parent's) against its 
               project's thermal margin
 interfaces    a power line carries what the item it feeds uses (unless given); its voltage is checked against
               the supply on that item's board, and anything that uses power should have a line into it
+
+The disciplines meet here. Each models its items its own way - electrical on an item's ``board``, thermal in an
+item's ``thermal`` network (thermal.py), more to come - and they hand each other what they need, through the
+mission (mission.py: orbit, thermal cases, modes):
+
+  electrical -> modes      the power each item draws while on (entered, or what its board draws)
+  modes      -> thermal    the heat each item dissipates in the hot case's mode and the cold case's
+  thermal    -> system     each item's predicted temperatures (over any entered by hand) and the heater power
+  thermal    -> electrical a board's failure rates at its item's hot-case temperature
 """
 from __future__ import annotations
 
@@ -39,7 +48,9 @@ import math
 from dataclasses import dataclass, field
 
 from . import reliability as rel
+from . import thermal
 from .analysis import AnalysisResult, analyze
+from .mission import ModeResult, mission_of, modes_of, orbit
 from .model import FieldSpec, Project
 
 LEVELS = ("system", "subsystem", "assembly", "part")
@@ -59,6 +70,9 @@ BOARD_KEYS = ("system_states", "blocks", "connections", "redundancy_groups", "si
 # what a model keeps besides the boards; settings (mission, ambient ...) belong to the project, not a model
 SNAPSHOT_KEYS = BOARD_KEYS
 SYSTEM_SNAPSHOT_KEYS = ("items", "board_item", "root_board", "interfaces")
+# the disciplines' own models on an item, by the key that holds them (the electrical board may sit at the
+# project's top level instead, see board_item)
+DISCIPLINE_VIEWS = {"board": "electrical", "thermal": "thermal"}
 INTERFACE_TYPES = ("power", "data", "mechanical", "thermal")
 
 KG = (("g", 1e-3), ("kg", 1.0))
@@ -91,15 +105,16 @@ ITEM_FIELDS: dict[str, list[FieldSpec]] = {
         FieldSpec("power", "Power while operating", "float", 0.0, "W", 1.0, 0, 1e6, 3,
                   tip="One unit. Left at 0 on an item linked to power-tree blocks, it takes their input power."),
         FieldSpec("duty", "Operating share of mission", "float", 1.0, "%", 0.01, 0, 1, 1,
-                  tip="Averages the power and scales the failure rate (none while off)."),
+                  tip="Averages the power and scales the failure rate (none while off). Once the mission has "
+                      "modes, the modes it is on in set this instead."),
     ],
     "Temperature": [
         FieldSpec("t_op_min", "Operating min", "float", 0.0, "degC", 1.0, -273, 2000, 1,
                   tip="Operating (qualification) limits. Min = max: no limits given."),
         FieldSpec("t_op_max", "Operating max", "float", 0.0, "degC", 1.0, -273, 2000, 1),
         FieldSpec("t_pred_min", "Predicted min", "float", 0.0, "degC", 1.0, -273, 2000, 1,
-                  tip="From the thermal analysis, for this item and everything inside it that has none of its "
-                      "own. Min = max: take the parent's."),
+                  tip="Entered by hand, for this item and everything inside it that has none of its own; a "
+                      "thermal network node standing for the item overrides it. Min = max: take the parent's."),
         FieldSpec("t_pred_max", "Predicted max", "float", 0.0, "degC", 1.0, -273, 2000, 1),
     ],
     "Reliability": [
@@ -229,6 +244,9 @@ class ItemResult:
     n_blocks: int = 0  # blocks on its own board
     power_in: float = 0.0  # W over power lines into it
     power_out: float = 0.0  # W over power lines out of it
+    share: float = 1.0  # operating share of the mission (from the modes, or its own)
+    t_source: str | None = None  # where t_env comes from: thermal | entered | parent
+    t_board: float | None = None  # degC its board's failure rates are taken at (None: the project's ambient)
 
 
 @dataclass
@@ -263,6 +281,10 @@ class SystemResult:
     issues: list[SystemIssue] = field(default_factory=list)
     by_discipline: dict[str, dict] = field(default_factory=dict)
     interfaces: list[InterfaceResult] = field(default_factory=list)
+    mission: dict = field(default_factory=dict)  # orbit and cases (mission.MissionResult)
+    modes: list[ModeResult] = field(default_factory=list)
+    thermal: list[thermal.ThermalResult] = field(default_factory=list)
+    heater_power: dict[str, float] = field(default_factory=dict)  # W by case, all networks
 
 
 def _combine(r_unit: float, qty: int, k: int, cold: bool) -> float:
@@ -296,10 +318,20 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
     for i in items:
         parent = i.get("parent") if i.get("parent") in by_id else None
         kids.setdefault(parent, []).append(i)
+    issues: list[SystemIssue] = []
 
-    # each item's board: its reliability (loss of mission) and the power it draws from its sources
-    linked: dict[str, tuple[rel.ReliabilityResult | None, float, Project]] = {}
+    def qk(i: dict) -> tuple[int, int, bool]:
+        qty = max(1, int(_num(i, "qty")))
+        k = int(_num(i, "k_required"))
+        return qty, (qty if k <= 0 or k > qty else k), _get(i, "redundancy") == "cold"
+
+    def powered(i: dict) -> int:  # units running (a cold spare is off)
+        qty, k, cold = qk(i)
+        return k if cold else qty
+
+    # -- electrical: each board and the power it draws from its sources (at the project's ambient) -----------
     shown = project.system.get("board_item")
+    boards: dict[str, tuple[Project, AnalysisResult]] = {}
     for i in items:
         if i["id"] == shown:
             bp, ba = project, analysis
@@ -308,22 +340,157 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
             ba = analyze(bp)
         else:
             continue
-        if not bp.blocks:
-            continue
-        r = rel.compute(bp, ba)
-        linked[i["id"]] = (r if r.lam_sys > 0 or r._groups or r._redundant else None, ba.summary.p_source, bp)
+        if bp.blocks:
+            boards[i["id"]] = (bp, ba)
+    unit_power = {i["id"]: _num(i, "power") or (boards[i["id"]][1].summary.p_source if i["id"] in boards else 0.0)
+                  for i in items}
 
-    def qk(i: dict) -> tuple[int, int, bool]:
-        qty = max(1, int(_num(i, "qty")))
-        k = int(_num(i, "k_required"))
-        return qty, (qty if k <= 0 or k > qty else k), _get(i, "redundancy") == "cold"
+    # -- modes: what is on when, so each item's operating share and each mode's power -------------------------
+    msn = mission_of(project.system)
+    orb = orbit(msn)
+    modes = modes_of(project.system)
+    total_share = sum(max(_num(m, "share"), 0.0) for m in modes)
+    on = {m["id"]: set(m.get("on") or []) for m in modes}
+    users = [i for i in items if unit_power[i["id"]] > 0]
+    mult: dict[str, int] = {}  # units of an item in the whole spacecraft (its parents' quantities)
+
+    def units(i: dict) -> int:
+        if i["id"] not in mult:
+            p = by_id.get(i.get("parent"))
+            mult[i["id"]] = (max(1, int(_num(p, "qty"))) * units(p)) if p else 1
+        return mult[i["id"]]
+
+    if modes:
+        norm = total_share if total_share > 0 else 1.0
+        share = {i["id"]: sum(max(_num(m, "share"), 0.0) for m in modes if i["id"] in on[m["id"]]) / norm
+                 for i in items}
+        if abs(total_share - 1.0) > 0.005:
+            issues.append(SystemIssue(None, "warn", f"The modes' shares add up to {total_share * 100:.4g} %, not "
+                                      "100 %: averaged over their total"))
+        idle = [str(i.get("name", "")) for i in users if not any(i["id"] in on[m["id"]] for m in modes)]
+        if idle:
+            issues.append(SystemIssue(None, "info", f"{len(idle)} item(s) that use power are on in no mode: "
+                                      f"{', '.join(idle[:6])}{' ...' if len(idle) > 6 else ''}"))
+    else:
+        share = {i["id"]: min(max(_num(i, "duty"), 0.0), 1.0) for i in items}
+    mode_res = [ModeResult(str(m["id"]), str(m.get("name", "")), _num(m, "share"),
+                           sum(powered(i) * units(i) * unit_power[i["id"]] for i in users if i["id"] in on[m["id"]]))
+                for m in modes]
+
+    def case_mode(c: str) -> str | None:
+        if not mode_res:
+            return None
+        want = str(msn.get(f"{c}_mode") or "").strip()
+        named = next((m for m in mode_res if want and want in (m.id, m.name)), None)
+        if named:
+            return named.id
+        return (max if c == "hot" else min)(mode_res, key=lambda m: m.power).id
+
+    for c, case in orb.cases.items():
+        case.mode = case_mode(c)
+
+    # each item's heat in a case, all its own units: in the case's mode, or orbit-averaged without modes
+    def own_heat(i: dict, c: str) -> float:
+        mode = orb.cases[c].mode
+        running = (i["id"] in on[mode]) if mode else share[i["id"]]
+        return powered(i) * unit_power[i["id"]] * float(running)
+
+    # -- thermal: every item's network, shallowest first so a deeper (more detailed) one has the last word ----
+    depth: dict[str, int] = {}
+
+    def depth_of(i: dict) -> int:
+        if i["id"] not in depth:
+            p = by_id.get(i.get("parent"))
+            depth[i["id"]] = depth_of(p) + 1 if p else 0
+        return depth[i["id"]]
+
+    env_thermal: dict[str, list[float]] = {}
+    nets: list[thermal.ThermalResult] = []
+    heater = {"hot": 0.0, "cold": 0.0}
+    for owner in sorted((i for i in items if isinstance(i.get("thermal"), dict) and i["thermal"].get("nodes")),
+                        key=depth_of):
+        net = owner["thermal"]
+        node_of = {n["item"]: n["id"] for n in net.get("nodes", []) if isinstance(n, dict) and n.get("item") in by_id}
+        heat: dict[str, dict[str, float]] = {"hot": {}, "cold": {}}
+        lost = 0.0
+
+        def spread(i: dict, node: str | None, m: int) -> None:
+            nonlocal lost
+            node = node_of.get(i["id"], node)
+            for c in ("hot", "cold"):
+                q = own_heat(i, c) * m
+                if node:
+                    heat[c][node] = heat[c].get(node, 0.0) + q
+                elif c == "hot":
+                    lost += q
+            for ch in kids.get(i["id"], []):
+                spread(ch, node, m * max(1, int(_num(i, "qty"))))
+
+        for ch in kids.get(owner["id"], []):
+            spread(ch, node_of.get(owner["id"]), max(1, int(_num(owner, "qty"))) if owner["id"] in node_of else 1)
+        if owner["id"] in node_of:
+            for c in ("hot", "cold"):
+                heat[c][node_of[owner["id"]]] = heat[c].get(node_of[owner["id"]], 0.0) + own_heat(owner, c)
+        tr = thermal.solve(net, orb.cases, orb.earth_view, heat, owner["id"])
+        nets.append(tr)
+        name = str(owner.get("name", ""))
+        for msg in tr.issues:
+            issues.append(SystemIssue(owner["id"], "warn", f"{name} thermal: {msg}"))
+        if lost > 0.05:
+            issues.append(SystemIssue(owner["id"], "info", f"{name} thermal: {lost:.3g} W (hot case) dissipated "
+                                      "inside it by items no node stands for"))
+        for c in ("hot", "cold"):
+            heater[c] += tr.heater.get(c, 0.0)
+        for nr in tr.nodes:
+            n = next(x for x in net["nodes"] if x.get("id") == nr.id)
+            cap = thermal._f(n, "heater", thermal.NODE_DEFAULTS)
+            ts = [t for t in nr.t.values() if t is not None]
+            if cap > 0 and ts and min(ts) < thermal._f(n, "heater_set", thermal.NODE_DEFAULTS) - 0.05:
+                issues.append(SystemIssue(owner["id"], "warn", f"{name} thermal: the {cap:g} W heater on {nr.name} "
+                                          f"cannot hold it at its set point (reaches {min(ts):.3g} °C)"))
+            if nr.item in by_id and ts:
+                prev = env_thermal.get(nr.item) if depth_of(owner) == depth.get(f"src:{nr.item}", -1) else None
+                lo, hi = min(ts), max(ts)
+                env_thermal[nr.item] = [min(lo, prev[0]), max(hi, prev[1])] if prev else [lo, hi]
+                depth[f"src:{nr.item}"] = depth_of(owner)
+
+    # -- each item's predicted temperature range: thermal over entered, else its parent's --------------------
+    env_of: dict[str, tuple[list[float] | None, str | None]] = {}
+
+    def envs(i: dict, inherited: list[float] | None) -> None:
+        lo, hi = _num(i, "t_pred_min"), _num(i, "t_pred_max")
+        if i["id"] in env_thermal:
+            env, src = [round(x, 2) for x in env_thermal[i["id"]]], "thermal"
+        elif lo < hi:
+            env, src = [lo, hi], "entered"
+        else:
+            env, src = inherited, ("parent" if inherited else None)
+        env_of[i["id"]] = (env, src)
+        for c in kids.get(i["id"], []):
+            envs(c, env)
+
+    for i in kids.get(None, []):
+        envs(i, None)
+
+    # -- electrical again: each board's reliability (loss of mission) at its item's hot-case temperature -----
+    linked: dict[str, tuple[rel.ReliabilityResult | None, float, Project]] = {}
+    t_board: dict[str, float] = {}
+    for iid, (bp, ba) in boards.items():
+        env = env_of.get(iid, (None, None))[0]
+        if env and abs(env[1] - float(st.get("ambient_c", 25.0))) > 0.05:
+            d = {k: v for k, v in bp.to_dict().items() if k in BOARD_KEYS}
+            bp = Project.from_dict({**d, "settings": {**project.settings, "ambient_c": env[1]}})
+            ba = analyze(bp)
+            t_board[iid] = env[1]
+        r = rel.compute(bp, ba)
+        linked[iid] = (r if r.lam_sys > 0 or r._groups or r._redundant else None, unit_power[iid], bp)
 
     def r_unit(i: dict, t: float) -> float:
         r = 1.0
         model = _get(i, "rel_model")
         if model == "failure rate":
             lam = rel.base_rate(str(_get(i, "rel_unit")), _num(i, "rel_value"))
-            r *= math.exp(-lam * min(max(_num(i, "duty"), 0.0), 1.0) * t)
+            r *= math.exp(-lam * share[i["id"]] * t)
         elif model == "one-shot" and t > 0:
             r *= min(max(_num(i, "p_success"), 0.0), 1.0)
         lk = linked.get(i["id"])
@@ -338,7 +505,6 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
         return _combine(r_unit(i, t), qty, k, cold)
 
     out: list[ItemResult] = []
-    issues: list[SystemIssue] = []
     disc: dict[str, dict] = {}
     no_rel: list[str] = []
     no_mass: list[str] = []
@@ -348,24 +514,21 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
         return (_get(i, "rel_model") == "failure rate" and _num(i, "rel_value") > 0) or \
             _get(i, "rel_model") == "one-shot" or bool(lk and lk[0] is not None)
 
-    def walk(i: dict, depth: int, env: list[float] | None) -> ItemResult:
+    def walk(i: dict, depth: int) -> ItemResult:
         qty, k, cold = qk(i)
-        lo, hi = _num(i, "t_pred_min"), _num(i, "t_pred_max")
-        env = [lo, hi] if lo < hi else env
+        env, src = env_of.get(i["id"], (None, None))
         res = ItemResult(i["id"], str(i.get("name", "")), str(_get(i, "level")), str(_get(i, "discipline")),
-                         depth, qty, t_env=env)
+                         depth, qty, t_env=env, share=share[i["id"]], t_source=src, t_board=t_board.get(i["id"]))
         out.append(res)
-        children = [walk(c, depth + 1, env) for c in kids.get(i["id"], [])]
+        children = [walk(c, depth + 1) for c in kids.get(i["id"], [])]
 
         unit_mass = _num(i, "mass")
         margin = MATURITY_MARGIN.get(str(_get(i, "maturity")), 0.2)
         res.mass = qty * (unit_mass + sum(c.mass for c in children))
         res.mass_margin = qty * (unit_mass * (1 + margin) + sum(c.mass_margin for c in children))
         lk = linked.get(i["id"])
-        unit_power = _num(i, "power") or (lk[1] if lk else 0.0)
-        powered = k if cold else qty  # cold spares are off
-        own_p = unit_power * min(max(_num(i, "duty"), 0.0), 1.0)
-        res.power = powered * own_p + qty * sum(c.power for c in children)
+        own_p = unit_power[i["id"]] * share[i["id"]]
+        res.power = powered(i) * own_p + qty * sum(c.power for c in children)
         res.r_mission = r_item(i, mission)
         res.unrel = 1.0 - res.r_mission
         res.has_rel = own_rel(i) or any(c.has_rel for c in children)
@@ -383,7 +546,7 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
         dd = disc.setdefault(res.discipline, {"mass": 0.0, "mass_margin": 0.0, "power": 0.0, "n_parts": 0})
         dd["mass"] += qty * unit_mass
         dd["mass_margin"] += qty * unit_mass * (1 + margin)
-        dd["power"] += powered * own_p
+        dd["power"] += powered(i) * own_p
 
         alloc = _num(i, "mass_alloc")
         if alloc > 0 and res.mass_margin > alloc:
@@ -391,10 +554,11 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
                                       f"over its {alloc:.3g} kg allocation by {res.mass_margin - alloc:.3g} kg"))
         tmin, tmax = _num(i, "t_op_min"), _num(i, "t_op_max")
         if env and tmin < tmax:
-            res.t_margin = min(env[0] - tmin, tmax - env[1])
+            res.t_margin = round(min(env[0] - tmin, tmax - env[1]), 2)
+            how = "predicted by the thermal network" if src == "thermal" else "predicted"
             if res.t_margin < 0:
                 issues.append(SystemIssue(i["id"], "error",
-                                          f"{res.name}: predicted {env[0]:g} to {env[1]:g} °C is outside its "
+                                          f"{res.name}: {how} {env[0]:g} to {env[1]:g} °C is outside its "
                                           f"operating limits {tmin:g} to {tmax:g} °C"))
             elif res.t_margin < t_margin_req:
                 issues.append(SystemIssue(i["id"], "warn",
@@ -407,8 +571,13 @@ def compute(project: Project, analysis: AnalysisResult | None = None) -> SystemR
                                       f"but has {qty} - counted as all of them"))
         return res
 
-    roots = [walk(i, 0, None) for i in kids.get(None, [])]
-    result = SystemResult(out, mission, system_margin=sys_margin, by_discipline=disc)
+    roots = [walk(i, 0) for i in kids.get(None, [])]
+    result = SystemResult(out, mission, system_margin=sys_margin, by_discipline=disc, modes=mode_res,
+                          thermal=nets, heater_power=heater)
+    result.mission = {"altitude_km": orb.altitude_km, "period_min": orb.period_min, "earth_view": orb.earth_view,
+                      "beta_star": orb.beta_star, "shares_sum": total_share,
+                      "cases": {c: {"beta": x.beta, "eclipse": x.eclipse, "eclipse_min": x.eclipse * orb.period_min,
+                                    "mode": x.mode} for c, x in orb.cases.items()}}
     result.mass = sum(r.mass for r in roots)
     result.mass_margin = sum(r.mass_margin for r in roots)
     result.mass_total = result.mass_margin * (1 + sys_margin)
@@ -516,7 +685,7 @@ def _items_diff(a: list[dict], b: list[dict]) -> tuple[list[dict], int]:
         j = ib[iid]
         fields = []
         for key in sorted(set(i) | set(j)):
-            if key in ("id", "status", "board", "x", "y") or key.endswith("__unit"):
+            if key in ("id", "status", "x", "y", *DISCIPLINE_VIEWS) or key.endswith("__unit"):
                 continue
             va, vb = i.get(key, ITEM_DEFAULTS.get(key)), j.get(key, ITEM_DEFAULTS.get(key))
             if va != vb:
@@ -570,6 +739,22 @@ def _interfaces_diff(da: dict, db: dict) -> dict:
             "changed": [name(lb[k]) for k in la if k in lb and la[k] != lb[k]]}
 
 
+def _thermal_diff(da: dict, db: dict) -> list[str]:
+    """The items whose thermal network was added, removed or changed (where its nodes sit is no change)."""
+    def nets(d: dict) -> dict:
+        out = {}
+        for i in (d.get("system") or {}).get("items", []):
+            t = i.get("thermal") if isinstance(i, dict) else None
+            if isinstance(t, dict) and (t.get("nodes") or t.get("links")):
+                out[i["id"]] = (str(i.get("name", "")),
+                                [{k: v for k, v in n.items() if k not in ("x", "y")} for n in t.get("nodes", [])],
+                                t.get("links", []))
+        return out
+
+    na, nb = nets(da), nets(db)
+    return sorted(nb.get(k, na.get(k))[0] for k in set(na) | set(nb) if na.get(k) != nb.get(k))
+
+
 def compare(d: dict, a: str, b: str) -> dict:
     """Two models side by side: their roll-ups, the product-tree items added, removed or changed from a to b,
     and the blocks on every board and the interfaces likewise."""
@@ -583,4 +768,5 @@ def compare(d: dict, a: str, b: str) -> dict:
         "status_only": status_only,
         "blocks": _blocks_diff(da, db),
         "interfaces": _interfaces_diff(da, db),
+        "thermal": _thermal_diff(da, db),
     }

@@ -3,7 +3,10 @@ across disciplines and its development models (BBM -> EM rev A -> EM rev B -> QM
 
 The payload data handling unit owns the data example's board (sensor, FPGA, DDR4, NAND ...), so its failure
 rate and power come from what is drawn there. The subsystems are joined by power, data, mechanical and thermal
-lines, some of them reaching inside (the focal plane's video to the PDHU). All figures are placeholders.
+lines, some of them reaching inside (the focal plane's video to the PDHU). The mission (600 km sun-synchronous)
+has five modes; the satellite's thermal network predicts the units' temperatures in the hot case (downlink) and
+the cold case (safe mode), with heaters on the battery, the telescope and the focal plane. All figures are
+placeholders.
 """
 from __future__ import annotations
 
@@ -56,9 +59,9 @@ def build_satellite_example() -> Project:
     fpa = add(tel, "Focal plane assembly", "assembly", "electronics", t_pred_min=18.0, t_pred_max=22.0,
               mass=0.4, maturity="new")
     add(fpa, "CMOS detector", "part", "electronics", mass=0.05, maturity="off-the-shelf", part_no="CIS125",
-        t_op_min=-10.0, t_op_max=30.0, **rate(15.0, rel_source="the CIS125 on the PDHU board is left out there"))
+        t_op_min=-10.0, t_op_max=28.0, **rate(15.0, rel_source="the CIS125 on the PDHU board is left out there"))
     add(fpa, "FPA heater", "part", "thermal", qty=2, k_required=1, mass=0.01, maturity="off-the-shelf",
-        power=1.5, duty=0.5, t_op_min=-50.0, t_op_max=120.0, **rate(100.0))
+        t_op_min=-50.0, t_op_max=120.0, notes="Its power: the thermal network's focal-plane heater", **rate(100.0))
     add(fpa, "Thermistor", "part", "thermal", qty=4, k_required=2, mass=0.002, maturity="off-the-shelf",
         t_op_min=-55.0, t_op_max=125.0, **rate(5.0))
     pdhu = add(sat, "Payload data handling unit", "subsystem", "electronics", mass=2.1, maturity="modified",
@@ -119,7 +122,7 @@ def build_satellite_example() -> Project:
     add(th, "MLI blanket", "part", "thermal", qty=8, mass=0.3, material="Kapton / Mylar, 20 layers",
         maturity="modified", status="manufactured")
     add(th, "Heater circuit", "part", "thermal", qty=24, k_required=12, mass=0.01, maturity="off-the-shelf",
-        power=0.8, duty=0.4, **rate(100.0))
+        notes="Their power: the thermal network's heaters", **rate(100.0))
     add(th, "Thermistor", "part", "thermal", qty=32, k_required=24, mass=0.002, maturity="off-the-shelf",
         **rate(5.0))
     add(th, "Radiator with OSRs", "part", "thermal", mass=1.2, material="Al 6061-T6, OSR tiles", maturity="new")
@@ -170,9 +173,68 @@ def build_satellite_example() -> Project:
     line("mechanical", "Metering structure", "Focal plane assembly", "FPA bracket", fasteners=4, fastener="M4 A286")
     line("mechanical", "Baffle", "Metering structure", "baffle ring", fasteners=8, fastener="M3 A286")
 
+    # -- the mission: what is on in each mode ---------------------------------------------------------------
+    platform = ["PCDU", "OBC module", "S-band transceiver", "Reaction wheel", "Star tracker", "Magnetorquer",
+                "Gyro unit"]
+
+    def mode(name: str, share: float, on: list[str], notes: str = "") -> dict:
+        return {"id": uuid.uuid4().hex[:12], "name": name, "share": share, "notes": notes,
+                "on": [named[n]["id"] for n in on]}
+
+    mission = {"altitude_km": 600.0, "inclination_deg": 97.8, "beta_hot": 35.0, "beta_cold": 15.0,
+               "modes": [mode("Standby", 0.84, platform, "Sun-pointing between passes"),
+                         mode("Imaging", 0.08, platform + ["Payload data handling unit"]),
+                         mode("Downlink", 0.06, platform + ["Payload data handling unit", "X-band transmitter"],
+                              "X-band pass over a ground station"),
+                         mode("Focus adjust", 0.02, platform + ["M2 focus mechanism"]),
+                         mode("Safe", 0.0, ["PCDU", "OBC module", "S-band transceiver", "Magnetorquer"],
+                              "Contingency: no share of the plan, but the cold case")],
+               "cold_mode": "Safe"}
+
+    # -- the satellite's thermal network: units on a radiator, the telescope and its focal plane kept warm ---
+    nodes: list[dict] = []
+    nid: dict[str, str] = {}
+
+    def node(name: str, item: str | None, x: float, y: float, **kw) -> None:
+        nid[name] = uuid.uuid4().hex[:12]
+        nodes.append({"id": nid[name], "name": name, "item": named[item]["id"] if item else None, "kind": "node",
+                      "x": x, "y": y, **kw})
+
+    node("Radiator (+Y, OSR)", "Radiator with OSRs", 600, 0, area=0.22, alpha=0.1, eps=0.8, f_earth=0.3)
+    node("Body panels (MLI)", "Structure", 0, 0, area=3.0, alpha=0.015, eps=0.03, f_sun=0.3, f_earth=0.3)
+    node("PDHU", "Payload data handling unit", 450, 170, heater=10.0, heater_set=-5.0)
+    node("OBC", "On-board computer", 600, 170)
+    node("TT&C", "TT&C", 750, 170)
+    node("EPS / PCDU", "Electrical power", 900, 170)
+    node("AOCS units", "AOCS", 150, 170)
+    node("Battery", "Battery string (8s Li-ion)", 900, 340, heater=6.0, heater_set=12.0)
+    node("Solar array", "Solar array wing", 900, -170, area=4.8, alpha=0.9, eps=0.85, f_sun=0.5, f_earth=0.5)
+    node("Telescope", "RC telescope", 0, 340, area=0.9, alpha=0.015, eps=0.03, f_sun=0.3, f_earth=0.5, heater=12.0,
+         heater_set=18.0)
+    node("Focal plane", "Focal plane assembly", 300, 340, heater=3.0, heater_set=18.0)
+    node("Mechanisms", "Mechanisms", 0, -170, area=0.2, alpha=0.4, eps=0.3, f_sun=0.3, f_earth=0.3)
+    tlinks: list[dict] = []
+
+    def tlink(a: str, b: str, label: str, kind: str = "conductive", **kw) -> None:
+        tlinks.append({"id": uuid.uuid4().hex[:12], "a": nid[a], "b": nid[b], "kind": kind, "label": label, **kw})
+
+    for unit, g in (("PDHU", 1.5), ("OBC", 1.0), ("TT&C", 1.5), ("EPS / PCDU", 1.2)):
+        tlink(unit, "Radiator (+Y, OSR)", "doubler and heat pipe", g=g)
+        tlink(unit, "Body panels (MLI)", "cavity", "radiative", gr=0.04)
+    tlink("AOCS units", "Body panels (MLI)", "unit mounting", g=1.5)
+    tlink("AOCS units", "Radiator (+Y, OSR)", "cavity", "radiative", gr=0.05)
+    tlink("Body panels (MLI)", "Radiator (+Y, OSR)", "panel joint", g=0.8)
+    tlink("Battery", "Radiator (+Y, OSR)", "own radiator patch", g=0.12)
+    tlink("Telescope", "Body panels (MLI)", "isolated mount", g=0.05)
+    tlink("Focal plane", "Telescope", "FPA bracket", g=0.15)
+    tlink("Focal plane", "Radiator (+Y, OSR)", "cold strap", g=0.08)
+    tlink("Mechanisms", "Body panels (MLI)", "brackets", g=0.3)
+    tlink("Solar array", "Body panels (MLI)", "hinges", g=0.02)
+    named["Grace EO-1"]["thermal"] = {"nodes": nodes, "links": tlinks}
+
     # -- the development models ---------------------------------------------------------------------------
     p.settings.update({"thermal_margin_c": 10.0, "system_mass_margin": 0.20})
-    p.system = {"items": items, "board_item": pdhu, "interfaces": lines}
+    p.system = {"items": items, "board_item": pdhu, "interfaces": lines, "mission": mission}
     now = snapshot(p.to_dict())
 
     def variant(**changes: dict) -> list[dict]:
@@ -203,6 +265,7 @@ def build_satellite_example() -> Project:
     bbm = [i for i in bbm if i["name"] != "FPA heater"]
     for i in bbm:
         i["status"] = "tested"
+        i.pop("thermal", None)  # a breadboard has no thermal model
     # EM rev A: flight design, but aluminium bipods and the first focus mechanism
     em_a = variant(**{"M1 bipod flexure": {"material": "Al 7075-T6", "mass": 0.05, "t_op_min": -30.0,
                                            "t_op_max": 60.0},

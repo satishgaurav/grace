@@ -152,9 +152,33 @@ export function removeItem(p: Project, id: string): Project {
   const gone = subtreeIds(itemsOf(p), id);
   // a board shown goes with its item: show the project's own again first
   const q = gone.has(p.system?.board_item ?? "") ? showBoard(p, null) : p;
+  const mission = q.system?.mission;
   return withSystem(q, {
-    items: itemsOf(q).filter((i) => !gone.has(i.id)),
+    // thermal nodes that stood for it stay, standing for nothing; the modes forget it
+    items: itemsOf(q)
+      .filter((i) => !gone.has(i.id))
+      .map((i) =>
+        i.thermal?.nodes.some((n) => gone.has(n.item ?? ""))
+          ? {
+              ...i,
+              thermal: {
+                ...i.thermal,
+                nodes: i.thermal.nodes.map((n) =>
+                  gone.has(n.item ?? "") ? { ...n, item: null } : n,
+                ),
+              },
+            }
+          : i,
+      ),
     interfaces: interfacesOf(q).filter((x) => !gone.has(x.a) && !gone.has(x.b)),
+    ...(mission?.modes
+      ? {
+          mission: {
+            ...mission,
+            modes: mission.modes.map((m) => ({ ...m, on: m.on.filter((x) => !gone.has(x)) })),
+          },
+        }
+      : {}),
   });
 }
 
@@ -196,6 +220,18 @@ export function duplicateItem(p: Project, id: string): [Project, string] {
       parent: i.id === id ? i.parent : (fresh.get(i.parent ?? "") ?? i.parent),
       // the board shown is the project's top level: the copy gets its own copy of it
       ...(i.id === p.system?.board_item ? { board: structuredClone(takeBoard(p)) } : {}),
+      // its thermal network's nodes stand for the copies
+      ...(i.thermal
+        ? {
+            thermal: {
+              ...structuredClone(i.thermal),
+              nodes: i.thermal.nodes.map((n) => ({
+                ...n,
+                item: fresh.get(n.item ?? "") ?? n.item,
+              })),
+            },
+          }
+        : {}),
       ...(i.id === id ? { name: `${i.name} copy`, x: (i.x ?? 0) + 40, y: (i.y ?? 0) + 40 } : {}),
     }));
   // and the lines between the items copied

@@ -167,6 +167,17 @@ function Budgets({ result, container }: { result: SystemResult; container: strin
               <td colSpan={4} />
             </tr>
           )}
+          {rows.some((r) => r.depth === 0) && result.heater_power.cold > 0 && (
+            <tr
+              className="text-slate-600"
+              title="What the thermal networks' heaters need in the cold case, on top of the orbit average"
+            >
+              <td className="px-2 py-0.5">Heaters, cold case</td>
+              <td colSpan={3} />
+              <td className="px-2 text-right">{num(result.heater_power.cold, 3)}</td>
+              <td colSpan={2} />
+            </tr>
+          )}
         </tbody>
       </table>
       <div className="min-w-56">
@@ -542,7 +553,10 @@ function Comparison({ a, b }: { a: string; b: string }) {
           {c.status_only === 1 ? "it is" : "they are"} in the build).
         </p>
       )}
-      {c.items.length === 0 && blockChanges.length === 0 && lineChanges.length === 0 ? (
+      {c.items.length === 0 &&
+      blockChanges.length === 0 &&
+      lineChanges.length === 0 &&
+      !c.thermal?.length ? (
         <p className="text-slate-500">No design changes between them.</p>
       ) : (
         <ul className="space-y-0.5">
@@ -579,6 +593,9 @@ function Comparison({ a, b }: { a: string; b: string }) {
               Board blocks {k}: {c.blocks[k].join(", ")}
             </li>
           ))}
+          {c.thermal?.length > 0 && (
+            <li className="text-slate-600">Thermal networks changed: {c.thermal.join(", ")}</li>
+          )}
         </ul>
       )}
     </div>

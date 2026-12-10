@@ -1,4 +1,5 @@
 """The spacecraft product tree: roll-ups, redundancy, temperatures, linked power-tree blocks and models."""
+import copy
 import math
 
 import pytest
@@ -110,9 +111,16 @@ def test_an_items_board_brings_its_failure_rate_and_power():
     pdhu = p.system["board_item"]
     r = system.compute(p, a)
     res = by_id(r)[pdhu]
-    whole = rel.compute(p, a)
+    # its failure rates are taken at its hottest predicted temperature, not the project's ambient
+    assert res.t_source == "thermal" and res.t_board == res.t_env[1]
+    hot = copy.deepcopy(p.to_dict())
+    hot["settings"]["ambient_c"] = res.t_env[1]
+    hp = Project.from_dict(hot)
+    whole = rel.compute(hp, analyze(hp))
     assert res.r_mission == pytest.approx(whole.reliability(p.settings["mission_h"]))
-    assert res.power == pytest.approx(a.summary.p_source)
+    # on in the imaging and downlink modes only
+    assert res.share == pytest.approx(0.14)
+    assert res.power == pytest.approx(a.summary.p_source * 0.14)
     assert res.has_rel and not res.rel_missing and res.n_blocks == len(p.blocks)
 
 

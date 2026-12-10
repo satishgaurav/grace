@@ -89,9 +89,21 @@ plane sending video to the data handling unit next door.
 
 Give each item its quantity, material, mass, power, temperature limits and reliability - a failure rate, or a
 chance of success for one-off events such as a hold-down release or a deployment - and say how many of its
-units it needs (3 of 4 reaction wheels, hot or cold spares). An electronics unit also has its own **board**:
-the power tree you draw there brings its failure rates and power to the unit, and its supply is checked
-against the power line feeding it. The **Table** view lists the whole product tree with its figures.
+units it needs (3 of 4 reaction wheels, hot or cold spares). The **Table** view lists the whole product tree
+with its figures.
+
+Each discipline models an item in its own way, in its own tab, and Grace passes what one works out to the
+others:
+
+* **Electrical**: an electronics unit's board - the power tree you draw there brings the unit its power and
+  failure rates, and its supply is checked against the power line feeding it.
+* **Thermal**: a lumped network of nodes (units, panels, radiators, mirrors) joined by conductive and radiative
+  links. Grace solves it for the mission's hot and cold cases, heats each node with the power its units draw
+  in that case's mode, and sizes the heaters. The temperatures go back to the product tree, where they are
+  checked against each item's limits, and to the boards, whose failure rates are taken at them.
+* **Mission**: the orbit, the hot and cold cases (sun, albedo, Earth IR, eclipse), and the operating modes -
+  what is on in standby, imaging, downlink or safe mode, and for how much of the mission. The power budget
+  averages over the modes, and the thermal cases take the modes that dissipate most and least.
 
 ![The satellite's diagram: subsystems joined by power, data, mechanical and thermal lines, each with its mass, power and reliability, and the budgets below](docs/images/satellite.png)
 

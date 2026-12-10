@@ -102,7 +102,50 @@ export interface SystemItem {
   y?: number;
   /** its own board (absent while the project shows it, see SystemData.board_item) */
   board?: Board;
+  /** its thermal network (see ThermalNet) */
+  thermal?: ThermalNet;
   [key: string]: unknown;
+}
+
+/** A lumped thermal network: nodes (fields: schema.system.thermal_node_fields) and the links between them. */
+export interface ThermalNet {
+  nodes: ThermalNode[];
+  links: ThermalLink[];
+}
+
+export interface ThermalNode {
+  id: string;
+  name: string;
+  /** the product-tree item it stands for (its dissipation, and the temperature it gets) */
+  item?: string | null;
+  kind?: "node" | "boundary";
+  x?: number;
+  y?: number;
+  [key: string]: unknown;
+}
+
+export interface ThermalLink {
+  id: string;
+  a: string;
+  b: string;
+  kind: "conductive" | "radiative";
+  label?: string;
+  [key: string]: unknown;
+}
+
+/** The mission: orbit and thermal cases (fields: schema.system.mission_fields) and the operating modes. */
+export interface Mission {
+  modes?: MissionMode[];
+  [key: string]: unknown;
+}
+
+export interface MissionMode {
+  id: string;
+  name: string;
+  share: number;
+  notes?: string;
+  /** the items on in this mode */
+  on: string[];
 }
 
 /** What the Board editor works on: one power tree with its links and states. */
@@ -155,6 +198,7 @@ export interface SystemData {
   /** the project's own board while an item's is shown */
   root_board?: Board | null;
   interfaces?: SystemInterface[];
+  mission?: Mission;
 }
 
 export interface SystemItemResult {
@@ -177,6 +221,47 @@ export interface SystemItemResult {
   n_blocks: number;
   power_in: number;
   power_out: number;
+  /** operating share of the mission: from the modes it is on in, or its own */
+  share: number;
+  /** where t_env comes from */
+  t_source: "thermal" | "entered" | "parent" | null;
+  /** °C its board's failure rates are taken at (null: the project's ambient) */
+  t_board: number | null;
+}
+
+export type ThermalCase = "hot" | "cold";
+
+export interface ThermalNodeResult {
+  id: string;
+  name: string;
+  item: string | null;
+  t: Record<ThermalCase, number | null>;
+  heater: Record<ThermalCase, number>;
+  dissipation: Record<ThermalCase, number>;
+  absorbed: Record<ThermalCase, number>;
+  radiated: Record<ThermalCase, number>;
+}
+
+export interface ThermalResult {
+  owner: string;
+  nodes: ThermalNodeResult[];
+  links: { id: string; flow: Record<ThermalCase, number> }[];
+  heater: Record<ThermalCase, number>;
+  converged: boolean;
+  floating: string[];
+  issues: string[];
+}
+
+export interface MissionResult {
+  altitude_km: number;
+  period_min: number;
+  earth_view: number;
+  beta_star: number;
+  shares_sum: number;
+  cases: Record<
+    ThermalCase,
+    { beta: number; eclipse: number; eclipse_min: number; mode: string | null }
+  >;
 }
 
 export interface InterfaceResult {
@@ -205,6 +290,10 @@ export interface SystemResult {
     { mass: number; mass_margin: number; power: number; n_parts: number }
   >;
   interfaces: InterfaceResult[];
+  mission: MissionResult;
+  modes: { id: string; name: string; share: number; power: number }[];
+  thermal: ThermalResult[];
+  heater_power: Record<ThermalCase, number>;
 }
 
 export interface ModelSummary {
@@ -231,6 +320,8 @@ export interface ModelComparison {
   }[];
   blocks: { added: string[]; removed: string[]; changed: string[] };
   interfaces: { added: string[]; removed: string[]; changed: string[] };
+  /** items whose thermal network changed */
+  thermal: string[];
   /** items whose status alone changed */
   status_only: number;
 }
@@ -278,6 +369,10 @@ export interface Schema {
     model_names: Record<string, string>;
     interface_fields: FieldSpec[];
     interface_type_fields: Record<InterfaceType, string[]>;
+    mission_fields: Record<string, FieldSpec[]>;
+    mode_fields: FieldSpec[];
+    thermal_node_fields: FieldSpec[];
+    thermal_link_fields: FieldSpec[];
   };
 }
 

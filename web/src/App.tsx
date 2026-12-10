@@ -6,7 +6,9 @@ import { Palette } from "./components/Palette";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { CalcSheet } from "./components/CalcSheet";
 import { NavBar } from "./components/NavBar";
+import { MissionView } from "./components/MissionView";
 import { SatelliteView } from "./components/SatelliteView";
+import { ThermalView } from "./components/ThermalView";
 import { boardItem, currentItem } from "./system";
 import { ResultsPanel } from "./components/ResultsPanel";
 import { Toolbar } from "./components/Toolbar";
@@ -147,7 +149,15 @@ export default function App() {
           </div>
         )}
         <NavBar />
-        {!onBoard ? (
+        {nav.tab === "thermal" ? (
+          <div className="min-h-0 flex-1">
+            <ThermalView owner={here} schema={schema.data} result={analysis.data?.system} />
+          </div>
+        ) : nav.tab === "mission" ? (
+          <div className="min-h-0 flex-1">
+            <MissionView schema={schema.data} result={analysis.data?.system} />
+          </div>
+        ) : !onBoard ? (
           <div className="min-h-0 flex-1">
             <SatelliteView
               tab={nav.tab === "table" ? "table" : "diagram"}

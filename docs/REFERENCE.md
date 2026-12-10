@@ -527,10 +527,15 @@ to go back up) and what you see of that item:
 * **Diagram**: the items inside it as boxes, with their mass, power, R(mission), what's inside and their
   board, and a dot when something in them has an issue. Double-click a box to go inside it (a part with
   nothing inside opens its board if it is electronics). **+ Item** adds one; drag a box to place it.
-* **Board**: the item's own power tree, edited exactly as a project's board (reliability, FMECA and data rates
-  included). Each item keeps its own; the one shown is the project's top-level board while it is shown. A
-  project without a product tree is just its board, as before, and the first item made takes it over.
+* **Electrical**: the item's own board, its power tree, edited exactly as a project's board (reliability,
+  FMECA and data rates included). Each item keeps its own; the one shown is the project's top-level board
+  while it is shown. A project without a product tree is just its board, as before, and the first item made
+  takes it over.
+* **Thermal**: the item's thermal network (see *Disciplines* below).
 * **Table**: the item's product tree as a table, with every item's figures.
+* **Mission**: the orbit, the thermal cases and the modes - the same whichever item you are in.
+
+A dot on a discipline's tab says the item has a model of that kind.
 
 **Lines** join two items anywhere in the tree: *power* (voltage, and the power it carries: what the item it
 feeds uses unless given), *data* (standard, rate), *mechanical* (fasteners) and *thermal* (conductance). Pick
@@ -552,9 +557,10 @@ Each item has a quantity, part/drawing number, manufacturer, material, status (p
   the same with each item's margin. The **system margin** (default 20 %, satellite settings: select nothing in
   the tree) is added on top of the total. An *allocation* is checked against the item's mass with margins.
 * **Power**: power while operating and the operating share of the mission give an orbit average. Of a
-  redundant item only the units that run count: all of them for hot spares, `k` for cold ones.
-* **Temperature**: operating limits, and the predicted range from the thermal analysis. An item without a
-  prediction of its own sees its nearest parent's. Grace reports the margin
+  redundant item only the units that run count: all of them for hot spares, `k` for cold ones. Once the
+  mission has modes, the share is that of the modes the item is on in, and its own is not used.
+* **Temperature**: operating limits, and the predicted range: from a thermal network node standing for it,
+  else entered by hand. An item without either sees its nearest parent's. Grace reports the margin
   `min(pred_min − op_min, op_max − pred_max)`: below the project's *thermal margin* (default 10 °C) it warns,
   below zero it is an error. (Min = max means not given.)
 * **Reliability**: a constant *failure rate* (MTBF or FIT; scaled by the operating share - no failures while
@@ -566,8 +572,9 @@ Each item has a quantity, part/drawing number, manufacturer, material, status (p
   * cold (spares off until needed, perfect switching): `R = R_k Σ_{i=0}^{n−k} x^i / i!` with `R_k = R_u^k` and
     `x = −ln R_k` - exact for constant failure rates.
 * **Board**: an item's own board counts for it: its reliability at loss of mission (temperature-derated,
-  with its redundancy groups and failure propagation, as on its Reliability tab), and the power its sources
-  deliver unless the item has a power of its own. Blocks that are items of their own elsewhere in the tree
+  with its redundancy groups and failure propagation, as on its Reliability tab) with the board's ambient
+  set to the item's hottest predicted temperature, and the power its sources deliver unless the item has a
+  power of its own. Blocks that are items of their own elsewhere in the tree
   (the example's detector, OBC and X-band transmitter on the PDHU board) can be left out of the board's
   reliability with *Include in reliability*, so they count once.
 
@@ -579,26 +586,77 @@ with the satellite's margins). The toolbar shows the satellite's mass with all m
 and R(mission) - or the board's own figures on the Board. Excel/CSV export adds *Product tree* and *Interfaces*
 sheets.
 
+### Disciplines and the mission
+
+Each discipline models an item its own way and hands the others what they need, through the mission:
+
+| from | to | what |
+|---|---|---|
+| electrical | modes | each item's power while on: entered, or what its board's sources deliver |
+| modes | thermal | each item's dissipation in the hot case's mode and in the cold case's |
+| thermal | product tree | each item's predicted temperatures (over any entered by hand), checked against its limits |
+| thermal | electrical | a board's failure rates, taken at its item's hottest predicted temperature |
+| thermal | power budget | the heater power each case needs |
+
+**Mission** (tab in the navigation bar; `system.mission` in the file, `src/grace/mission.py`):
+
+* **Orbit**: circular, its altitude giving the period, the view factor of a nadir face to the Earth
+  `F = (R/(R+h))²` and the beta angle above which there is no eclipse, `β* = asin(R/(R+h))`.
+* **Hot and cold cases**: beta angle, solar flux (1414 / 1322 W/m²), albedo (0.35 / 0.25), Earth IR (258 /
+  218 W/m²) and the mode each runs in (by default the one dissipating most, and least). The eclipse share of
+  the orbit is `acos(√(h² + 2Rh) / ((R+h) cos β)) / π` (cylindrical shadow).
+* **Modes**: each a share of the mission and the items on in it, ticked in a table of everything that uses
+  power. Each mode's power is shown; the shares should add up to 100 % (otherwise Grace averages over their
+  total and warns). An item on in no mode draws nothing, and Grace lists those.
+
+**Thermal network** (the Thermal tab of an item; its `thermal` in the file, `src/grace/thermal.py`): nodes and
+the links between them. *Nodes for its parts* makes a node for each item inside the one shown.
+
+* A **node** can stand for an item of the product tree (inside the network's item): the power of that item
+  and of everything inside it with no node of its own heats the node, in the case's mode, and they all get the
+  node's temperatures. It may have an *outside area* that radiates to space, with its solar absorptance α,
+  IR emittance ε, the orbit-average share of it facing the sun (`f_sun`) and its view of the Earth (`f_earth`,
+  1 for nadir). Under MLI use the blanket's effective emittance ε* (0.01-0.05) and absorptance
+  ≈ ε* α_outer / ε_outer. A **heater** (power and set point) holds its node at the set point while its power
+  allows. A **boundary** node is held at a fixed temperature.
+* A **link** is conductive (W/K) or radiative (GR = ε_eff A F, m²).
+* Each case balances every node:
+  `Q_items + Q_heater + αA[S f_sun (1−e) + S ρ f_earth F cos β / π] + εA q_IR f_earth F = Σ links + εσA T⁴`,
+  solved by Newton's method; the thermostats are settled by holding and releasing the heated nodes. A node
+  with no way to lose heat (no outside area and no link to one) has no temperature, and Grace says so.
+* The results: each node's temperature in both cases against its item's limits, its dissipation, what it
+  absorbs, what it radiates and its heater power; each link's heat flow. The networks of deeper items are
+  more detailed, and their temperatures take over from a parent's for what is inside them. Heater power in
+  the cold case shows in the Budgets, on top of the orbit average.
+
+It is an orbit-average steady state - a first-order sizing model for the early phases, as used in concurrent
+design studies, not a replacement for a detailed transient model (ESATAN-TMS, Thermal Desktop).
+
 ### Development models
 
 A satellite comes to life through models - breadboard (BBM), engineering (EM), structural-thermal (STM),
 engineering qualification (EQM), qualification (QM), protoflight (PFM), flight (FM) and flight spare (FS) -
 each with revisions. **Start model** (navigation bar, right) calls what is there now the first model. **New
 revision** freezes the model shown and carries on in its next revision (EM rev A → EM rev B); **New model**
-does the same into another level (EM → QM). Each model keeps its own product tree, every item's board and the
-lines; the settings (mission, ambient, margins) are the project's.
+does the same into another level (EM → QM). Each model keeps its own product tree, every item's board and
+thermal network, and the lines; the settings and the mission (orbit, cases, modes) are the project's.
 
 Pick a model in the bar to show it: the one shown before is frozen as it is, the other comes back, boards and
 lines included. The **Models** tab lists them with their status (planned, in build,
 in test, complete, retired), date and what changed, and **compares** two: their mass, power, R(mission),
 item and part counts, and every item added, removed or changed field by field, plus the lines and every board's
-blocks added, removed or changed (moving a block or a box is not a change). Items whose status alone changed are counted, not
+blocks added, removed or changed, and the items whose thermal network changed (moving a block, a box or a
+node is not a change). Items whose status alone changed are counted, not
 listed. Every step can be undone.
 
 ## Limits to be aware of
 * The satellite's reliability treats items as independent: a part's failure doesn't propagate to its
   neighbours (only the board does that), one-shot items count once whatever the time, and wear-out (bearings,
   batteries, deployables' cycles) is only what its constant rate or chance of success says.
+* Thermal networks are orbit-average steady states: no transients through eclipse, no thermal capacity, view
+  factors and environment fluxes as first-order averages, and all electrical power is taken as heat in the
+  unit (an RF transmitter's radiated power and a solar array's conversion are not taken off). The mission's
+  modes and a board's own system states are not linked yet.
 * Steady state only (no transients, no inrush, no duty-cycled loads) and DC only; switching efficiency is a
   fraction (optionally an Iout-dependent curve) rather than a loss model.
 * Data rates are average throughput: no burst/latency or FIFO depth analysis, and memory efficiency is one
