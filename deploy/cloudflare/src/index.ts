@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 interface Env {
   GRACE: DurableObjectNamespace<Grace>;
+  /** the site's password (a secret: `npx wrangler secret put GRACE_PASSWORD`); unset, nobody gets in */
+  GRACE_PASSWORD?: string;
 }
 
 const PREFIX = "/grace";
@@ -61,9 +63,36 @@ export class Grace extends DurableObject<Env> {
   }
 }
 
+const sha256 = async (s: string) =>
+  crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+
+/** Whether the request carries the site's password (HTTP Basic: any username, compared in constant time). */
+async function authorised(request: Request, password: string): Promise<boolean> {
+  const header = request.headers.get("Authorization") ?? "";
+  if (!header.startsWith("Basic ")) return false;
+  let given: string;
+  try {
+    given = atob(header.slice(6));
+  } catch {
+    return false;
+  }
+  const typed = given.slice(given.indexOf(":") + 1);
+  return crypto.subtle.timingSafeEqual(await sha256(typed), await sha256(password));
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    // the whole site is behind a password, asked by the browser
+    if (!env.GRACE_PASSWORD) {
+      return new Response("Grace is closed: no password is set.", { status: 503 });
+    }
+    if (!(await authorised(request, env.GRACE_PASSWORD))) {
+      return new Response("Grace needs a password.", {
+        status: 401,
+        headers: { "WWW-Authenticate": 'Basic realm="Grace", charset="UTF-8"', "Cache-Control": "no-store" },
+      });
+    }
     // the UI loads its assets and API relative to /grace/, so the bare path needs the slash
     if (url.pathname === PREFIX) {
       url.pathname = PREFIX + "/";
