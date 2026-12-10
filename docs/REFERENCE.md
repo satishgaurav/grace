@@ -518,7 +518,8 @@ during ground contacts).
 
 Grace describes the spacecraft as a **product tree**: system > subsystem > assembly > part, each item in a
 discipline (electronics, mechanical, optics, thermal, propulsion, harness, software, other). *File > Satellite
-example* opens a whole Earth-observation satellite with a Ritchey-Chrétien telescope. The project file keeps
+example* opens a whole Earth-observation satellite with a Ritchey-Chrétien telescope; *File > 2.4 m telescope
+example* a large one after the Roman Space Telescope's architecture (`src/grace/example_large_eo.py`). The project file keeps
 it under `system` (see `src/grace/system.py`).
 
 **Finding your way.** The bar under the toolbar shows where you are (Grace EO-1 › RC telescope; click a step

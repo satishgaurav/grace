@@ -137,9 +137,11 @@ export function ItemPanel({
             <dt className="text-slate-500">Power</dt>
             <dd>
               {num(r.power, 3)} W orbit average
-              {modes.length > 0 && r.share < 1 && (
-                <span className="text-slate-500"> · on {num(r.share * 100, 3)} % (modes)</span>
-              )}
+              {modes.length > 0 &&
+                r.share < 1 &&
+                (Number(item.power ?? 0) > 0 || r.n_blocks > 0) && (
+                  <span className="text-slate-500"> · on {num(r.share * 100, 3)} % (modes)</span>
+                )}
             </dd>
             <dt className="text-slate-500">R(mission)</dt>
             <dd>{r.has_rel ? rPct(r.r_mission) : "no reliability data"}</dd>

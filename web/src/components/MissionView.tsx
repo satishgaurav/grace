@@ -197,12 +197,13 @@ function ModesTable({ result, schema }: { result?: SystemResult | null; schema?:
               Power on
             </th>
             {modes.map((m) => (
-              <th key={m.id} className="w-28 px-1 py-1 font-medium">
+              <th key={m.id} className="w-36 px-1 py-1 font-medium">
                 <div className="flex items-center gap-0.5">
                   <input
                     className="w-full rounded border border-slate-300 bg-white px-1 py-0.5 text-xs font-semibold text-slate-900"
                     value={m.name}
                     aria-label="Mode name"
+                    title={m.name}
                     onChange={(e) => edit((p) => updateMode(p, m.id, { name: e.target.value }))}
                   />
                   <button

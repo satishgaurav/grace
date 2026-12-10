@@ -115,7 +115,10 @@ A satellite is built more than once - breadboard, engineering, qualification and
 revisions. Grace keeps each **model** with its own product tree, boards and lines: freeze one and carry on in the next
 revision, switch between them, and compare any two to see what changed and what it did to mass, power and
 reliability. **Satellite example** (File menu) is a small Earth-observation satellite with a
-Ritchey-Chrétien telescope, from its breadboard to its flight model.
+Ritchey-Chrétien telescope, from its breadboard to its flight model. **2.4 m telescope example** is a large
+one after the architecture of NASA's Roman Space Telescope, turned towards the Earth: a 2.4 m telescope held
+warm by heaters, an 18-detector push-broom imager, a cryocooled infrared imager, a Ka-band downlink, seven
+modes and a 23-node thermal network (placeholder figures, not the real observatory's).
 
 ### Bring your own design
 

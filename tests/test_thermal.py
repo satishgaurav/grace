@@ -169,3 +169,31 @@ def test_models_compare_thermal_networks():
     assert cmp["thermal"] == ["Grace EO-1"]  # the breadboard had none
     assert not any(f["key"] == "thermal" for row in cmp["items"] for f in row["fields"])
     assert math.isfinite(cmp["b"]["power"])
+
+
+def test_the_large_telescope_example():
+    from grace.example_large_eo import build_large_eo_example
+    p = build_large_eo_example()
+    r = system.compute(p)
+    res = {i.name: i for i in r.items}
+    assert 2500 < r.mass < 3500 and r.mass_total < 4100
+    assert not [x for x in r.issues if x.severity != "info"], [x.message for x in r.issues]
+    t = r.thermal[0]
+    assert t.converged and not t.floating
+    temps = {n.name: n.t for n in t.nodes}
+    assert temps["Primary mirror"] == {"hot": pytest.approx(20.0), "cold": pytest.approx(20.0)}  # held warm
+    assert temps["SWIR detector"]["hot"] < -140
+    assert r.heater_power["cold"] > r.heater_power["hot"] > 0
+    imaging_downlink = next(m for m in r.modes if m.name == "Imaging and downlink")
+    assert r.mission["cases"]["hot"]["mode"] == imaging_downlink.id
+    assert res["Detector module"].qty == 18 and res["Image data processor"].n_blocks > 0
+    assert [system.model_label(m) for m in p.system["models"]] == ["BBM rev A", "EM rev A", "STM rev A", "PFM rev A"]
+    cmp = system.compare(p.to_dict(), p.system["models"][0]["id"], p.system["active_model"])
+    assert any(x["name"] == "SWIR imager" and x["change"] == "added" for x in cmp["items"])
+
+
+def test_the_example_endpoint_serves_it():
+    from fastapi.testclient import TestClient
+    from grace.server.app import create_app
+    d = TestClient(create_app()).get("/api/example?name=large-eo").json()
+    assert d["system"]["items"][0]["name"] == "Grace HR"
